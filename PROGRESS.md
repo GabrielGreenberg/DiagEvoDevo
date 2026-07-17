@@ -10,10 +10,66 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
-### Orientation neutrality — implementation session (2026-07-16, IN PROGRESS)
-Implementing `handoffs/2026-07-16-orientation-neutral-census-design.md` in worktree
+### ✅ Orientation neutrality SHIPPED & CERTIFIED — the sorted census (2026-07-16/17)
+Implemented `handoffs/2026-07-16-orientation-neutral-census-design.md` in worktree
 `orientation-neutral-census` (baseline = main checkout state incl. the uncommitted basin-hop
-milestone; `npm run check` 470/470 green before any change).
+milestone; `npm run check` 470/470 green before any change). **The score can no longer read
+stored endpoint order**: swapping the stored endpoints of ANY subset of segments changes the
+total and every Breakdown leaf by exactly zero, BIT-EXACT, on both scoring paths — the
+permanent gates are `src/core/exchangeInvariance.test.ts` (16 tests incl. a mutation-guarded
+deep leaf walk) and `src/optim/relabelMonitor.test.ts` (7 tests; the relabel move is a Δ=0
+no-op monitor, weight 0 = load-bearing for seeded reproducibility).
+
+**Certification (promotion protocol, 2026-07-17, exit codes captured):** `npm run check`
+**497/497 (39 files), CHECK_EXIT=0** · `npm run gradcheck` 44/44, EXIT=0 · full no-flags
+`npm run accept`: **49/49, ACCEPT_EXIT=0** — gate 5 at full depth: division of labor **6/6**,
+legible characterization **6/6** (log: scratch/accept_full_sorted_census.log). Probe-after:
+**every figure's relabeling spread is exactly 0.000000**, global swap Δ=0 bit-exact (pre-fix:
+18.6–27.7% on goldens, 27.3% on the champion — see Step 0 below). GUI verified live from the
+worktree (chips regrouped x·y·dist·extent·angles, axial tilt overlay + honest caption,
+glossary 24/14 with the deferred-bearings entry, panel "14 distinct carriers (census 24)").
+
+**The census now:** 24 live cells (15 ratio / 6 interval / 3 cyclic; 6 dead + 2 DEFERRED
+`frame.{lo,hi}.angle` endpoint bearings — no linear order on the circle), 14 distinct
+carriers = 12 ratio {left/right x, lower/upper y, mid x/y, fr·near/mid/far dist, |run|,
+|rise|, length} + 2 cyclic {tilt (axial), fr·mid angle}. Parts `lo`/`hi` are POST-PROJECTION
+smooth selectors (smin/smax = midpoint ∓ sabs/2); |run|/|rise| = sabs of the signed spans;
+tilt = the doubled angle computed as atan2(2ΔxΔy + 0, Δx²−Δy²) — NOT 2·atan2, and the "+ 0"
+signed-zero canonicalization is load-bearing (goldens are exactly vertical; caught by the
+bit-exact self-check). Dedup rule CHANGE recorded in CONCEPT §5: displacement channels merge
+under either-sense parallelism (axial forms erase the anti-parallel negation).
+
+**Config decisions (each with rationale comments in config.ts):** `census.epsSort = 2` pu —
+reader tie-resolution width at the legibility spread-floor scale (the fabricated tie split
+never exceeds what the reader could resolve); `salience.thetaAngleAxial = 0.7`,
+`legibility.spreadFloorAngleAxial = 0.1` (2× bearing scales — doubling maps physical δ to
+2δ); new `angleKind: bearing|axial` stamp — eq pairs require equal kind (angle eq-pairs are
+structurally EMPTY this census; machinery intact); `fixedCarriers.order` repointed to
+`page.midpoint.projPar`; `basinhop.moves.relabel = {weight: 0}`. offPageInk's sampler was
+symmetrized barycentrically (mirror-pair accumulation — the old `A + t·(B−A)` form broke
+bit-exactness by ~1 ulp/sample); frozenDof repointed to lower y + axial circularVar (its
+mirror-asymmetry recorded as accepted for the weight-0 v1 form). Smooth-selection family
+relocated to `autograd/ops.ts` (measurements must not import fidelity/); ink paths use
+soft-selected endpoints (midpoint ± half-difference blends) and |run|/|rise| midpoint-cross
+axis shadows (the start-anchored dogleg is retired — it was label-dependent ink).
+
+**What moved (probe-verified, repins recomputed never guessed — provenance in each pin):**
+weak-mode golden total 1.5563 → 1.5788; the golden's grounded stack is now upper y ≡ |rise| ≡
+length; order coincidence migrated to the verticality cluster (left/right x ≡ mid x through
+ONE ruler — enacted-in-ink, was start-x ≡ fr·start-dist demonstrative); random figures'
+floor lifted most (unsigned channels are coherent under any storage); the sub-pixel angle
+residue vanished (bearings deferred); a >π/2-span dial is now honestly ambiguous (axial
+doubling — pinned as a design consequence); the fRatio ±π cut relocated to physical
+verticality with measured whole-figure jump 0.0022 (pinned bounded). Strong evals cost 1.87×
+nodes (within the 2.2× budget); optimizer test budgets recalibrated, config untouched.
+
+**Deferred, unchanged (registered 2026-07-16, do not re-derive):** (1) effective
+multiplicity / the same-ink double-count; (2) Option C visible orientation rules
+(cross-channel demonstratives); (3) witnessed-equality refinement of strong coincidence.
+
+---
+
+#### Implementation log (2026-07-16/17 session)
 
 **Step 0 — the artifact, measured (probe BEFORE code; `scripts/probe_orientation_artifact.ts`,
 K=64 seeded label-subsets/figure, certified objective strong/0.2 + offPageInk 0.5):**
