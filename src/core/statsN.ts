@@ -19,6 +19,49 @@ export function varianceN(x: ArrayLike<number>): number {
   return x.length ? s / x.length : 0;
 }
 
+// ── weighted moments (W3.2 radius gate) — exact twins of ops.wmean/wvariance/wcovariance ──
+// Σw is ε-guarded so an all-invisible vector sends every moment smoothly to 0, never 0/0.
+
+const W_EPS = 1e-12;
+
+export function wmeanN(x: ArrayLike<number>, w: ArrayLike<number>): number {
+  let num = 0;
+  let den = W_EPS;
+  for (let i = 0; i < x.length; i++) {
+    num += w[i]! * x[i]!;
+    den += w[i]!;
+  }
+  return num / den;
+}
+
+export function wvarianceN(x: ArrayLike<number>, w: ArrayLike<number>): number {
+  const m = wmeanN(x, w);
+  let num = 0;
+  let den = W_EPS;
+  for (let i = 0; i < x.length; i++) {
+    const d = x[i]! - m;
+    num += w[i]! * d * d;
+    den += w[i]!;
+  }
+  return num / den;
+}
+
+export function wcovarianceN(
+  a: ArrayLike<number>,
+  b: ArrayLike<number>,
+  w: ArrayLike<number>,
+): number {
+  const ma = wmeanN(a, w);
+  const mb = wmeanN(b, w);
+  let num = 0;
+  let den = W_EPS;
+  for (let i = 0; i < a.length; i++) {
+    num += w[i]! * (a[i]! - ma) * (b[i]! - mb);
+    den += w[i]!;
+  }
+  return num / den;
+}
+
 /**
  * Circular variance 1 − R, R = √(C²+S²+eps)/√(n²+eps) ∈ [0,1]. Exactly 0 for a common orientation.
  * Normalizing by √(n²+eps) (not n) keeps R ≤ 1 so the value is always ≥ 0 — mirrors ops.circularVar.

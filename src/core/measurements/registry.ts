@@ -25,6 +25,7 @@
 
 import { N_ITEMS, config, type Config } from '../../config';
 import type { Value } from '../autograd/engine';
+import { add as addV, mul as mulV, div as divV, val } from '../autograd/engine';
 import type { Figure } from '../figure';
 import type { Page, PositedFrame } from '../frame';
 import { pageFromConfig, frameFromConfig, unit } from '../frame';
@@ -98,6 +99,35 @@ function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: Sc
       }
       return out;
     },
+    // W3.2 radius gate — ANGLE readings only: each item's weight is ρ²/(ρ²+θ_b²) of the SAME part
+    // vector whose bearing atan2 reads. A bearing with no visible radial extent (a point at the
+    // frame origin; a collapsed segment's tilt) smoothly carries no weight — closing the atan2
+    // origin discontinuity (the origin-parking cliff, PROGRESS 2026-07-13). ρ² is smooth: no sqrt.
+    visWeights:
+      reading !== 'angle'
+        ? undefined
+        : (f: Figure, thetaB: number, frame: PositedFrame = frameFromConfig()) => {
+            const out = new Float64Array(N_ITEMS);
+            const t2 = thetaB * thetaB;
+            for (let i = 0; i < N_ITEMS; i++) {
+              const pv = partVector(f, i, anchor, part, frame);
+              const r2 = pv.x * pv.x + pv.y * pv.y;
+              out[i] = r2 / (r2 + t2);
+            }
+            return out;
+          },
+    visWeightsValue:
+      reading !== 'angle'
+        ? undefined
+        : (leaves: Value[], thetaB: number, frame: PositedFrame = frameFromConfig()) => {
+            const out: Value[] = new Array(N_ITEMS);
+            for (let i = 0; i < N_ITEMS; i++) {
+              const pv = partVectorV(leaves, i, anchor, part, frame);
+              const r2 = addV(mulV(pv.x, pv.x), mulV(pv.y, pv.y));
+              out[i] = divV(r2, addV(r2, val(thetaB * thetaB)));
+            }
+            return out;
+          },
   };
 }
 

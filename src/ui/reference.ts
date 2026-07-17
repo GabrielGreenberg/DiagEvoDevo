@@ -9,7 +9,7 @@
 import type { Config } from '../config';
 import { seedToDataSet } from '../core/data';
 import type { Figure } from '../core/figure';
-import { loudGoldenBarChart } from '../core/fixtures';
+import { pageGoldenBarChart } from '../core/fixtures';
 import { scoreExact, type Breakdown } from '../core/score';
 
 /** Sentinel selection id for the reference cell. Real trajectory ids are monotonically assigned
@@ -24,13 +24,14 @@ export interface ReferenceView {
 
 /**
  * Build and score the reference ONCE for a session: the golden bar chart of `dataSeed`'s dataset
- * at the LOUD layout the acceptance workflow uses (core/fixtures.loudGoldenBarChart — grounded on
+ * at the PAGE-ERA layout the acceptance workflow uses (core/fixtures.pageGoldenBarChart — the
+ * page-fitting fair benchmark, W3.1 2026-07-13; the loud layout is an off-page relic — grounded on
  * the frame axis, label-ordered x, heights ∝ value), scored with `scoreExact` under `cfg` — pass
  * the SESSION's snapshotted cfg so disabled readings and knobs apply exactly as they do to the
  * evolving trajectories.
  */
 export function buildReference(dataSeed: number, cfg: Config): ReferenceView {
   const data = seedToDataSet(dataSeed);
-  const figure = loudGoldenBarChart(data);
+  const figure = pageGoldenBarChart(data, cfg);
   return { figure, breakdown: scoreExact(figure, data, cfg) };
 }

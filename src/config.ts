@@ -188,6 +188,16 @@ export const config = {
     // is what the data-ink penalty charges for. θ_len is in page units, θ_ang in radians.
     thetaLen: 10,
     thetaAngle: 0.35,
+    // W3.2 RADIUS GATE (2026-07-13, user-approved full form): a bearing is unreadable without
+    // visible radial extent. Every consumer of an angle carrier weights item i by
+    // w_i = ρ²/(ρ²+θ_b²), ρ = the norm of the SAME part vector the bearing reads (point radius
+    // from the frame origin for fr·angles; segment length for the tilt). θ_b in page units.
+    // This closes the ORIGIN-PARKING CLIFF (PROGRESS 2026-07-13): atan2 is discontinuous at
+    // ρ = 0, and the ungated objective both rewarded parking marks there (bearing goes quiet-by-
+    // singularity, dodging data-ink) and was DISCONTINUOUS there — with the gate, an undefined
+    // bearing simply carries no weight, smoothly. Angle-carrier salience additionally scales by
+    // the mean visibility (all-invisible ⇒ s → 0), the collapse-killer semantics of θ_ink.
+    thetaBearing: 5,
   },
 
   // ── v2 legibility floor for the ordinal surrogate margin (CONCEPT §6) ─────
@@ -221,6 +231,19 @@ export const config = {
     enabled: true,
     tStart: 3.0, // initial (large) dimensionless temperature
     tau: 250, // exponential decay time constant in steps: T(k) = T + (tStart−T)·exp(−k/tau)
+    // ── W2.3 graduated non-convexity (optim/anneal.ts; Blake–Zisserman continuation) ──
+    // Generalizes the T anneal to the OTHER sharpness constants on the same clock/law:
+    // v(k) = final + (start−final)·e^(−k/tau). The starts below are the smoothed early landscape;
+    // the finals are the certified config values above (β 8, σ_path 5, σ_eq 5/0.1).
+    // DEFAULT OFF: enabling changes the certified session dynamics — promotion requires a full
+    // `npm run accept` certification first (the strong-coincidence precedent).
+    gnc: {
+      enabled: false,
+      betaStart: 2, // soft early LSE: near-miss carriers keep gradient share while forming
+      sigmaPathStart: 30, // wide early ink-alignment kernel: grounding pull reaches ~60–90 pu
+      sigmaEqLenStart: 30, // wide early equality kernel, same rationale
+      sigmaEqAngleStart: 0.6, // radians; same factor-6 widening as the length kernels
+    },
   },
 
   // ── Numerical ε-guards (each carries a modeling meaning; never inline them) ──
@@ -266,6 +289,35 @@ export const config = {
     spuriousness: 0.5,
     frozenDof: 0.0, // Var(baseline) + circularVar(tilt): unassigned DOF should not vary (registered, off)
     economy: 0.0, // count of posited frames / active measurements (Occam pressure; registered, off)
+    // OFF-PAGE INK (W3.1, 2026-07-13; penalties/offPageInk.ts): ink outside the page bounds is
+    // unreadable — the finite-page reader-model term that closes the inflation asymptote
+    // (PROGRESS 2026-07-13). PROMOTED to 0.5 (2026-07-13): full-depth `npm run accept`
+    // certification under the page-era gates — 49/49 checks, division of labor 6/6, LEGIBLE 6/6
+    // (scratch/accept_full_certification.log; the strong-coincidence promotion protocol).
+    offPageInk: 0.5,
+  },
+
+  // ── The page bounds (W3.1: the reader's finite page; consumed by penalties.offPageInk) ──
+  // CENTERED on the frame origin (user decision 2026-07-13): a mirrored RATIO encoding must pass
+  // through the true zero, so a positive-quadrant page would break direction symmetry BY GEOMETRY
+  // — centering keeps the mirror parity gates meaningful (bars in the upper half, mirrored bars
+  // in the lower half, both on-page) until M8's movable frames give the deeper answer. The
+  // figureInit sampling box ([0,100]², the upper-right quadrant) stays inside the page, so seeds
+  // and reproducibility are untouched. The UI viewport is a DISPLAY convenience that expands to
+  // follow runaway figures and is deliberately not the scored page. When a second consumer
+  // appears (visibility-gated salience), bounds should migrate into the core Page type.
+  pageBounds: {
+    x0: -100,
+    y0: -100,
+    x1: 100,
+    y1: 100,
+    // Grace band (page units) OUTSIDE the bounds before the charge begins. Load-bearing: the
+    // membership sigmoid transitions at bounds±margin, so ink ON the page edge — a grounded
+    // baseline at y = 0 is the canonical case — pays σ(margin/softness) ≈ 2%, not σ(0) = 50%.
+    // Without it the term would actively FIGHT grounding (caught by the adversarial tests).
+    margin: 10,
+    softness: 2.5, // border sigmoid width, page units — ABSOLUTE, same stance as σ_eq / θ_len
+    samples: 9, // ink sample points per segment (endpoints included)
   },
 
   // ── Optimizer: Adam hyperparameters (CONCEPT §9) ─────────────────────────
@@ -329,6 +381,95 @@ export const config = {
     epsFD: 1e-6, // central-difference step h
     tol: 1e-5, // relative-L2 tolerance
   },
+
+  // ── W1 diagnostics (optimizer plan 2026-07-12): endpoint certification ────
+  // The live plateau detector is a stopping HEURISTIC; these tools certify what an endpoint IS
+  // (src/optim/diagnose.ts): non-stationary (stopped, not stuck) / saddle / maximum-up-to-
+  // invariances. Run via `npm run diagnose`.
+  diagnose: {
+    // Central-difference step (page units) for the FD Hessian of the exact autograd gradient.
+    // One differencing of an exact gradient: 1e-3 balances truncation against roundoff at the
+    // score's O(1) curvature scale.
+    hFD: 1e-3,
+    // ‖∇S‖∞ above this ⇒ 'non-stationary' (score units per page unit). The smooth objective is
+    // deterministic, so a converged Adam/quench sits orders of magnitude below this.
+    gradTol: 1e-5,
+    // Eigenvalues with |λ| ≤ tol·max|λ| count as FLAT — the score's exact invariances (overall
+    // scale, horizontal translation/spacing: CONCEPT §9) live there and are never held against
+    // a point. Positive beyond tol ⇒ an escape direction (ascent semantics) ⇒ 'saddle'.
+    eigZeroRelTol: 1e-4,
+    // The quench (polish) phase: fresh Adam at the FINAL objective (anneal off), far stricter
+    // plateau than the live session's. exactAfter − exactBefore measures premature termination.
+    quench: {
+      lr: 0.01, // finer than the exploration lr (adam.lr 0.05): polish, don't wander
+      windowSize: 200,
+      plateauEps: 1e-8, // absolute spread floor (near-zero scores)
+      plateauRelEps: 1e-6, // ~300× stricter than converge.plateauRelEps
+      minSteps: 200,
+      maxSteps: 20000,
+    },
+    probeSamples: 101, // line-probe (lineProbe) resolution along the A→B interpolation
+  },
+
+  // ── W2 polish phase: L-BFGS ascent (optim/lbfgs.ts) ───────────────────────
+  // The W1 full-depth certification (PROGRESS 2026-07-13) showed first-order Adam cannot reach
+  // stationarity on this objective at any reasonable budget (ill-conditioned valley crawl at
+  // ~1e-6 score/step). L-BFGS is the textbook finisher for a deterministic smooth 48-d objective;
+  // termination is the stationarity criterion itself (‖∇S‖∞ ≤ diagnose.gradTol).
+  lbfgs: {
+    memory: 10, // stored correction pairs (Nocedal–Wright: 3–20 is the standard band)
+    maxIter: 2000, // outer iteration cap (each = 1 gradient + ≥1 score eval)
+    c1: 1e-4, // Armijo slope fraction of the weak-Wolfe line search
+    // Weak-Wolfe curvature fraction (c1 < c2 < 1; 0.9 is the BFGS standard). Load-bearing, not
+    // cosmetic: Armijo alone can accept steps whose pairs all violate the curvature condition on
+    // an indefinite stretch — the memory freezes and the direction goes stale (Rosenbrock test).
+    c2: 0.9,
+    maxLineSearch: 40, // Lewis–Overton bisection budget before falling back / declaring stationary
+  },
+
+  // ── W2 basin hopping (optim/basinhop.ts + moves.ts) ───────────────────────
+  // Perturb-QUENCH-Metropolis over basins (Li–Scheraga / Wales–Doye), with moves matched to the
+  // measured discrete basin indices: kick (continuous), swap (orderings), flip (sign patterns).
+  basinhop: {
+    // GUI chains (hopSession.ts): parallel independent chains when optimizer = 'basinhop'.
+    // Fewer than evolve.populationSize — one L-BFGS iteration (1 gradient + 1–3 line-search
+    // evals) is heavier than one Adam step, and chains reuse compute far better (C2 bench).
+    chains: 3,
+    hops: 60, // proposals per chain
+    // Metropolis temperature on QUENCHED-score differences. Scale: the W1-measured inter-basin
+    // margins are 0.05–0.3 score units; 0.02 crosses small ridges while keeping the golden-scale
+    // margins effectively one-way. 0 ⇒ greedy (never accept downhill).
+    tHop: 0.02,
+    // Per-proposal L-BFGS polish budget. EQUAL for every hop by construction: quenched scores
+    // carry an inflation-asymptote component (PROGRESS 2026-07-13), so unequal budgets would
+    // bias Metropolis toward whichever proposal rode the asymptote longer. The principled fix
+    // is W3's finite-page term; until then, equal budgets keep comparisons like-for-like.
+    quenchMaxIter: 300,
+    // Inner steps per animation frame in HOP mode (the app reads this instead of the global
+    // stepsPerFrame when the session is a HopSession): ONE L-BFGS iteration is 1 gradient +
+    // 1–3 line-search evals PER CHAIN — at the global 4 steps/frame the strong tape saturates
+    // the main thread and the pane goes unresponsive (measured 2026-07-14).
+    stepsPerFrame: 1,
+    moves: {
+      // kick: N(0, σ) on every coordinate of `segments` random segments — a LOCAL escape step
+      // (contrast evolve.mutationSigma's all-48-coordinate σ=20pu near-restart).
+      kick: { weight: 1, segments: 2, sigma: 8 },
+      // swap: exchange two segments' parameter blocks (ordering-basin generator).
+      swap: { weight: 1 },
+      // flip: point-reflect `segments` segments' ends about their starts (sign-pattern generator).
+      flip: { weight: 1, segments: 2 },
+    },
+  },
+
+  // ── Optimizer mode (W2-GUI, 2026-07-13) ──────────────────────────────────
+  // 'multistart' — the certified v2 session layer (independent played-out Adam trajectories,
+  //   plateau detection, fresh/mutant restarts). The gate-5 acceptance certification ran THIS.
+  // 'basinhop'  — the W2 chain layer surfaced in the GUI (hopSession.ts): parallel Chains of
+  //   perturb-QUENCH-Metropolis with the structured move library (kick/swap/flip) and per-frame
+  //   L-BFGS iterations. Won the equal-compute bench on all seeds and produced the certified
+  //   bar-chart discovery; stays opt-in until it earns its own gate-5 certification (the
+  //   promotion protocol). Selectable live in the GUI (Optimizer pod, next-session apply).
+  optimizer: 'multistart' as 'multistart' | 'basinhop',
 
   // ── Scoring mode ──────────────────────────────────────────────────────────
   // 'comprehensive' (default): each data relation is scored against ALL commensurable measurements,

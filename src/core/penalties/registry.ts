@@ -15,8 +15,9 @@ import type { Measurement } from '../measurements/types';
 import { spuriousness } from './spuriousness';
 import { frozenDof } from './frozenDof';
 import { economy } from './economy';
+import { offPageInk } from './offPageInk';
 
-export type PenaltyName = 'spuriousness' | 'frozenDof' | 'economy';
+export type PenaltyName = 'spuriousness' | 'frozenDof' | 'economy' | 'offPageInk';
 
 /** One scored cell as computed by score.ts (differentiable path): the carrier's salience and its
  *  per-relation q values. The data-ink penalty CONSUMES these — score.ts computes each cell exactly
@@ -57,8 +58,8 @@ export interface Penalty {
   valueExact(figure: Figure, ctx: PenaltyContext): number;
 }
 
-/** The registered penalties. Order is display order; all default to weight 0. */
-export const PENALTIES: readonly Penalty[] = [spuriousness, frozenDof, economy];
+/** The registered penalties. Order is display order. */
+export const PENALTIES: readonly Penalty[] = [spuriousness, frozenDof, economy, offPageInk];
 
 export interface PenaltyTermValue {
   name: PenaltyName;

@@ -57,3 +57,48 @@ describe('persistence: serialize/deserialize round-trip', () => {
     }
   });
 });
+
+// ── parseImport (Load file…, GUI-reproducibility 2026-07-13) ─────────────────────
+import { parseImport } from './store';
+
+describe('parseImport: memos, bare figures, and junk', () => {
+  const fig48 = Array.from({ length: 48 }, (_, i) => i * 1.5);
+
+  it('a raw 48-number array imports as a bare figure', () => {
+    const p = parseImport(JSON.stringify(fig48));
+    expect(p?.kind).toBe('figure');
+    expect(Array.from((p as { figure: Float64Array }).figure)).toEqual(fig48);
+  });
+
+  it('a headless champion shape ({figure, exact, smooth}) imports as a bare figure', () => {
+    const p = parseImport(JSON.stringify({ figure: fig48, exact: 1.56, smooth: 1.49 }));
+    expect(p?.kind).toBe('figure');
+  });
+
+  it('a full serialized memo imports as a memo (deserialized, typed arrays restored)', () => {
+    const memo = {
+      figureSeed: 3,
+      dataSeed: 1,
+      figure: fig48,
+      data: { labels: ['A'], values: [1], seed: 1 },
+      topCarriers: {},
+      score: { total: 1 },
+      converged: true,
+      convergedByCap: false,
+      steps: 10,
+      configSnapshot: { N_ITEMS: 12 },
+      savedAtStep: 10,
+    };
+    const p = parseImport(JSON.stringify(memo));
+    expect(p?.kind).toBe('memo');
+    expect((p as { result: { figure: Float64Array } }).result.figure).toBeInstanceOf(Float64Array);
+  });
+
+  it('rejects junk: wrong length, non-finite entries, non-JSON, wrong shapes', () => {
+    expect(parseImport(JSON.stringify(fig48.slice(0, 47)))).toBeNull(); // 47 numbers
+    expect(parseImport(JSON.stringify({ figure: [...fig48.slice(0, 47), null] }))).toBeNull();
+    expect(parseImport('{ not json')).toBeNull();
+    expect(parseImport(JSON.stringify({ hello: 'world' }))).toBeNull();
+    expect(parseImport(JSON.stringify('a string'))).toBeNull();
+  });
+});

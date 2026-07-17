@@ -10,6 +10,333 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### Concept session — orientation neutrality: the sorted census (2026-07-16, design only)
+DEFECT identified: the score reads stored start/end labels, but the drawn mark is an
+UNORIENTED stroke — relabeling endpoints changes the score while changing zero ink (the
+"scrambled golden" distinguishes ink-indiscernibles). Principle registered: **exchange
+symmetry** (the per-mark sibling of v2 direction symmetry). User decisions: rejected
+max-over-global-labelings (too weak), max-over-all-2¹²-labelings and optimizer relabel
+moves as the fix (too charitable / leaves the score irrational), and the visible-rule
+catalogue (informal concepts; deferred). ADOPTED: the **sorted census** — replace name-parts
+{start,end} with smooth min/max per channel (left/right x, lower/upper y, near/far dist),
+unsigned |run|/|rise|, axial tilt via angle doubling; endpoint bearings deferred. Acceptance
+criterion: swapping stored endpoints of ANY subset of segments changes the score by exactly
+zero (bit-exact). Full spec, decision record, probe-first workflow, and downstream sweep:
+`handoffs/2026-07-16-orientation-neutral-census-design.md`. NOT implemented this session
+(concept session by user request); Step 0 for the implementing session is the relabel probe
+that measures the artifact's size before any code changes.
+
+### Basin hopping in the GUI — optimizer pod + HopSession (2026-07-13, user request (b))
+GUI-reproducibility milestone: the search layer that produced the certified bar-chart discovery
+is now watchable and recreatable in the app.
+- **Incremental L-BFGS** (`optim/lbfgs.ts`): the closed loop refactored into `LbfgsState` +
+  `initLbfgs` + `lbfgsIterate` (one two-loop/weak-Wolfe iteration per call, in place);
+  `lbfgsMaximize` is a thin drain — same algorithm, pinned by the analytic suite (28/28
+  consumer tests unchanged).
+- **Incremental Chain** (`optim/basinhop.ts`): the chain state machine advanced one L-BFGS
+  iteration per `stepIteration()`; on quench completion it runs the Metropolis step and starts
+  the next proposal, returning a `HopEvent`. Headless `basinHop()` = drain a Chain — ONE
+  implementation, two drivers; rng consumption order preserved (seeded runs reproduce).
+- **HopSession** (`optim/hopSession.ts`) implements the sessionApi contract: slot = one chain
+  (`config.basinhop.chains`, 3); the running trajectory is the chain's current quench (figure
+  animates as L-BFGS iterates); EVERY completed quench freezes into the gallery as the basin it
+  found ('plateaued' ⇔ certified stationarity, 'capped' ⇔ iteration cap); maxSteps ↦ live
+  per-quench cap, plateau-eps ↦ live stationarity tolerance ‖∇S‖∞; slot 0 starts from the
+  figure seed. No annealing anywhere (quench-never-remelt).
+- **Optimizer pod** (`ui/optimizerPod.ts` + `config.optimizer` + prefs): multi-start | basin hop
+  chips with the standard pending/live honesty semantics (persist immediately, bite on Reset /
+  new seed; the live label reads the session INSTANCE, never a stored setting). Default stays
+  'multistart' (the gate-5-certified layer); basin hop is opt-in until it earns its own
+  certification (promotion protocol).
+- Tests: `hopSession.test.ts` (9 — contract conformance incl. stable-id/detail-resolution for
+  done chains, seeded determinism, live cap effects), `optimizerPod.test.ts` (4), app
+  integration (pending-until-Reset factory switch + pref persistence across "reload").
+- **Verified live in the browser** (2026-07-14): basin hop selected via the pod → Reset → chains
+  quench in-app; at step 160 the live totals were 1.574 / 1.140 / **1.797★ — above the golden
+  reference cell (1.746)** and still climbing (multistart needs thousands of Adam steps for
+  ~1.5). Perf findings fixed at config level: hop mode steps once per frame
+  (`basinhop.stepsPerFrame` — one L-BFGS iteration ≫ one Adam step in evals; 4/frame saturated
+  the renderer) and live thumbnails re-score at most every 8 quench iterations. Full
+  `npm run check` green (exit 0) on the final code. NOTE for hop mode: the header controls
+  remap — "max steps" = per-quench iteration cap, "plateau eps" = stationarity tolerance
+  (1e-5 recommended; stored 1e-7 makes quenches polish very long before hopping).
+- **Post-ship contract bug caught by the suite (2026-07-15):** Chain's option defaults read the
+  GLOBAL config, so HopSession's snapshotted session cfg (hops / quench cap / tHop) never
+  reached its chains — session overrides were silently ignored (the shallow-config contract
+  tests ran at full depth and timed out, which is exactly why the suite pins cfg-threading).
+  Fixed: HopSession threads cfg.basinhop into every Chain explicitly. Definitive gate with the
+  npm exit code captured directly: **470/470 (37 files), NPM_EXIT=0**.
+
+### ✅ offPageInk PROMOTED to the certified default (0.5) — the page era is the default era (2026-07-13)
+Full-depth `npm run accept` under the re-based page-era gates: **ALL GREEN** — gates 1–4
+(rankings incl. mirrored-bars-legible on the centered page, monotonicity, salience, signed-ratio
+/NaN) plus gate 5 at full depth: division of labor **6/6**, legible characterization **6/6**
+(scratch/accept_full_certification.log). `config.penalties.offPageInk` 0.0 → **0.5**. The GUI
+now runs the well-posed objective out of the box (GUI-reproducibility: no config edit needed).
+Flip fallout, each fixed at its meaning (never blind repins): the disable-everything census
+invariant scopes out the page term explicitly (it is CENSUS-INDEPENDENT by design — the reader
+sees ink whether or not they decode it); offPageInk's "without" comparison opts out explicitly;
+the weak-mode HEAD pins opt out explicitly (they document the pre-page weak objective); the
+dial ranking pin re-based loud→page golden (off-page relic); the fold-rescue regression rebuilt
+at PAGE SCALE (the old x→1105 layout put both variants on the term's flat plateau).
+`npm run check` **455/455 (35 files)**.
+
+### Readings diagram — an interactive key inside the Readings pod (2026-07-13, user request)
+Hovering (or keyboard-focusing) any reading chip now lights up, on a fixed sample line inside
+the pod, the exact geometry that reading measures — literally its MEASUREMENT PATH where one
+exists (the strong-coincidence catalogue: point x = ruler from the y-axis, point y = plumb to
+the frame axis, fr·dist = the radial ruler from the origin, run/rise = dogleg legs, length =
+the ink itself) and reference arcs for the two angle families (tilt vs the page direction;
+fr·angle = the point's bearing as seen FROM the origin). Caption shows label, the value on the
+sample line (pu/rad), and a one-line meaning (fr·dist: "the radial ruler — the value carrier of
+polar/radial encodings; for a grounded start it coincides with start x, the axis identity").
+- `src/ui/readingsDiagram.ts` (self-contained, glossary pattern: appended into the strip's
+  details, one delegated hover/focus listener; catalogue DERIVED from allCarriers so it can
+  never drift from the census). CSS in index.html — including the load-bearing
+  `.rdiagram [hidden] { display:none }`: the hidden ATTRIBUTE has no UA style for SVG elements
+  (caught in live browser verification; jsdom cannot catch it).
+- Adversarial tests (6): catalogue covers EXACTLY the distinct-carrier set (drift fails both
+  ways); **SEMANTICS LOCKSTEP** — every displayed value equals REGISTRY.extract on a figure
+  whose segments are the sample line (the diagram cannot lie); hover shows exactly one overlay;
+  mouseout restores the hint; keyboard focus previews. `npm run check` **455/455 (35 files)**.
+
+### "Load file…" — headless champions inspectable in the GUI (2026-07-13; GUI-reproducibility)
+User principle registered this session: results must be RECREATABLE IN THE GUI — headless
+findings are provisional until surfaced in the app. First installment: a **Load file…** button
+(controls.ts) imports a JSON file — either a full saved memo (displays under its own snapshot,
+as before) or a BARE 48-number figure (`{figure:[…]}` or a raw array, e.g.
+scratch/headline_champion.json), which the app scores under the LIVE session objective and
+dataset, exactly like the reference cell — so a basin-hopping champion can be dropped into the
+app, inspected in the score panel, and compared against the reference and live trajectories.
+`persistence/store.parseImport` does the shape-validation (48 finite numbers; junk → null);
+app.ts synthesizes the loaded view (figureSeed −1 ⇒ caption "imported figure, scored under the
+live objective"). Tests: parseImport suite (memo/bare/raw/junk) + controls stub. Verified live
+in the browser: the headline champion renders as grounded ordered bars on the canvas.
+Note: vite dev server needed a restart to pick the changes up (config edit mid-session wedged
+HMR) — `npm run check` **449/449 (34 files)**. Remaining GUI-reproducibility work: (b) basin
+hopping as a selectable optimizer mode (incremental L-BFGS stepping + HopSession behind
+SessionApi + next-session selector); (a) default flips on certification.
+
+### Acceptance suite re-based to the PAGE ERA + centered page (2026-07-13; certification running)
+User decisions: mirror gates keep their meaning by CENTERING the page (`pageBounds` now
+[−100,100]² — a mirrored RATIO encoding passes through the true zero, so a positive-quadrant
+page broke direction symmetry BY GEOMETRY; bars fill the upper half, mirrored bars the lower;
+figureInit stays [0,100]² so seeds/reproducibility are untouched; M8 movable frames remain the
+deeper answer). `pageGoldenBarChart` grounds at the FRAME AXIS (never the page bottom — the
+coincidence stack lives at the true zero) and takes `sign: -1` for the mirrored golden.
+`scripts/accept.ts` re-based: gates run under **CFG = defaults + offPageInk 0.5** (certify the
+config being promoted) on the page-era goldens; the GUI reference cell (ui/reference.ts) now uses
+the same layout (the loud golden is an off-page relic; the W3 reference-cell fix is done).
+- Quick smoke (`--quick --seeds=1,2`): gates 1–4 ALL GREEN under the re-base — including
+  "mirrored bars LEGIBLE" on the centered page (the point of centering) and every ranking margin;
+  gate 5 numbers at 2 seeds/quick cap are by-construction artifacts (documented).
+- Repins from the geometry shift: radiusGate probes (mid-row items now sit near the origin —
+  honestly gated; probe the row ends), app.test reference expectations recomputed from
+  pageGolden. vitest testTimeout 30 s globally (the gated tape runs full-score gradchecks at
+  6–12 s; the 5 s default flaked under suite load). `npm run check` **445/445 (34 files)**.
+- **Full-depth `npm run accept` certification LAUNCHED** (scratch/accept_full_certification.log)
+  — its verdict decides the offPageInk 0.5 default flip. GNC certification remains queued
+  separately (one default change per certification).
+
+### ★ HEADLINE (2026-07-13): the evolver DISCOVERS the bar chart as a certified maximum
+Phase D of the optimizer plan (scratch/headline.ts + headline.log; champion saved to
+scratch/headline_champion.json). From RANDOM starts, under the well-posed objective (finite-page
+term at 0.5 + the bearing radius gate) with basin-hopping chains (kick σ15 / swap / flip,
+L-BFGS quenches), seed 1's champion IS the bar chart: vertical (⟨|run|⟩ 0.2 pu), grounded
+(⟨|start-y|⟩ 0.1 pu), x-monotone 11/11, sales→end-y q 0.99 / order→start-x q 0.92 — smooth
+1.496 / exact 1.561 vs the certified golden maximum's 1.496 / 1.562, and classified
+**maximum with the IDENTICAL spectrum (0 escape / 1 flat / 47 curved)**: the same basin, found
+blind, in 4 chains (~25k quench iters). Seed 4 found the MIRRORED bar chart (grounded, vertical,
+x-reversed 11/11, Δ −0.019 — legible per direction symmetry); seeds 2–3 landed in lesser
+tilted/floating basins (Δ −0.06…−0.08). The project's v1 "done" criterion (CONCEPT §10) — bars
+emerge from random seeds under the score alone — is now met at CERTIFIED-stationarity strength
+under the comprehensive objective.
+- Remaining before default flips: the acceptance-suite re-base onto page-era fixtures (registered
+  certification debt), then `npm run accept` under offPageInk=0.5 (+ the GNC decision).
+
+### W3.2 bearing radius gate — the origin-parking cliff is CLOSED (2026-07-13)
+User-approved FULL form: every consumer of an angle carrier weights item i by
+w_i = ρ²/(ρ²+θ_b²), ρ = the norm of the SAME part vector the bearing reads (point radius from
+the frame origin for fr·angles; segment length for the tilt), θ_b = salience.thetaBearing (5 pu).
+A bearing with no visible radial extent smoothly carries no weight — the reader-model fact
+(bearings are unreadable without radial distance), the eps.length/θ_ink precedent, and the only
+fix that actually removes the discontinuity (gating the CELL by a smooth factor leaves the
+item's O(1) value swing inside every statistic).
+- Weighted moments (`ops.wmean/wvariance/wcovariance` + statsN twins, Σw ε-guarded: all-invisible
+  ⇒ 0, never 0/0); weighted rung forms (τ_sym pairs by wᵢwⱼ; Mardia fIntCirc on weighted moments;
+  fRatio's base/ŝ/coherence weighted) routed by an optional param — w ≡ undefined keeps length
+  carriers BIT-EXACT; angle salience = meanVis · Var_w/(Var_w+θ²); coincidence angle-pair eq
+  weighted by wa·wb; weights live on the Measurement (visWeights/visWeightsValue, angle-only).
+- **Certification unlocked:** the page-golden polish, which stalled UNCERTIFIABLE at the cliff
+  (‖∇‖∞ 5e2, f discontinuous at 1e-10 steps), now reaches a certified MAXIMUM in 353 iters/8.5 s:
+  0 escape / **1 flat** (the translation invariance) / 47 curved — exact 1.417 → 1.563.
+- Tests `src/core/radiusGate.test.ts` (11): w≡1 exact reduction; equal-weight cancellation
+  (common-radius dial invariant); gate limits; CLIFF CONTINUITY (score moves O(δ) through the
+  origin in every departure direction — was −0.016 at δ=1e-10); unit-level gradchecks of every
+  weighted rung through values AND weights (relL2 ~1e-10); full-tape gradcheck near the origin;
+  differential V/E lockstep (the ~0.05 V/E gap is the PRE-EXISTING ordinal-surrogate slack —
+  measured identical on clean and origin-parked figures; naive tight lockstep was a wrong test).
+- Honest repins (recomputed, never guessed): dial rung/salience recomputations now pass the
+  gate's weights (dial needles share one radius ⇒ equal weights cancel up to the Σw+ε footprint);
+  coincidence angle-pair eq recomputed with pair weights; strongCoincidence weak-mode HEAD pins
+  re-pinned via scratch/repin_weak.ts (shifts 2e-4…2e-3 — the gate's footprint, both modes).
+- Gates green: `npm run check` **445/445 (34 files)**.
+
+### W3.1 finite-page term + TWO objective discoveries (2026-07-13, long session)
+**Off-page ink penalty shipped** (`penalties/offPageInk.ts`, user-approved form): ink outside
+`config.pageBounds` is unreadable — mean per-segment off-page fraction via smooth membership
+σ((p−(x0−m))/τ)·σ(((x1+m)−p)/τ), sampled along the ink. Registered at weight 0 (promotion
+protocol); certified target 0.5. The GRACE MARGIN m is load-bearing: with the transition at the
+raw edge, a grounded baseline (start-y = 0, the canonical optimum!) paid σ(0) = 50% membership —
+the term fought grounding (caught by tests; margin 10/softness 2.5 ⇒ on-edge pays ~2%). New
+fixture `pageGoldenBarChart` (fills pageBounds; the fair benchmark of the page era — loud spans
+x→1105, saturated bars→281: both are OFF-PAGE relics). Tests: offPageInk.test.ts (9, incl.
+GROUNDING-NOT-PUNISHED and a full-tape gradcheck at weight 0.5). `npm run check` 434/434.
+- **Asymptote CLOSED (Phase B probe, scratch/polish_page.ts):** polish of the page golden drifts
+  34 pu (vs 167,450 without the term) and the in-page golden outranks the off-page saturated one
+  (1.459 vs 1.422). Caveat: the term is a WALL, not a retrieval force — a far-off-page figure
+  certified as a (local) maximum out on the flat plateau (offFrac 0.836); harmless for in-page
+  inits; GNC on softness is the lever if retrieval is ever wanted.
+- **DISCOVERY — the ORIGIN-PARKING cliff (pre-existing, not caused by the page term):** the
+  polished page golden stalls uncertifiably (‖∇‖∞ 5e2–1.6e4, line search dead at t = 2⁻⁴⁰, and
+  f(x + 1e-10·ĝ) − f(x) = **−0.016**: a genuine DISCONTINUITY). Diffing exact breakdowns across
+  the jump (scratch/cliff_probe.ts): segment 0's start is parked at exactly (0, −0.0000) — the
+  frame origin — where `fr·start angle` = atan2(0,0) is undefined; an infinitesimal move swings
+  the bearing O(1), salience/q of the angle carrier jump discontinuously, and the DATA-INK charge
+  jumps +0.013. The objective rewards parking marks at the origin (bearing goes quiet-by-
+  singularity, dodging ink) and is discontinuous there — optimizer rides the cliff edge; quenches
+  end 'non-stationary' through no fault of the optimizer. Fix belongs in the scoring layer
+  (reader model: a bearing is unreadable without visible radial distance — a radius gate on
+  bearing consumers, the eps.length precedent); form is the user's call (registered W3 decision).
+- **Certification debt registered:** the acceptance-gate suite (scripts/accept.ts) is built on
+  pre-page-era fixtures (loud golden etc. are off-page) — certifying offPageInk=0.5 as default
+  requires re-basing the gates on page-era fixtures first.
+
+### W2.3 graduated non-convexity — the anneal generalized to the score's sharpness knobs (2026-07-13)
+`src/optim/anneal.ts`: the session's inline T-anneal extracted into a pure module (session.ts
+delegates) and generalized to graduated continuation (Blake–Zisserman GNC) over the constants
+whose small final values create the narrow late-stage valleys W1/W2 measured: the coincidence
+kernels σ_path/σ_eq (gradient reach ~2–3σ — the fold episode's missing grounding pull) and the
+LSE sharpness β (soft early ⇒ near-miss carriers keep gradient share). One law, one clock:
+v(k) = final + (start−final)·e^(−k/τ), per-trajectory. Config `anneal.gnc` — **default OFF**:
+enabling changes certified session dynamics, so the default flip awaits a full `npm run accept`
+certification (the strong-coincidence promotion precedent). Tests (`anneal.test.ts`, 7): v1
+T-anneal BIT-EXACT compatibility with the old inline formula, identity (not copy) when disabled,
+per-knob direction (σ falls, β rises) and convergence to certified finals, no input mutation,
+and a tape-reach check (k=0 vs k=∞ score a real figure differently). Session suite unchanged.
+
+### W2.2 basin hopping + structured move library (2026-07-13)
+`src/optim/moves.ts` + `src/optim/basinhop.ts` + `scripts/basinhop.ts` (`npm run basinhop`),
+config in `config.basinhop`. Perturb-QUENCH-Metropolis over basins (Li–Scheraga 1987, Wales–Doye
+1997) with the three W1-mandated differences from the session's evolve layer: quench-never-remelt
+(L-BFGS polish at the final objective, not a re-anneal from tStart), STRUCTURED small moves
+instead of the isotropic 48-coordinate σ=20pu near-restart, and a Metropolis chain on quenched
+scores instead of greedy mutate-the-best. Moves are the generators of the measured discrete basin
+indices: **kick** (a few segments, continuous escape), **swap** (two segments' 4-blocks —
+ordering basins), **flip** (end ↦ 2·start − end, displacement negation about the base — sign-
+pattern basins). Inflation-asymptote honesty: per-hop quench budgets are EQUAL by construction
+(config comment documents why); the real fix stays a W3 scoring decision (finite page).
+- The core `basinHop(scoreFn, gradFn, x0, moves, rng, opts)` is generic and testable on analytic
+  objectives; `basinHopFigure` binds the real objective + configured moves.
+- Adversarial tests `src/optim/basinhop.test.ts` (8): move algebra (involutions, exact block
+  exchange, untouched coordinates, seeded determinism); double-well chain semantics (control
+  stays in its basin, discrete move crosses, greedy accepts no downhill, hot chain does while
+  best-so-far survives); and the pinned real-objective regression **reflections rescue the
+  floating fold** — flip-the-down-bars + quench beats quench alone from the fold basin (the
+  2026-07-12 episode's inter-basin move, now permanent). Instructive test finding: L-BFGS's
+  unit-scale first step is NOT basin-confined on a 1-D toy well (it vaulted the O(1) barrier);
+  quench basin-confinement holds when basins are wide relative to the step scale (the 48-d case).
+- Gates green: `npm run check` **418/418 (31 files)**.
+- **First chains (seeds 1–3, 60 hops, 300-iter quenches, 676 s wall TOTAL —
+  scratch/basinhop_demo.log):** best exact 1.582 / 1.685 / 1.716 vs the full-depth session bests
+  1.594 / 1.751 / 1.744 (quenched) — slightly below, at a small fraction of the compute
+  (5.5k–13k quench iters/chain vs ~10⁵ session evals/seed). Machinery validated, superiority
+  NOT yet demonstrated. Per-move acceptance is diagnostic: kick ≈ 95% (σ=8 too gentle — mostly
+  re-quenches into the same basin, Δ≈0 auto-accepts), swap ≈ 55%, flip ≈ 5–40% (rare but these
+  are the genuine inter-basin transitions). Next: an equal-compute bench (chains vs session) with
+  a knob sweep — kick σ up, hops into the hundreds, tHop vs the measured 0.05–0.3 basin margins.
+
+### W2.1 L-BFGS polish phase — the first CERTIFIED maximum of the objective (2026-07-13)
+`src/optim/lbfgs.ts`: limited-memory BFGS ASCENT (public face maximizes; internally textbook
+minimization of −S, Nocedal–Wright Alg. 7.4) with a WEAK-WOLFE line search (Lewis–Overton
+bisection) and stationarity termination (‖∇S‖∞ ≤ diagnose.gradTol). Config in `config.lbfgs`.
+Two real defects caught by the adversarial tests during construction (both are now pinned):
+(i) the "run the two-loop on ∇S with negated ρ,y" sign shortcut is NOT equivalent to the
+minimization recursion (the second-loop s·(α−β) term breaks); (ii) Armijo-only backtracking
+stalls permanently on indefinite stretches — steps keep being accepted while every curvature
+pair is rejected, so the memory freezes (Rosenbrock, iters 3+: |d| constant 1.8e-3, ys < 0
+forever). Weak Wolfe guarantees yᵀs ≥ t(1−c2)·slope > 0 for accepted pairs.
+- **Payoff experiment (scratch/polish_golden.ts):** from the saturated golden, L-BFGS reached a
+  CERTIFIED stationary point — classify: **maximum** (0 escape / 17 flat / 31 curved),
+  ‖∇‖∞ = 9.1e-6 — in **682 iters / 743 evals / 10.9 s**, exact 1.804 → **1.8745**; the Adam
+  quench was still climbing after 10⁴ steps. The two-phase design (Adam explore → L-BFGS
+  certify) is validated.
+- **NEW OBJECTIVE FINDING — the inflation asymptote.** The polish drifted **167,450 pu**
+  (~240× scale-up): the objective weakly but monotonically rewards unbounded inflation — every
+  fidelity rung is scale-invariant while salience s = Var/(Var+θ²) → 1 from below, so "grow
+  forever" is an asymptote whose gradient decays below any tolerance. Consequences: (a) session
+  figures inflate indefinitely and the plateau detector reads the decaying climb as convergence
+  (the W1 quench drifts of 300–400 pu were this); (b) exact-score comparisons across figures are
+  polluted by how far each rode the asymptote (part of the golden's +0.07 polish gain is
+  inflation, not structure); (c) certified maxima sit far out the asymptote where many directions
+  are numerically flat (the 17). Registered W3 item: the reader model lacks a FINITE PAGE — a
+  principled viewport/page-bounds term (ink beyond the page is illegible) would give the score a
+  preferred scale; until then, benchmark comparisons should be quoted at matched salience.
+- Tests `src/optim/lbfgs.test.ts` (5): ill-conditioned concave quadratic κ=1e4 certified in <100
+  iters; −Rosenbrock to (1,1); monotone-ascent + honest eval counts; zero-iteration at optimum;
+  real-objective polish beats the Adam quench's gradient norm by ≥10×.
+- Gates green: `npm run check` **410/410 (30 files)** (diagnose quench integration test got a
+  raised 30 s timeout — same precedent as the gradcheck's — after a parallel-load flake).
+
+### W1 endpoint diagnostics — certify what a frozen endpoint IS (2026-07-12)
+First workstream of the optimizer-improvement plan (user-approved order W1 diagnostics → W2
+optimizer → W3 scoring). Motivation: evolved endpoints sit below the golden score yet are
+hand-improvable, which conflates THREE failure classes the plateau heuristic cannot distinguish —
+stopped-not-stuck (termination), saddle (escapable stationarity), and genuine multimodality.
+- **Library** `src/optim/diagnose.ts` (pure numerics, generic over GradFn/ScoreFn):
+  `fdHessian` (central FD of the exact autograd gradient, 2n grad evals), `jacobiEigenvalues`
+  (dense symmetric spectrum — 48×48 is toy scale), `classifyStationarity` in ASCENT semantics
+  (non-stationary / saddle with counted escape directions / maximum-up-to-invariances — flat
+  eigenvalues are the score's exact invariances and never held against a point), `quench`
+  (fresh-Adam polish at the FINAL objective, anneal off, ~300× stricter plateau — the W2
+  two-phase optimizer's polish reference), `lineProbe` (Goodfellow-style 1-D interpolation probe:
+  monotone ⇒ premature stop; dip ⇒ genuine basin wall). Tunables in `config.diagnose`.
+- **Workflow** `scripts/diagnose.ts` (`npm run diagnose -- --seeds … --top … --max-steps …
+  --restarts … --quench-steps … [--no-probes]`): golden stability audit (quench-the-golden:
+  a benchmark that moves under its own objective is a scoring problem, not a search problem),
+  per-seed endpoint classification + quench gains, line probes quenched-endpoint → quenched
+  saturated golden, verdict histogram summary.
+- **Fixture** `saturatedGoldenBarChart` (fixtures.ts): the loud golden's VALUE carriers sit at
+  salience ≈ 0.93 (100-unit span vs θ_len 10) while evolved figures inflate to s → 1 — a ~0.07
+  display handicap on the reference cell, confirmed by probe to be able to invert displayed
+  rankings. The saturated layout solves s(k·v) = 0.99 exactly; fair benchmarking uses it.
+- **Session finding (probe, scratch/census_probe.ts):** the user's floating-fold variant
+  (constant mid-range start-y baseline, end-y = k·v exact, mixed up/down bars) at total 1.902
+  under the DELIBERATE reduced objective (10 readings disabled incl. length/rise + matchBonus
+  off) is (a) nearly optimal for that "position-only reader" — Cleveland's position>length,
+  rediscovered; (b) still 0.065 BELOW a salience-matched golden (1.967 vs 1.898) — the margin is
+  exactly the data-ink charge on the salient half-tracking angle carrier; (c) displayed as a win
+  only because the reference fixture is salience-handicapped (1.899). Scoring lessons registered
+  for W3: reward census (decoded) ≠ ink census (visible) — disabling a reading currently exempts
+  its ink from data-ink; reference cell should use the saturated golden.
+- Adversarial tests `src/optim/diagnose.test.ts` (15): analytic spectra (rotated diagonal),
+  FD-Hessian vs known quadratic Hessian, ascent-semantics traps (a MINIMUM of the ascended
+  objective must classify as saddle-class, not maximum), flat-direction tolerance, barrier vs
+  monotone vs rise-then-fall probes, real-objective quench recovery, saturated-fixture salience.
+- Gates green: `npm run check` 405/405 (29 files) · typecheck · lint.
+- **Full-depth certification (2026-07-13, seeds 1–3, maxSteps 5000/restarts 20, quench ≤10⁴,
+  wall 60 min — scratch/diagnose_fulldepth.log):** verdicts **12/12 non-stationary, 0 saddle,
+  0 maximum** — at FULL depth the plateau detector froze every endpoint mid-climb (quench gains
+  +0.008…+0.043, all quenches still climbing at cap). Golden audit: the hand-built golden is NOT
+  a fixed point — loud quenched 1.642→1.784 (+0.142), saturated 1.804→**1.833** (+0.029, still
+  capped; drift 300–400 pu). Honest bar-chart target = the QUENCHED saturated golden (≥1.833).
+  Line probes: barriers 0.27–0.49 between every quenched best endpoint and the quenched golden —
+  the remaining gap (best endpoint 1.751) is BASIN, not finishing. Two consequences for W2:
+  (i) first-order Adam cannot certify stationarity at any reasonable budget (nothing — not even
+  the golden — ever reaches a stationary point under the current dynamics; every reported score
+  is a snapshot of an unfinished crawl) ⇒ the polish phase must be second-order-ish (L-BFGS);
+  (ii) the move library (swaps/reflections) carries most of the remaining gap.
+
 ### Glossary panel — read-only newcomer key in the sidebar (2026-07-07)
 A fold-open **Glossary** panel now sits between the Reinforcement and Score panels, reusing the
 Readings strip's fold mechanism verbatim (`<details class="readings glossary">`, ▸/▾ summary,
@@ -620,7 +947,21 @@ each closed only when its adversarial tests pass (see `ARCHITECTURE.md §Verific
 **Working state:** v2 shipped end-to-end — scoring v2.1, optimizer v2 (played-out trajectories),
 UI v2 (trajectory strip, fixed viewport). See Status (top) for verified numbers. Workflows:
 `npm run check` (typecheck+lint+tests) · `npm run accept` (the 6 adversarial gates; add
-`-- --sessions` for gate 5) · `npm run gradcheck` · `npm run bench` · `npm run dev` (GUI at :5173).
+`-- --sessions` for gate 5) · `npm run gradcheck` · `npm run bench` · `npm run diagnose`
+(endpoint certification) · `npm run dev` (GUI at :5173).
+
+**Optimizer-improvement plan (2026-07-12, user-approved order):**
+- **W1 diagnostics — SHIPPED** (see Status entry): run `npm run diagnose` at full depth to get
+  the verdict histogram that decides W2's emphasis (termination fixes vs move-set work).
+- **W2 optimizer:** two-phase optimize (Adam explore → quench/L-BFGS polish at final T with
+  stationarity stopping); basin hopping proper (perturb the QUENCHED best, quench — never
+  re-melt — Metropolis accept; small tuned step sizes); structured move library matched to the
+  discrete basin indices: per-segment kicks, segment PAIR SWAPS (ordering basins), per-segment
+  REFLECTIONS about frame axis/start point (sign-pattern basins — the floating-fold episode is
+  the existence proof); graduated continuation generalized from T to σ_path/σ_eq/β/θ (GNC).
+- **W3 scoring:** split the INK census (what a reader sees) from the REWARD census (what the
+  configured reader decodes) so disabled readings still pay data-ink; reference cell → the
+  saturated golden; document matchBonus=false as the decoy-pricing control.
 
 Open menu (user's call which):
 - ~~**Circular rung forms**~~ — DONE (v2.2, 2026-07-03): dial/radial encodings are re-opened to

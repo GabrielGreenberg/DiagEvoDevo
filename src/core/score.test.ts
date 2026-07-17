@@ -208,7 +208,11 @@ describe('score v2: carrier toggles (cfg.carriers.disabled) — the census shrin
   });
 
   it('disabling EVERYTHING: reward 0, ink 0, total 0 — and the gradient is finite (all zeros)', () => {
-    const cfg = withOff(allCarriers(config).map((c) => c.id));
+    // offPageInk is deliberately CENSUS-INDEPENDENT (the reader sees ink whether or not they
+    // decode it — the ink-census/reward-census split), so the page term is scoped out of this
+    // census invariant explicitly.
+    const base = withOff(allCarriers(config).map((c) => c.id));
+    const cfg = { ...base, penalties: { ...base.penalties, offPageInk: 0 } };
     const b = scoreExact(golden, data, cfg);
     expect(b.reward).toBe(0);
     expect(b.penalties.find((p) => p.name === 'spuriousness')!.value).toBe(0); // ink over ∅ = 0
