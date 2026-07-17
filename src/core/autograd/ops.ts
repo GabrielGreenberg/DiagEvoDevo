@@ -43,6 +43,35 @@ export function covariance(a: Value[], b: Value[]): Value {
   return mean(prods);
 }
 
+// ── weighted moments (W3.2 radius gate: per-item visibility weights on angle carriers) ──
+// Same live-mean subtlety as above: μ_w carries gradient through BOTH the values and the weights.
+// Normalization guards Σw with ε so an all-invisible vector (every wᵢ → 0) sends every moment —
+// and everything downstream — smoothly to 0 instead of 0/0.
+
+const W_EPS = 1e-12;
+
+/** Weighted mean Σwx/(Σw+ε). */
+export function wmean(xs: Value[], w: Value[]): Value {
+  if (xs.length === 0) return val(0);
+  const num = sum(xs.map((x, i) => mul(w[i]!, x)));
+  return div(num, add(sum(w), val(W_EPS)));
+}
+
+/** Weighted population variance Σw(x−μ_w)²/(Σw+ε). */
+export function wvariance(xs: Value[], w: Value[]): Value {
+  const mu = wmean(xs, w);
+  const num = sum(xs.map((x, i) => mul(w[i]!, pow(sub(x, mu), 2))));
+  return div(num, add(sum(w), val(W_EPS)));
+}
+
+/** Weighted population covariance Σw(a−ā_w)(b−b̄_w)/(Σw+ε). */
+export function wcovariance(a: Value[], b: Value[], w: Value[]): Value {
+  const ma = wmean(a, w);
+  const mb = wmean(b, w);
+  const num = sum(a.map((ai, i) => mul(w[i]!, mul(sub(ai, ma), sub(b[i]!, mb)))));
+  return div(num, add(sum(w), val(W_EPS)));
+}
+
 /**
  * Squared Pearson correlation r², built sqrt-free: cov² / ((Var(a)+ε)(Var(b)+ε)).
  * = 1 iff b = a·x + c (a>0) up to ε. This is the interval-rung fidelity F_int.

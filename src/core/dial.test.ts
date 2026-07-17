@@ -19,8 +19,8 @@ import { rewardExact, thetaFor } from './fidelity/rungs';
 import { fIntCircExact, eqGaussN, cohCeil } from './fidelity/ladder';
 import { ScaleType } from './scale';
 import { carriers, carrierFor } from './measurements/registry';
-import { varianceN } from './statsN';
-import { wellSeparatedData, dialChart, valueSpiral, loudGoldenBarChart } from './fixtures';
+import { meanN, wvarianceN } from './statsN';
+import { wellSeparatedData, dialChart, valueSpiral, pageGoldenBarChart } from './fixtures';
 import { mulberry32, uniform } from './rng';
 
 const data = wellSeparatedData();
@@ -49,21 +49,38 @@ describe('dial: a perfect gauge earns the full sales ladder through its ANGLE ca
     expect(rung(tilt, 'ratio')).toBeGreaterThan(0.999);
     expect(rung(tilt, 'int')).toBeGreaterThan(0.99);
     expect(rung(tilt, 'ord')).toBeGreaterThan(0.999); // bearings sorted like v (no wrap at span 2.5)
-    // the int rung really is the circular form on the extracted bearings
+    // the int rung really is the circular form on the extracted bearings — WEIGHTED by the W3.2
+    // radius gate (the dial's needles share one length, so the weights are equal and cancel up to
+    // the Σw+ε guard's ~1e-8 footprint; 6 digits, not 12).
+    const wTilt = carrierFor(TILT, carriers(config)).measurement.visWeights!(
+      dialChart(data),
+      config.salience.thetaBearing,
+    );
     expect(rung(tilt, 'int')).toBeCloseTo(
-      fIntCircExact(extract(TILT, dialChart(data)), data.values, config.eps.corrVar),
-      12,
+      fIntCircExact(extract(TILT, dialChart(data)), data.values, config.eps.corrVar, wTilt),
+      6,
     );
   });
 
   it('the cell is salient and earns: q ≈ salience (rungs ≈ 1); salience uses θ_ang (radians)', () => {
     expect(tilt.salience).toBeGreaterThan(0.8);
     expect(tilt.q).toBeGreaterThan(0.8);
-    // salience routing verified, not assumed: Var(θ)/(Var(θ)+θ_ang²) on the raw bearings
+    // salience routing verified, not assumed: meanVis · Var_w(θ)/(Var_w(θ)+θ_ang²) on the raw
+    // bearings — the W3.2 radius gate scales angle-carrier salience by the mean visibility
+    // (needle length 40 vs θ_bearing 5 ⇒ visFrac = 1600/1625 ≈ 0.985) and weights the variance.
     const th = Array.from(extract(TILT, dialChart(data)));
     const theta = thetaFor('angle', config);
     expect(theta).toBe(config.salience.thetaAngle);
-    expect(tilt.salience).toBeCloseTo(varianceN(th) / (varianceN(th) + theta * theta), 12);
+    const wTilt2 = Array.from(
+      carrierFor(TILT, carriers(config)).measurement.visWeights!(
+        dialChart(data),
+        config.salience.thetaBearing,
+      ),
+    );
+    expect(tilt.salience).toBeCloseTo(
+      meanN(wTilt2) * (wvarianceN(th, wTilt2) / (wvarianceN(th, wTilt2) + theta * theta)),
+      10,
+    );
   });
 
   it('MIRRORED dial (−k) scores identically on every rung (a reversed gauge is legible)', () => {
@@ -135,8 +152,9 @@ describe('dial: honesty gates — whispered angles, chance bearings, degenerate 
       expect(c.salience, c.id).toBeLessThan(0.05); // Var(θ) ≈ 0.0048 ≪ θ_ang² = 0.1225
       expect(c.q, c.id).toBeLessThan(0.05);
     }
-    // and the audit gate holds WITH the restored edges: golden still crushes the spiral
-    expect(scoreExact(loudGoldenBarChart(data), data).total).toBeGreaterThan(b.total + 0.5);
+    // and the audit gate holds WITH the restored edges (page era, 2026-07-13: the PAGE golden —
+    // the loud layout is an off-page relic that pays the certified offPageInk charge): golden still crushes the spiral
+    expect(scoreExact(pageGoldenBarChart(data), data).total).toBeGreaterThan(b.total + 0.5);
   });
 
   it('random figures: tilt-vs-sales fIntCirc sits at the two-regressor chance floor, never near 1', () => {

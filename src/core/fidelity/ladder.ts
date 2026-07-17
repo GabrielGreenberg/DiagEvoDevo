@@ -31,8 +31,8 @@
 // else the two forms are the same formula (Value vs number), pinned by tests.
 
 import { Value, val, add, sub, mul, div, neg, exp, log, sigmoid, sqrt, maxConst, sin, cos } from '../autograd/engine';
-import { mean, variance, covariance, r2 } from '../autograd/ops';
-import { meanN, varianceN } from '../statsN';
+import { mean, variance, covariance, r2, sum as vsum, wmean, wvariance, wcovariance } from '../autograd/ops';
+import { meanN, varianceN, wmeanN, wvarianceN, wcovarianceN } from '../statsN';
 
 // ── shared smooth helpers (composed from gradchecked primitives) ────────────────
 
@@ -41,9 +41,11 @@ export function smoothAbs(x: Value, eps: number): Value {
   return sqrt(add(mul(x, x), val(eps)));
 }
 
-/** spread(c) = sqrt(Var(c) + ε) — the carrier's scale (ε keeps sqrt' finite on constants). */
-export function spreadOf(c: Value[], eps: number): Value {
-  return sqrt(add(variance(c), val(eps)));
+/** spread(c) = sqrt(Var(c) + ε) — the carrier's scale (ε keeps sqrt' finite on constants).
+ *  With per-item visibility weights (W3.2 radius gate) the variance is the WEIGHTED one: items
+ *  the reader cannot resolve contribute no scale. */
+export function spreadOf(c: Value[], eps: number, w?: Value[]): Value {
+  return sqrt(add(w ? wvariance(c, w) : variance(c), val(eps)));
 }
 
 /** Smooth min(a,b) = (a + b − smoothAbs(a−b, ε))/2: differentiable everywhere (at a = b the
@@ -120,24 +122,32 @@ export function softmaxMeanN(qs: ArrayLike<number>, beta: number): number {
  * convergence gradient as k → 1. σ is ABSOLUTE per unit class (page units / radians) — shared-unit
  * equality is the point. Composed from gradchecked primitives only.
  */
-export function eqGauss(a: Value[], b: Value[], sigma: number): Value {
+export function eqGauss(a: Value[], b: Value[], sigma: number, w?: Value[]): Value {
   const sq = a.map((ai, i) => {
     const d = sub(ai, b[i]!);
     return mul(d, d);
   });
-  return exp(neg(div(mean(sq), val(2 * sigma * sigma))));
+  return exp(neg(div(w ? wmean(sq, w) : mean(sq), val(2 * sigma * sigma))));
 }
 
 /** Exact twin of eqGauss (plain numbers). */
-export function eqGaussN(a: ArrayLike<number>, b: ArrayLike<number>, sigma: number): number {
+export function eqGaussN(
+  a: ArrayLike<number>,
+  b: ArrayLike<number>,
+  sigma: number,
+  w?: ArrayLike<number>,
+): number {
   const n = a.length;
   if (n === 0) return 1;
   let s = 0;
+  let den = 0;
   for (let i = 0; i < n; i++) {
     const d = a[i]! - b[i]!;
-    s += d * d;
+    const pw = w ? w[i]! : 1;
+    s += pw * d * d;
+    den += pw;
   }
-  return Math.exp(-(s / n) / (2 * sigma * sigma));
+  return Math.exp(-(s / Math.max(den, 1e-12)) / (2 * sigma * sigma));
 }
 
 // ── ordinal rung ─────────────────────────────────────────────────────────────────
@@ -154,18 +164,37 @@ export function eqGaussN(a: ArrayLike<number>, b: ArrayLike<number>, sigma: numb
  * (F→0.5 ⇒ τ_sym→0). sign(vᵢ−vⱼ) is a CONSTANT read off the fixed data (never on the tape); tied
  * data pairs (sign 0) contribute σ(0)=0.5 and stay in the denominator.
  */
-export function fOrd(c: Value[], v: Value[], T: number, spreadFloor: number, spreadEps = 1e-12): Value {
+export function fOrd(
+  c: Value[],
+  v: Value[],
+  T: number,
+  spreadFloor: number,
+  spreadEps = 1e-12,
+  w?: Value[],
+): Value {
   const n = c.length;
-  const denom = mul(val(T), maxConst(spreadOf(c, spreadEps), spreadFloor)); // T · spread'(c)
+  const denom = mul(val(T), maxConst(spreadOf(c, spreadEps, w), spreadFloor)); // T · spread'(c)
   const terms: Value[] = [];
+  const pairW: Value[] = [];
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       const s = Math.sign(v[i]!.data - v[j]!.data); // constant, off-tape
       const diff = div(sub(c[i]!, c[j]!), denom);
-      terms.push(sigmoid(mul(val(s), diff)));
+      const term = sigmoid(mul(val(s), diff));
+      if (w) {
+        // W3.2 radius gate: a pair's order is readable only if BOTH items' bearings are — weight
+        // wᵢ·wⱼ, normalized over the weighted pair count (ε-guarded: all-invisible ⇒ F → 0.5·0…
+        // handled by the caller's τ_sym fold sending it to chance ⇒ 0 fidelity).
+        const pw = mul(w[i]!, w[j]!);
+        terms.push(mul(pw, term));
+        pairW.push(pw);
+      } else {
+        terms.push(term);
+      }
     }
   }
-  return mean(terms);
+  if (!w) return mean(terms);
+  return div(vsum(terms), add(vsum(pairW), val(1e-12)));
 }
 
 /**
@@ -181,8 +210,9 @@ export function tauSym(
   spreadFloor: number,
   absEps: number,
   spreadEps = 1e-12,
+  w?: Value[],
 ): Value {
-  const F = fOrd(c, v, T, spreadFloor, spreadEps);
+  const F = fOrd(c, v, T, spreadFloor, spreadEps, w);
   return smoothAbs(sub(mul(val(2), F), val(1)), absEps);
 }
 
@@ -225,15 +255,15 @@ export function fInt(c: Value[], v: Value[], eps: number): Value {
  *     ARC WRAPS and linear r² collapses to 0.05 — see ladder.test).
  * ε plays the same role as in r² (config.eps.corrVar): a constant carrier earns 0, not NaN.
  */
-export function fIntCirc(theta: Value[], v: Value[], eps: number): Value {
+export function fIntCirc(theta: Value[], v: Value[], eps: number, w?: Value[]): Value {
   const cs = theta.map((t) => cos(t));
   const sn = theta.map((t) => sin(t));
-  const a = covariance(v, cs);
-  const b = covariance(v, sn);
-  const c = covariance(cs, sn);
-  const vv = variance(v);
-  const vc = variance(cs);
-  const vs = variance(sn);
+  const a = w ? wcovariance(v, cs, w) : covariance(v, cs);
+  const b = w ? wcovariance(v, sn, w) : covariance(v, sn);
+  const c = w ? wcovariance(cs, sn, w) : covariance(cs, sn);
+  const vv = w ? wvariance(v, w) : variance(v);
+  const vc = w ? wvariance(cs, w) : variance(cs);
+  const vs = w ? wvariance(sn, w) : variance(sn);
   // numerator a²·Vs + b²·Vc − 2abc; denominator (Vv+ε)·(Vc·Vs − c² + ε)
   const num = sub(add(mul(mul(a, a), vs), mul(mul(b, b), vc)), mul(val(2), mul(mul(a, b), c)));
   const det = add(sub(mul(vc, vs), mul(c, c)), val(eps));
@@ -251,7 +281,12 @@ export function fIntCirc(theta: Value[], v: Value[], eps: number): Value {
  * configurations to ~0 in LOCKSTEP with fIntCirc; clean degenerates still return exactly 0, and
  * healthy dials shift by O(ε/det) ≈ 1e-8 — invisible at display precision.
  */
-export function fIntCircExact(theta: ArrayLike<number>, v: ArrayLike<number>, eps: number): number {
+export function fIntCircExact(
+  theta: ArrayLike<number>,
+  v: ArrayLike<number>,
+  eps: number,
+  w?: ArrayLike<number>,
+): number {
   const n = theta.length;
   if (n === 0) return 0;
   const cs = new Array<number>(n);
@@ -260,20 +295,30 @@ export function fIntCircExact(theta: ArrayLike<number>, v: ArrayLike<number>, ep
     cs[i] = Math.cos(theta[i]!);
     sn[i] = Math.sin(theta[i]!);
   }
-  const mv = meanN(v);
-  const mc = meanN(cs);
-  const ms = meanN(sn);
-  let a = 0, b = 0, c = 0, vv = 0, vc = 0, vs = 0;
-  for (let i = 0; i < n; i++) {
-    const dv = v[i]! - mv;
-    const dc = cs[i]! - mc;
-    const ds = sn[i]! - ms;
-    a += dv * dc;
-    b += dv * ds;
-    c += dc * ds;
-    vv += dv * dv;
-    vc += dc * dc;
-    vs += ds * ds;
+  let a: number, b: number, c: number, vv: number, vc: number, vs: number;
+  if (w) {
+    a = wcovarianceN(v, cs, w);
+    b = wcovarianceN(v, sn, w);
+    c = wcovarianceN(cs, sn, w);
+    vv = wvarianceN(v, w);
+    vc = wvarianceN(cs, w);
+    vs = wvarianceN(sn, w);
+  } else {
+    const mv = meanN(v);
+    const mc = meanN(cs);
+    const ms = meanN(sn);
+    a = 0; b = 0; c = 0; vv = 0; vc = 0; vs = 0;
+    for (let i = 0; i < n; i++) {
+      const dv = v[i]! - mv;
+      const dc = cs[i]! - mc;
+      const ds = sn[i]! - ms;
+      a += dv * dc;
+      b += dv * ds;
+      c += dc * ds;
+      vv += dv * dv;
+      vc += dc * dc;
+      vs += ds * ds;
+    }
   }
   const det = vc * vs - c * c; // ≥ 0 up to float error (covariance determinant)
   if (vv <= 0 || det <= 0) return 0; // constant v, constant θ, or clean rank-1: no affine dial
@@ -323,15 +368,17 @@ export function fRatio(
   magEps: number,
   sigDenomEps: number,
   absEps: number,
+  w?: Value[],
 ): Value {
   // base: log|c|ᵢ = ½·log(cᵢ²+ε) (sqrt-free on the tape; only singularity is the intended log one)
   const d = c.map((ci, i) => sub(mul(val(0.5), log(add(mul(ci, ci), val(magEps)))), log(v[i]!)));
-  const base = exp(neg(div(variance(d), val(sigma0Sq))));
+  const base = exp(neg(div(w ? wvariance(d, w) : variance(d), val(sigma0Sq))));
   // sign coherence, per-entry v-implied normalization: ŝ·vᵢ is what |cᵢ| SHOULD be
-  const sHat = exp(mean(d));
-  const meanSig = mean(
-    c.map((ci, i) => sigmoid(div(ci, add(mul(val(kappa), mul(sHat, v[i]!)), val(sigDenomEps))))),
+  const sHat = exp(w ? wmean(d, w) : mean(d));
+  const sigs = c.map((ci, i) =>
+    sigmoid(div(ci, add(mul(val(kappa), mul(sHat, v[i]!)), val(sigDenomEps)))),
   );
+  const meanSig = w ? wmean(sigs, w) : mean(sigs);
   const coh = div(smoothAbs(sub(mul(val(2), meanSig), val(1)), absEps), val(cohCeil(kappa)));
   return mul(base, coh);
 }
@@ -345,23 +392,33 @@ function signN(x: number): number {
 /** Exact ordinal ORDER measure: (Kendall τ + 1)/2 = concordant-pair fraction, ties 0.5.
  *  Kept plain (no legibility floor): the exact path reports true order; sub-legibility is the
  *  salience gate's and the surrogate's job. Also feeds signedTau = 2·F−1 for direction display. */
-export function fOrdExact(c: ArrayLike<number>, v: ArrayLike<number>): number {
+export function fOrdExact(
+  c: ArrayLike<number>,
+  v: ArrayLike<number>,
+  w?: ArrayLike<number>,
+): number {
   const n = c.length;
   let sum = 0;
   let count = 0;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       const a = signN(c[i]! - c[j]!) * signN(v[i]! - v[j]!);
-      sum += a > 0 ? 1 : a < 0 ? 0 : 0.5;
-      count++;
+      const term = a > 0 ? 1 : a < 0 ? 0 : 0.5;
+      const pw = w ? w[i]! * w[j]! : 1;
+      sum += pw * term;
+      count += pw;
     }
   }
-  return count ? sum / count : 1;
+  return count > 1e-12 ? sum / count : 0.5; // all-invisible ⇒ chance ⇒ τ_sym = 0
 }
 
 /** Exact τ_sym = |2·F_ord − 1| = |Kendall τ| (plain fold — the smooth ε is a surrogate detail). */
-export function tauSymExact(c: ArrayLike<number>, v: ArrayLike<number>): number {
-  return Math.abs(2 * fOrdExact(c, v) - 1);
+export function tauSymExact(
+  c: ArrayLike<number>,
+  v: ArrayLike<number>,
+  w?: ArrayLike<number>,
+): number {
+  return Math.abs(2 * fOrdExact(c, v, w) - 1);
 }
 
 /** Exact interval fidelity: r² (no ε). 0 if either vector is constant. */
@@ -391,15 +448,16 @@ export function fRatioExact(
   kappa: number,
   magEps: number,
   sigDenomEps: number,
+  w?: ArrayLike<number>,
 ): number {
   const n = c.length;
   const d = new Array<number>(n);
   for (let i = 0; i < n; i++) d[i] = 0.5 * Math.log(c[i]! * c[i]! + magEps) - Math.log(v[i]!);
-  const base = Math.exp(-varianceN(d) / sigma0Sq);
-  const sHat = Math.exp(meanN(d));
-  let meanSig = 0;
-  for (let i = 0; i < n; i++) meanSig += 1 / (1 + Math.exp(-c[i]! / (kappa * sHat * v[i]! + sigDenomEps)));
-  meanSig /= n || 1;
+  const base = Math.exp(-(w ? wvarianceN(d, w) : varianceN(d)) / sigma0Sq);
+  const sHat = Math.exp(w ? wmeanN(d, w) : meanN(d));
+  const sigs = new Array<number>(n);
+  for (let i = 0; i < n; i++) sigs[i] = 1 / (1 + Math.exp(-c[i]! / (kappa * sHat * v[i]! + sigDenomEps)));
+  const meanSig = w ? wmeanN(sigs, w) : meanN(sigs);
   const coh = Math.abs(2 * meanSig - 1) / cohCeil(kappa);
   return base * coh;
 }

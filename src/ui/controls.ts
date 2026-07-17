@@ -24,6 +24,9 @@ export interface ControlCallbacks {
   onReset(): void;
   onSave(): void;
   onLoad(): void;
+  /** "Load file…" — raw text of a picked .json (a saved memo OR a bare 48-number figure, e.g. a
+   *  headless workflow champion). Parsing/scoring is the app's job (GUI-reproducibility). */
+  onLoadFile(text: string): void;
 }
 
 // Spinner affordances only (the actual cap value is unconstrained above the convergence minimum).
@@ -51,6 +54,8 @@ export function mountControls(root: HTMLElement, cb: ControlCallbacks): void {
       <span class="spacer"></span>
       <button data-a="save" disabled>Save</button>
       <button data-a="load">Load</button>
+      <button data-a="loadfile" title="import a JSON file: a saved memo or a bare 48-number figure (scored under the live objective)">Load file…</button>
+      <input data-a="loadfileinput" type="file" accept=".json,application/json" style="display:none" />
     </div>`;
 
   const q = <T extends HTMLElement>(a: string): T => root.querySelector(`[data-a="${a}"]`) as T;
@@ -60,6 +65,16 @@ export function mountControls(root: HTMLElement, cb: ControlCallbacks): void {
   q<HTMLButtonElement>('reset').addEventListener('click', () => cb.onReset());
   q<HTMLButtonElement>('save').addEventListener('click', () => cb.onSave());
   q<HTMLButtonElement>('load').addEventListener('click', () => cb.onLoad());
+  const fileInput = q<HTMLInputElement>('loadfileinput');
+  q<HTMLButtonElement>('loadfile').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files?.[0];
+    if (!f) return;
+    void f.text().then((text) => {
+      cb.onLoadFile(text);
+      fileInput.value = ''; // re-picking the same file must fire change again
+    });
+  });
   q<HTMLButtonElement>('runpause').addEventListener('click', () => {
     if (root.dataset.mode === 'running') cb.onPause();
     else cb.onRun();

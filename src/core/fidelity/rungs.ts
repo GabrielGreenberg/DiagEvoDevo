@@ -48,8 +48,17 @@ export interface Rung {
   /** The rung's own scale type (used for the height-cap comparison). */
   readonly scaleType: ScaleType;
   weight(cfg: Config): number;
-  fDiff(c: Value[], v: Value[], cfg: Config, unit: UnitClass): Value;
-  fExact(c: ArrayLike<number>, v: ArrayLike<number>, cfg: Config, unit: UnitClass): number;
+  /** `w`: per-item visibility weights (W3.2 radius gate) — supplied for ANGLE carriers only; a
+   *  bearing whose anchor vector is shorter than θ_bearing smoothly carries no weight, which is
+   *  what closes the atan2 discontinuity at the frame origin (undefined bearings never matter). */
+  fDiff(c: Value[], v: Value[], cfg: Config, unit: UnitClass, w?: Value[]): Value;
+  fExact(
+    c: ArrayLike<number>,
+    v: ArrayLike<number>,
+    cfg: Config,
+    unit: UnitClass,
+    w?: ArrayLike<number>,
+  ): number;
 }
 
 export const ORD_RUNG: Rung = {
@@ -59,9 +68,9 @@ export const ORD_RUNG: Rung = {
   // v2: the rung fidelity is τ_sym (chance-corrected, direction-symmetric), floored at the
   // carrier-unit legibility scale. v2.2: on angle carriers this stays the RAW form over atan2
   // values — order across the ±π cut misreads locally (documented limitation, behavior unchanged).
-  fDiff: (c, v, cfg, unit) =>
-    tauSym(c, v, cfg.T, spreadFloorFor(unit, cfg), cfg.eps.absSmooth, cfg.eps.corrVar),
-  fExact: (c, v) => tauSymExact(c, v),
+  fDiff: (c, v, cfg, unit, w) =>
+    tauSym(c, v, cfg.T, spreadFloorFor(unit, cfg), cfg.eps.absSmooth, cfg.eps.corrVar, w),
+  fExact: (c, v, _cfg, _unit, w) => tauSymExact(c, v, w),
 };
 
 export const INT_RUNG: Rung = {
@@ -72,12 +81,12 @@ export const INT_RUNG: Rung = {
   // use the Mardia circular–linear R² — wrap-invariant (no ±π cliff) and rotation-invariant (a
   // dial's zero is arbitrary: exactly the interval rung's "decodable up to an affine anchor").
   // Length carriers keep plain r². Both share eps.corrVar (constant carrier ⇒ 0, never NaN).
-  fDiff: (c, v, cfg, unit) =>
-    unit === 'angle' ? fIntCirc(c, v, cfg.eps.corrVar) : fInt(c, v, cfg.eps.corrVar),
+  fDiff: (c, v, cfg, unit, w) =>
+    unit === 'angle' ? fIntCirc(c, v, cfg.eps.corrVar, w) : fInt(c, v, cfg.eps.corrVar),
   // the circular exact twin takes the SAME ε as the Value path (rank-1 cancellation guard —
   // see fIntCircExact's doc block); the linear r² needs none (Cauchy–Schwarz bounds it in floats).
-  fExact: (c, v, cfg, unit) =>
-    unit === 'angle' ? fIntCircExact(c, v, cfg.eps.corrVar) : fIntExact(c, v),
+  fExact: (c, v, cfg, unit, w) =>
+    unit === 'angle' ? fIntCircExact(c, v, cfg.eps.corrVar, w) : fIntExact(c, v),
 };
 
 export const RATIO_RUNG: Rung = {
@@ -93,10 +102,10 @@ export const RATIO_RUNG: Rung = {
   // discontinuity: an item crossing |θ| = π flips its side, moving coh by ≈ that item's share
   // (≤ (2/n)/tanh(1/2κ) ≈ 0.17 at n=12) — bounded and measured in the dial tests, vs v1's
   // catastrophic whole-relation cliff (5.56 → 0.84 from a 0.002 rad rotation).
-  fDiff: (c, v, cfg) =>
-    fRatio(c, v, cfg.sigma0Sq, cfg.ratioSign.kappa, cfg.eps.length, cfg.eps.sigDenom, cfg.eps.absSmooth),
-  fExact: (c, v, cfg) =>
-    fRatioExact(c, v, cfg.sigma0Sq, cfg.ratioSign.kappa, cfg.eps.length, cfg.eps.sigDenom),
+  fDiff: (c, v, cfg, _unit, w) =>
+    fRatio(c, v, cfg.sigma0Sq, cfg.ratioSign.kappa, cfg.eps.length, cfg.eps.sigDenom, cfg.eps.absSmooth, w),
+  fExact: (c, v, cfg, _unit, w) =>
+    fRatioExact(c, v, cfg.sigma0Sq, cfg.ratioSign.kappa, cfg.eps.length, cfg.eps.sigDenom, w),
 };
 
 /** The registry, in ascending strictness. */
@@ -136,12 +145,13 @@ export function rewardValue(
   dataType: ScaleType,
   cfg: Config,
   unit: UnitClass,
+  w?: Value[],
 ): RewardValue {
   const rs = rungsForData(dataType);
   let total: Value = val(0);
   const rungs: RungValue[] = [];
   for (const r of rs) {
-    const f = r.fDiff(c, v, cfg, unit);
+    const f = r.fDiff(c, v, cfg, unit, w);
     total = add(total, mul(val(r.weight(cfg)), f));
     rungs.push({ name: r.name, f });
   }
@@ -165,12 +175,13 @@ export function rewardExact(
   dataType: ScaleType,
   cfg: Config,
   unit: UnitClass,
+  w?: ArrayLike<number>,
 ): RewardExact {
   const rs = rungsForData(dataType);
   let total = 0;
   const rungs: RungExact[] = [];
   for (const r of rs) {
-    const f = r.fExact(c, v, cfg, unit);
+    const f = r.fExact(c, v, cfg, unit, w);
     total += r.weight(cfg) * f;
     rungs.push({ name: r.name, f });
   }

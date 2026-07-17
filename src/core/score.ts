@@ -40,8 +40,8 @@
 // ordinal rung (legibility-floored logistic surrogate vs exact Kendall τ).
 
 import { Value, val, add, sub, mul, div, pow } from './autograd/engine';
-import { variance } from './autograd/ops';
-import { varianceN } from './statsN';
+import { variance, wvariance, mean } from './autograd/ops';
+import { varianceN, wvarianceN, meanN } from './statsN';
 import { config, type Config } from '../config';
 import type { DataSet } from './data';
 import type { Figure } from './figure';
@@ -110,16 +110,28 @@ function referenceMap(cfg: Config): AssignmentMap {
 
 // ── salience (CONCEPT §6 v2: the reader-resolution gate) ────────────────────────
 
-/** s(c) = Var(c)/(Var(c)+θ²), differentiable. θ per the carrier's unit class. */
-function salienceValue(c: Value[], theta: number): Value {
-  const v = variance(c);
-  return div(v, add(v, val(theta * theta)));
+/** s(c) = Var(c)/(Var(c)+θ²), differentiable. θ per the carrier's unit class.
+ *  W3.2 radius gate: with per-item visibility weights (angle carriers) the variance is WEIGHTED
+ *  and the whole gate scales by the mean visibility — an all-invisible carrier (every bearing
+ *  anchored at the origin / zero-length ink) has salience → 0, the θ_ink collapse-killer
+ *  semantics. At w ≡ 1 both factors reduce exactly to the unweighted form. */
+function salienceValue(c: Value[], theta: number, w?: Value[]): Value {
+  if (!w) {
+    const v = variance(c);
+    return div(v, add(v, val(theta * theta)));
+  }
+  const vw = wvariance(c, w);
+  return mul(mean(w), div(vw, add(vw, val(theta * theta))));
 }
 
 /** Exact twin. */
-function salienceExact(c: ArrayLike<number>, theta: number): number {
-  const v = varianceN(c);
-  return v / (v + theta * theta);
+function salienceExact(c: ArrayLike<number>, theta: number, w?: ArrayLike<number>): number {
+  if (!w) {
+    const v = varianceN(c);
+    return v / (v + theta * theta);
+  }
+  const vw = wvarianceN(c, w);
+  return meanN(w) * (vw / (vw + theta * theta));
 }
 
 // ── relation aggregation (config.aggregation.matchBonus) ───────────────────────
@@ -165,6 +177,8 @@ export interface ScoreValue {
 interface CellStateValue {
   carrier: Carrier;
   c: Value[];
+  /** W3.2: per-item visibility weights (angle carriers only; undefined = ungated). */
+  w: Value[] | undefined;
   salience: Value;
   q: Map<string, Value>; // relation key → cell
 }
@@ -187,10 +201,12 @@ export function scoreValue(
   const cells = new Map<string, CellStateValue>();
   for (const car of all) {
     const c = car.measurement.extractValue(leaves, frame, page);
+    const w = car.measurement.visWeightsValue?.(leaves, cfg.salience.thetaBearing, frame);
     cells.set(car.id, {
       carrier: car,
       c,
-      salience: salienceValue(c, thetaFor(car.unitClass, cfg)),
+      w,
+      salience: salienceValue(c, thetaFor(car.unitClass, cfg), w),
       q: new Map(),
     });
   }
@@ -202,7 +218,7 @@ export function scoreValue(
     const qs: Value[] = [];
     for (const car of cands) {
       const cell = cells.get(car.id)!;
-      const rw = rewardValue(cell.c, v, rel.type, cfg, car.unitClass);
+      const rw = rewardValue(cell.c, v, rel.type, cfg, car.unitClass, cell.w);
       const q = mul(cell.salience, div(rw.total, val(maxRung)));
       cell.q.set(rel.key, q);
       qs.push(q);
@@ -251,7 +267,13 @@ export function scoreValue(
           const key = pairKey(a, b);
           let eq = eqCache.get(key);
           if (eq === undefined) {
-            eq = eqGauss(cells.get(a.id)!.c, cells.get(b.id)!.c, sigmaEqFor(a.unitClass, cfg));
+            const ca = cells.get(a.id)!;
+            const cb = cells.get(b.id)!;
+            // W3.2: an angle-pair item counts toward equality only as far as BOTH bearings are
+            // visible (pair weight wa·wb); length pairs are ungated (both w undefined).
+            const pairW =
+              ca.w && cb.w ? ca.w.map((x, k) => mul(x, cb.w![k]!)) : undefined;
+            eq = eqGauss(ca.c, cb.c, sigmaEqFor(a.unitClass, cfg), pairW);
             eqCache.set(key, eq);
           }
           const qa = cells.get(a.id)!.q.get(rel.key)!;
@@ -348,6 +370,8 @@ export interface Breakdown {
 interface CellStateExact {
   carrier: Carrier;
   c: Float64Array;
+  /** W3.2: per-item visibility weights (angle carriers only; undefined = ungated). */
+  w: Float64Array | undefined;
   salience: number;
   q: Map<string, number>;
 }
@@ -367,10 +391,12 @@ export function scoreExact(
   const cells = new Map<string, CellStateExact>();
   for (const car of all) {
     const c = car.measurement.extract(figure, frame, page);
+    const w = car.measurement.visWeights?.(figure, cfg.salience.thetaBearing, frame);
     cells.set(car.id, {
       carrier: car,
       c,
-      salience: salienceExact(c, thetaFor(car.unitClass, cfg)),
+      w,
+      salience: salienceExact(c, thetaFor(car.unitClass, cfg), w),
       q: new Map(),
     });
   }
@@ -383,7 +409,7 @@ export function scoreExact(
     const qs: number[] = [];
     for (const car of cands) {
       const cell = cells.get(car.id)!;
-      const re = rewardExact(cell.c, rel.datavec, rel.type, cfg, car.unitClass);
+      const re = rewardExact(cell.c, rel.datavec, rel.type, cfg, car.unitClass, cell.w);
       const q = cell.salience * (re.total / maxRung);
       cell.q.set(rel.key, q);
       qs.push(q);
@@ -394,7 +420,7 @@ export function scoreExact(
         aliases: car.aliases,
         salience: cell.salience,
         q,
-        signedTau: 2 * fOrdExact(cell.c, rel.datavec) - 1,
+        signedTau: 2 * fOrdExact(cell.c, rel.datavec, cell.w) - 1,
         rungs: re.rungs,
       });
     }
@@ -444,7 +470,12 @@ export function scoreExact(
           const key = pairKey(a, b);
           let eq = eqCache.get(key);
           if (eq === undefined) {
-            eq = eqGaussN(cells.get(a.id)!.c, cells.get(b.id)!.c, sigmaEqFor(a.unitClass, cfg));
+            const ca = cells.get(a.id)!;
+            const cb = cells.get(b.id)!;
+            // W3.2: angle-pair items count only as far as BOTH bearings are visible.
+            const pairW =
+              ca.w && cb.w ? Float64Array.from(ca.w, (x, k) => x * cb.w![k]!) : undefined;
+            eq = eqGaussN(ca.c, cb.c, sigmaEqFor(a.unitClass, cfg), pairW);
             eqCache.set(key, eq);
           }
           const qa = cells.get(a.id)!.q.get(rel.key)!;

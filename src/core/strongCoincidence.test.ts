@@ -70,6 +70,10 @@ const STRONG = strongCfg();
 const WEAK: Config = {
   ...config,
   bonuses: { coincidence: { ...config.bonuses.coincidence, mode: 'weak' } },
+  // The weak-mode pins document the PRE-PAGE weak objective (their stated purpose: strong-mode
+  // machinery must not change weak-mode numbers). offPageInk was promoted to 0.5 on 2026-07-13;
+  // the pins opt out explicitly so their meaning survives default changes.
+  penalties: { ...config.penalties, offPageInk: 0 },
 };
 
 const coinOf = (b: Breakdown, key: 'sales' | 'order'): number =>
@@ -425,16 +429,16 @@ describe('strong coincidence: mode "weak" (explicit) and weight 0 are bit-exact 
   });
 
   it('weak-mode totals reproduce the pinned HEAD values BIT-EXACTLY (both paths)', () => {
-    // Pinned from commit c643315 via scratch/strong_baseline_head.ts (2026-07-03). These are the
-    // v2.2 values at the then-default weak mode — since the strong promotion they run under the
-    // explicit WEAK override; the numbers themselves are untouched. If a shared knob is retuned,
-    // re-run that probe and re-pin.
-    expect(scoreExact(golden, data, WEAK).total).toBe(1.5560520650450400);
-    expect(scoreExact(golden, data, WEAK).bonuses.coincidence).toBe(0.15048171043718322);
-    expect(scoreValue(leavesOf(golden), data, WEAK).total.data).toBe(1.5119368382771405);
-    expect(scoreExact(seedToFigure(3), data, WEAK).total).toBe(0.10912366886728150);
-    expect(scoreExact(seedToFigure(7), data, WEAK).total).toBe(0.024334817488558050);
-    expect(scoreExact(seedToFigure(42), data, WEAK).total).toBe(0.072190986019742623);
+    // Pinned from commit c643315 via scratch/strong_baseline_head.ts (2026-07-03); RE-PINNED
+    // 2026-07-13 via scratch/repin_weak.ts after the W3.2 bearing radius gate (a shared-semantics
+    // change: every angle cell's salience/rungs/eq are now visibility-weighted, shifting totals by
+    // 2e-4…2e-3 in BOTH modes — the documented protocol here is exactly this recompute-and-repin).
+    expect(scoreExact(golden, data, WEAK).total).toBe(1.5562691253959451);
+    expect(scoreExact(golden, data, WEAK).bonuses.coincidence).toBe(0.15048163639057177);
+    expect(scoreValue(leavesOf(golden), data, WEAK).total.data).toBe(1.5121536112628702);
+    expect(scoreExact(seedToFigure(3), data, WEAK).total).toBe(0.10963517754671454);
+    expect(scoreExact(seedToFigure(7), data, WEAK).total).toBe(0.026391056968150455);
+    expect(scoreExact(seedToFigure(42), data, WEAK).total).toBe(0.074927384671816227);
   });
 
   it('weak mode records NO overlap fields; strong mode records them on path pairs only, ∈ [0,1]', () => {

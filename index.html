@@ -138,6 +138,24 @@
       .reinforce .rgname { flex-basis: 40px; }
       .reinforce .cmode.off { text-decoration: none; }
 
+      /* READINGS DIAGRAM (interactive key, 2026-07-13): a sample line + the hovered reading's
+         measurement geometry. Lives inside the Readings pod, below the chips. */
+      .rdiagram { margin-top: 8px; }
+      .rdiagram svg { display: block; width: 100%; max-width: 300px; background: rgba(139,144,163,0.06); border: 1px solid var(--line); border-radius: 6px; }
+      .rd-axis { stroke: var(--muted); stroke-width: 0.8; stroke-dasharray: 3 3; opacity: 0.55; }
+      .rd-origin { fill: var(--muted); }
+      .rd-seg { stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; }
+      .rd-pt { fill: var(--ink); }
+      .rd-mid { opacity: 0.55; }
+      .rd-lbl { fill: var(--muted); font-size: 8px; font-family: ui-monospace, monospace; }
+      .rd-hl { stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; }
+      .rd-ink { stroke-width: 4.2; opacity: 0.85; }
+      .rd-ref { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
+      .rd-corner { fill: var(--accent); }
+      .rd-caption { font-size: 10px; margin-top: 4px; min-height: 24px; line-height: 1.35; }
+      /* the hidden ATTRIBUTE has no UA style for SVG elements — enforce it for the overlays */
+      .rdiagram [hidden] { display: none; }
+
       /* GLOSSARY panel (read-only reference): reuses the .readings fold mechanism + .rhint/.rgname,
          adds term→definition rows. Static content — no chips, no pending/live state. */
       .glossary .gsection { margin-top: 8px; }

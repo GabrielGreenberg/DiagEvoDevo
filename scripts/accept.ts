@@ -24,7 +24,7 @@
 //   --pairs       additionally run figure/data seed pairs (2,2) and (3,3) — informational rows
 //   --seeds=a,b   run only these figure seeds (debugging; the ≥5/6 gates still assume 6)
 
-import { config } from '../src/config';
+import { config, type Config } from '../src/config';
 import { seedToDataSet } from '../src/core/data';
 import { seedToFigure, cloneFigure, segBase, type Figure } from '../src/core/figure';
 import { scoreExact, type Breakdown, type RelationBreakdown } from '../src/core/score';
@@ -32,8 +32,7 @@ import { fRatioExact, lseMeanN } from '../src/core/fidelity/ladder';
 import { varianceN } from '../src/core/statsN';
 import {
   wellSeparatedData,
-  goldenBarChart,
-  loudGoldenBarChart,
+  pageGoldenBarChart,
   auditDegenerates,
   valueScale,
 } from '../src/core/fixtures';
@@ -74,13 +73,18 @@ const check = (gate: string, name: string, pass: boolean, detail: string): void 
   checks.push({ name: `[gate ${gate}] ${name}`, pass, detail });
 };
 
-// LOUD golden fixtures (2026-07-02, confirmed finding): spacing 100 puts the x-position ORDER
-// carriers far above the reader-resolution θ_len (salience ≈ 1.0, like every session endpoint's
-// carriers) instead of the 0.92-salient spacing-10 layout — gate comparisons are like-for-like.
-// The GUI's reference cell uses the same layout (core/fixtures.loudGoldenBarChart).
-const golden = loudGoldenBarChart;
-const mirrored = (d: DataSet): Figure =>
-  goldenBarChart(d, { k: -valueScale(d), spacing: 100, x0: 5 });
+// ── THE CERTIFICATION TARGET (page-era re-base, 2026-07-13, user-approved) ──────
+// The gates certify the objective WITH the finite-page term at its target weight: a certified
+// default flip requires the gates to pass under the config being promoted, on fixtures that live
+// on the page. CFG is threaded through every score and session call below.
+const CFG: Config = { ...config, penalties: { ...config.penalties, offPageInk: 0.5 } };
+
+// PAGE-ERA golden fixtures (supersede the loud layout, which spans x→1105 — off-page under the
+// finite-page reader): bars fill the centered page's upper half, grounded at the FRAME AXIS;
+// the mirrored golden fills the lower half (the reason the page is centered — direction-symmetry
+// parity gates stay meaningful). The GUI's reference cell uses the same layout.
+const golden = (d: DataSet): Figure => pageGoldenBarChart(d, CFG);
+const mirrored = (d: DataSet): Figure => pageGoldenBarChart(d, CFG, -1);
 const rel = (b: Breakdown, key: 'sales' | 'order'): RelationBreakdown =>
   b.relations.find((r) => r.key === key)!;
 
@@ -262,14 +266,14 @@ for (const d of [seedToDataSet(config.seeds.data), wellSeparatedData()]) {
     ...auditDegenerates(d).map((x) => ({ ...x, legibleFixture: false })),
   ];
   const rows: FamilyRow[] = family.map(({ name, figure, legibleFixture }) => {
-    const b = scoreExact(figure, d);
+    const b = scoreExact(figure, d, CFG);
     return { name, legibleFixture, total: b.total, quality: b.quality, ch: characterize(figure, b) };
   });
   // 50-random cohort (figure seeds 1..N_RANDOM — includes the session init figures)
   const randoms: FamilyRow[] = [];
   for (let s = 1; s <= N_RANDOM; s++) {
     const f = seedToFigure(s);
-    const b = scoreExact(f, d);
+    const b = scoreExact(f, d, CFG);
     randoms.push({
       name: `random ${s}`,
       legibleFixture: false,
@@ -351,8 +355,8 @@ for (const d of [seedToDataSet(config.seeds.data), wellSeparatedData()]) {
     lengthOnly[b + 2] = x + len * Math.cos(th);
     lengthOnly[b + 3] = len * Math.sin(th);
   }
-  const sG = rel(scoreExact(g, d), 'sales').aggregated;
-  const sL = rel(scoreExact(lengthOnly, d), 'sales').aggregated;
+  const sG = rel(scoreExact(g, d, CFG), 'sales').aggregated;
+  const sL = rel(scoreExact(lengthOnly, d, CFG), 'sales').aggregated;
   check('2', 'more matching carriers raise the relation', sG > sL + 1e-4, `${sG.toFixed(4)} vs ${sL.toFixed(4)}`);
   // LSE: strictly monotone in every cell, and one perfect beats many mediocre
   const beta = config.aggregation.beta;
@@ -374,7 +378,7 @@ for (const d of [seedToDataSet(config.seeds.data), wellSeparatedData()]) {
   // structure legitimately survives a uniform shrink (atan2 is size-invariant — the same residue
   // the order relation always kept). The salience invariant is therefore stated PER LENGTH-CLASS
   // carrier — the form it always had for order — and is NOT weakened: no length reading survives.
-  const subRel = rel(scoreExact(scaled(0.001), d), 'sales');
+  const subRel = rel(scoreExact(scaled(0.001), d, CFG), 'sales');
   const subLen = Math.max(
     ...subRel.carriers.filter((c) => !c.id.includes('angle')).map((c) => c.q),
   );
@@ -384,7 +388,7 @@ for (const d of [seedToDataSet(config.seeds.data), wellSeparatedData()]) {
     subLen < 0.02,
     `max length-class q ${subLen.toFixed(4)} (angle residue keeps aggregated at ${subRel.aggregated.toFixed(3)} — scale-free by design)`,
   );
-  const rewards = [0.001, 0.01, 0.1, 1].map((k) => scoreExact(scaled(k), d).reward);
+  const rewards = [0.001, 0.01, 0.1, 1].map((k) => scoreExact(scaled(k), d, CFG).reward);
   const monotone = rewards.every((r, i) => i === 0 || r > rewards[i - 1]!);
   check('3', 'growing the spread recovers the score', monotone, rewards.map((r) => r.toFixed(3)).join(' < '));
 }
@@ -416,7 +420,7 @@ for (const d of [seedToDataSet(config.seeds.data), wellSeparatedData()]) {
     ['random 5', seedToFigure(5)],
   ];
   for (const [name, f] of figures) {
-    const b = scoreExact(f, d);
+    const b = scoreExact(f, d, CFG);
     const finite =
       Number.isFinite(b.total) &&
       b.relations.every((r) => r.carriers.every((c) => Number.isFinite(c.q)));
@@ -438,8 +442,8 @@ interface SeedReport {
 
 function runSeed(figureSeed: number, dataSeed: number, core: boolean): SeedReport {
   const cfgRun = QUICK
-    ? { ...config, converge: { ...config.converge, maxSteps: QUICK_MAX_STEPS } }
-    : config;
+    ? { ...CFG, converge: { ...CFG.converge, maxSteps: QUICK_MAX_STEPS } }
+    : CFG;
   const t0 = Date.now();
   const s = createSession(figureSeed, dataSeed, cfgRun);
   s.run();

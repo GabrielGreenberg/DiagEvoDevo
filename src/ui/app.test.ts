@@ -16,7 +16,7 @@ import { startApp } from './app';
 import { config, type Config } from '../config';
 import { seedToDataSet } from '../core/data';
 import { seedToFigure } from '../core/figure';
-import { loudGoldenBarChart } from '../core/fixtures';
+import { pageGoldenBarChart } from '../core/fixtures';
 import { scoreExact } from '../core/score';
 import { allCarriers } from '../core/measurements/registry';
 import { REFERENCE_ID } from './reference';
@@ -29,6 +29,7 @@ import {
   loadDisabledCarriers,
   clearMatchBonus,
   clearCoincidence,
+  clearOptimizer,
   loadMatchBonus,
   loadCoincidence,
 } from '../persistence/prefs';
@@ -56,6 +57,7 @@ beforeEach(() => {
   clearDisabledCarriers(); // …and every reading on
   clearMatchBonus(); // …and both reinforcement toggles at their config defaults (on)
   clearCoincidence();
+  clearOptimizer();
   clearResults();
 });
 
@@ -592,7 +594,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
   /** The reference's expected displayed total: golden bars of the dataset, scored under cfg. */
   const refTotal = (dataSeed: number, cfg: Config = config): string => {
     const d = seedToDataSet(dataSeed);
-    return scoreExact(loudGoldenBarChart(d), d, cfg).total.toFixed(3);
+    return scoreExact(pageGoldenBarChart(d, cfg), d, cfg).total.toFixed(3);
   };
 
   it('renders FIRST with the "bars" badge (no status badge, no kind tag) and its exact total', () => {
@@ -734,7 +736,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     click(refCell(root));
     // the bonus row shows the exact weighted term of an independent rescoring under session cfg
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(loudGoldenBarChart(d), d, sessions[0]!.cfg).bonuses.coincidence;
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg).bonuses.coincidence;
     expect(want).toBeGreaterThan(0); // grounded vertical bars really earn the bonus
     const row = root.querySelector('.bonusrow')!;
     expect(row).not.toBeNull();
@@ -760,7 +762,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     expect(sessions[0]!.cfg.bonuses.coincidence.mode).toBe('weak'); // pref overrides the strong default
     click(refCell(root));
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(loudGoldenBarChart(d), d, sessions[0]!.cfg).bonuses.coincidence;
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg).bonuses.coincidence;
     expect(root.querySelector('.bonusrow')!.textContent).toContain('coincidence bonus (weak)');
     expect(root.querySelector('.bonusrow')!.textContent).toContain(`+${want.toFixed(3)}`);
     const salesLine = root.querySelectorAll('.scorepanel .coinline')[0]!;
@@ -778,7 +780,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     expect(root.querySelector('.bonusrow')!.textContent).toContain('coincidence bonus (strong)');
     // ground truth: the same figure rescored independently under the session cfg
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(loudGoldenBarChart(d), d, sessions[0]!.cfg);
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg);
     expect(root.querySelector('.bonusrow')!.textContent).toContain(
       `+${want.bonuses.coincidence.toFixed(3)}`,
     );
@@ -837,5 +839,48 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     } finally {
       config.ui.showReferenceBars = prev;
     }
+  });
+});
+
+
+// ── optimizer pod: pending/live + factory switch (W2-GUI, 2026-07-13) ─────────────
+describe('app: optimizer selection (basin hop as a next-session factory switch)', () => {
+  function mountWithHopSpy(): { root: HTMLElement; sessions: FakeSession[]; hopCalls: number[] } {
+    const sessions: FakeSession[] = [];
+    const hopCalls: number[] = [];
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    startApp(
+      root,
+      (f, d, cfg) => {
+        const s = makeFakeSession(f, d, { cfg });
+        sessions.push(s);
+        return s;
+      },
+      (f, d, cfg) => {
+        hopCalls.push(f);
+        const s = makeFakeSession(f, d, { cfg });
+        sessions.push(s);
+        return s;
+      },
+    );
+    return { root, sessions, hopCalls };
+  }
+
+  it('default is multistart; selecting basin hop is PENDING until Reset, then the hop factory runs', () => {
+    const { root, hopCalls } = mountWithHopSpy();
+    expect(hopCalls.length).toBe(0);
+    (root.querySelector('.chip[data-om="basinhop"]') as HTMLElement).click();
+    expect(hopCalls.length).toBe(0); // pending only — the live session is untouched
+    expect((root.querySelector('[data-o="pending"]') as HTMLElement).hidden).toBe(false);
+    (root.querySelector('[data-a="reset"]') as HTMLElement).click();
+    expect(hopCalls.length).toBe(1); // the NEXT session runs the hop layer
+  });
+
+  it('the choice persists across a "reload" (fresh startApp reads the stored pref)', () => {
+    const first = mountWithHopSpy();
+    (first.root.querySelector('.chip[data-om="basinhop"]') as HTMLElement).click();
+    const second = mountWithHopSpy(); // fresh app, same storage
+    expect(second.hopCalls.length).toBe(1); // initial session already uses the hop factory
   });
 });

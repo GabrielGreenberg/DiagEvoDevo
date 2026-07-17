@@ -5,7 +5,7 @@
 // the heavy optimizer state. Panels subscribe and re-render on notify; the rAF loop bumps `tick`.
 
 import type { SessionResult } from '../optim/session';
-import type { CoincidenceSetting } from '../persistence/prefs';
+import type { CoincidenceSetting, OptimizerSetting } from '../persistence/prefs';
 import type { SessionApi } from './sessionApi';
 
 export type RunMode = 'idle' | 'running' | 'paused' | 'done';
@@ -38,6 +38,10 @@ export interface AppState {
    *  'weak'/'strong' ⇒ the config default weight with that mode (arranged equality, CONCEPT §7). */
   matchBonus: boolean;
   coincidence: CoincidenceSetting;
+  /** PENDING optimizer layer (prefs-backed, next-session, same pattern): which SessionFactory
+   *  the next Reset / new seed constructs — 'multistart' (certified session.ts) or 'basinhop'
+   *  (hopSession.ts chains). The LIVE layer is read off the session instance itself. */
+  optimizer: OptimizerSetting;
   loaded: SessionResult | null; // a loaded saved result being reviewed (overrides the live figure)
   saveCount: number;
 }

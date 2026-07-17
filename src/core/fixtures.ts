@@ -9,7 +9,7 @@
 // bar chart — the confirmed illegible-optimum defect. The v2 score must rank the golden bars
 // above every one of them, forever (score.test.ts + scripts/accept.ts).
 
-import { N_ITEMS } from '../config';
+import { N_ITEMS, config } from '../config';
 import type { DataSet } from './data';
 import { labelFor } from './data';
 import type { Figure } from './figure';
@@ -77,6 +77,52 @@ export function valueScale(data: DataSet, span = 100): number {
  *  Used by scripts/accept.ts (gate fixtures) and the GUI's reference cell (src/ui/reference.ts). */
 export function loudGoldenBarChart(data: DataSet): Figure {
   return goldenBarChart(data, { k: valueScale(data), spacing: 100, x0: 5 });
+}
+
+/** The SATURATED golden layout (W1 diagnostics finding, 2026-07-12): the loud golden's VALUE
+ *  carriers still sit at salience ≈ 0.93 (a 100-unit span against θ_len = 10), while evolved
+ *  figures inflate until s → 1 — a ~0.07 handicap that can invert displayed rankings against
+ *  evolved endpoints. This layout solves s(k·v) = targetS exactly: Var(k·v) = k²·Var(v) and
+ *  s = Var/(Var+θ²) ⇒ k = θ·√(targetS/(1−targetS))/σ_v. Fair-benchmark comparisons (diagnose,
+ *  reference audits) should use THIS golden; `loud` remains for the pinned acceptance gates. */
+export function saturatedGoldenBarChart(
+  data: DataSet,
+  thetaLen: number = config.salience.thetaLen,
+  targetS = 0.99,
+): Figure {
+  let mean = 0;
+  for (let i = 0; i < N_ITEMS; i++) mean += data.values[i]!;
+  mean /= N_ITEMS;
+  let varV = 0;
+  for (let i = 0; i < N_ITEMS; i++) {
+    const d = data.values[i]! - mean;
+    varV += d * d;
+  }
+  varV /= N_ITEMS;
+  const k = (thetaLen * Math.sqrt(targetS / (1 - targetS))) / Math.sqrt(Math.max(varV, 1e-12));
+  return goldenBarChart(data, { k, spacing: 100, x0: 5 });
+}
+
+/** The PAGE-FITTING golden (W3.1 finite-page era, 2026-07-13): bars scaled and spaced to fill
+ *  config.pageBounds — the fair benchmark once off-page ink is charged. The loud (x to 1105) and
+ *  saturated (bars to ~280) layouts are mostly OFF-PAGE under the finite-page reader; they remain
+ *  as pinned fixtures of the pre-page era. Grounded at the FRAME AXIS (y = 0), never the page
+ *  bottom — grounding at the true zero is the coincidence stack; on the centered page the bars
+ *  fill the upper half and `sign: -1` gives the MIRRORED golden filling the lower half (both
+ *  on-page: the reason the page is centered, user decision 2026-07-13). In-page salience has a
+ *  shared ceiling set by the page (θ_len against the page span) — fair for every competitor. */
+export function pageGoldenBarChart(data: DataSet, cfg = config, sign: 1 | -1 = 1): Figure {
+  const pb = cfg.pageBounds;
+  const w = pb.x1 - pb.x0;
+  const pad = 0.04 * w;
+  const spacing = (w - 2 * pad) / (N_ITEMS - 1);
+  const span = sign === 1 ? pb.y1 : -pb.y0; // headroom on the grounded side of the frame axis
+  return goldenBarChart(data, {
+    k: sign * valueScale(data, 0.95 * span),
+    baseline: 0,
+    spacing,
+    x0: pb.x0 + pad,
+  });
 }
 
 /** Bars sorted by VALUE, not label: sales gains x as a carrier, the order axis is destroyed. */

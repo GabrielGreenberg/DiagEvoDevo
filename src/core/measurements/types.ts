@@ -40,4 +40,10 @@ export interface Measurement {
   extract(figure: Figure, frame?: PositedFrame, page?: Page): Float64Array;
   /** Differentiable path: same formula over the 48 Value leaves → length-12 Value vector. */
   extractValue(leaves: Value[], frame?: PositedFrame, page?: Page): Value[];
+  /** W3.2 radius gate — ANGLE readings only (undefined otherwise): per-item visibility weight
+   *  ρ²/(ρ²+θ_b²) of the SAME part vector the bearing reads. A bearing without visible radial
+   *  extent smoothly carries no weight (closes the atan2 origin discontinuity). */
+  readonly visWeights: ((figure: Figure, thetaB: number, frame?: PositedFrame) => Float64Array) | undefined;
+  /** Differentiable twin of visWeights. */
+  readonly visWeightsValue: ((leaves: Value[], thetaB: number, frame?: PositedFrame) => Value[]) | undefined;
 }

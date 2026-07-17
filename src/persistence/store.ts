@@ -84,6 +84,40 @@ export function loadLatest(): SessionResult | null {
   return last ? deserialize(last) : null;
 }
 
+/** What a "Load file…" import contained (GUI-reproducibility, 2026-07-13): either a full saved
+ *  memo (self-describing: scored under its own configSnapshot) or a BARE FIGURE — 48 numbers,
+ *  e.g. a headless workflow's champion (scratch/headline_champion.json) — which the app scores
+ *  under the LIVE session objective, exactly like the reference cell. */
+export type ParsedImport =
+  | { kind: 'memo'; result: SessionResult }
+  | { kind: 'figure'; figure: Float64Array };
+
+/** Parse an imported JSON file. Accepts a serialized memo, `{ figure: number[48], … }`, or a raw
+ *  `number[48]` array; returns null for anything else (wrong length, non-finite entries, junk). */
+export function parseImport(text: string): ParsedImport | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const asFigure = (xs: unknown): Float64Array | null =>
+    Array.isArray(xs) && xs.length === 48 && xs.every((x) => typeof x === 'number' && Number.isFinite(x))
+      ? Float64Array.from(xs as number[])
+      : null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const o = raw as Record<string, unknown>;
+    if (asFigure(o.figure) && o.score && o.configSnapshot && o.data) {
+      return { kind: 'memo', result: deserialize(raw as SerializedResult) };
+    }
+    const fig = asFigure(o.figure);
+    if (fig) return { kind: 'figure', figure: fig };
+    return null;
+  }
+  const fig = asFigure(raw);
+  return fig ? { kind: 'figure', figure: fig } : null;
+}
+
 export function clearResults(): void {
   storage()?.removeItem(KEY);
 }

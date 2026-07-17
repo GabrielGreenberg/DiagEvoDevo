@@ -32,10 +32,12 @@
 
 import { config, type Config } from '../config';
 import { seedToDataSet } from '../core/data';
+import { scoreExact } from '../core/score';
 import { frameFromConfig } from '../core/frame';
 import { canonicalDisabledIds } from '../core/measurements/registry';
 import { createSession } from '../optim/session';
-import { saveResult, loadLatest } from '../persistence/store';
+import { createHopSession, HopSession } from '../optim/hopSession';
+import { saveResult, loadLatest, parseImport } from '../persistence/store';
 import {
   loadMaxSteps,
   saveMaxSteps,
@@ -47,7 +49,10 @@ import {
   saveMatchBonus,
   loadCoincidence,
   saveCoincidence,
+  loadOptimizer,
+  saveOptimizer,
   type CoincidenceSetting,
+  type OptimizerSetting,
 } from '../persistence/prefs';
 import { createStore, type AppState } from './store';
 import { buildReference, REFERENCE_ID, type ReferenceView } from './reference';
@@ -58,7 +63,9 @@ import { renderDataPanel } from './dataPanel';
 import { renderScorePanel } from './scorePanel';
 import { mountControls, updateControls, type ControlCallbacks } from './controls';
 import { mountCarrierStrip, updateCarrierStrip } from './carrierStrip';
+import { mountReadingsDiagram } from './readingsDiagram';
 import { mountReinforcement, updateReinforcement } from './reinforcement';
+import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
 
 const randomSeed = (): number => Math.floor(Math.random() * 1_000_000) + 1;
@@ -113,7 +120,11 @@ function coinSettingOf(cfg: Config | undefined): CoincidenceSetting {
   return coinWeightOf(cfg) === 0 ? 'off' : coinModeOf(cfg);
 }
 
-export function startApp(root: HTMLElement, makeSession: SessionFactory = defaultFactory): void {
+export function startApp(
+  root: HTMLElement,
+  makeSession: SessionFactory = defaultFactory,
+  makeHopSession: SessionFactory = createHopSession,
+): void {
   root.innerHTML = `
     <header class="topbar">
       <div class="title">Diagram Evolver <span class="muted">— random segments → a faithful diagram, by score alone</span></div>
@@ -129,6 +140,7 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
         <div class="panel datapanel" id="datapanel"></div>
         <div class="panel readingspanel" id="readingspanel"></div>
         <div class="panel reinforcepanel" id="reinforcepanel"></div>
+        <div class="panel optimizerpanel" id="optimizerpanel"></div>
         <div class="panel glossarypanel" id="glossarypanel"></div>
         <div class="panel scorepanel" id="scorepanel"></div>
       </aside>
@@ -140,6 +152,7 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
   const dataRoot = root.querySelector('#datapanel') as HTMLElement;
   const readingsRoot = root.querySelector('#readingspanel') as HTMLElement;
   const reinforceRoot = root.querySelector('#reinforcepanel') as HTMLElement;
+  const optimizerRoot = root.querySelector('#optimizerpanel') as HTMLElement;
   const glossaryRoot = root.querySelector('#glossarypanel') as HTMLElement;
   const scoreRoot = root.querySelector('#scorepanel') as HTMLElement;
   const caption = root.querySelector('#figcaption') as HTMLElement;
@@ -168,7 +181,12 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
   // coincidence default = the config's own {weight, mode} read as a setting (weight 0 ⇒ 'off');
   // stored legacy boolean prefs are migrated inside loadCoincidence ('true' → 'weak').
   const initialCoincidence = loadCoincidence() ?? coinSettingOf(config);
-  const initialSession = makeSession(
+  const initialOptimizer = loadOptimizer() ?? config.optimizer;
+  /** The factory for a given optimizer layer: injected multistart factory, or the hop layer.
+   *  (Tests inject both; production defaults are createSession / createHopSession.) */
+  const factoryFor = (o: OptimizerSetting): SessionFactory =>
+    o === 'basinhop' ? makeHopSession : makeSession;
+  const initialSession = factoryFor(initialOptimizer)(
     config.seeds.figure,
     config.seeds.data,
     sessionCfg({
@@ -194,6 +212,7 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
     disabledCarriers: initialDisabled,
     matchBonus: initialMatchBonus,
     coincidence: initialCoincidence,
+    optimizer: initialOptimizer,
     selectedId: firstId(initialSession), // sticky selection defaults to the first trajectory
     loaded: null,
     saveCount: 0,
@@ -208,8 +227,9 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
    *  seed change); maxSteps, plateauRelEps AND the carrier/reinforcement toggles PERSIST across it
    *  (store + localStorage) — this is also where pending toggles finally BITE (snapshotted cfg). */
   function newSession(figureSeed: number, dataSeed: number): void {
-    const { maxSteps, plateauRelEps, disabledCarriers, matchBonus, coincidence } = store.get();
-    const session = makeSession(
+    const { maxSteps, plateauRelEps, disabledCarriers, matchBonus, coincidence, optimizer } =
+      store.get();
+    const session = factoryFor(optimizer)(
       figureSeed,
       dataSeed,
       sessionCfg({ disabledCarriers, matchBonus, coincidence }),
@@ -277,6 +297,40 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
         renderFrame();
       }
     },
+    // "Load file…" (GUI-reproducibility, 2026-07-13): a saved memo displays under its own
+    // snapshot; a BARE FIGURE (48 numbers — e.g. a headless basin-hopping champion) is scored
+    // under the LIVE session objective and dataset, exactly like the reference cell, so headless
+    // results are inspectable — and comparable — inside the app.
+    onLoadFile: (text) => {
+      const parsed = parseImport(text);
+      if (!parsed) return;
+      if (parsed.kind === 'memo') {
+        store.set({ loaded: parsed.result, mode: 'idle' });
+        renderFrame();
+        return;
+      }
+      const s = store.get();
+      const cfg = s.session.cfg; // the LIVE objective — same honesty rule as the reference cell
+      const breakdown = scoreExact(parsed.figure, liveData, cfg);
+      const topCarriers: Record<string, string> = {};
+      for (const rel of breakdown.relations) topCarriers[rel.key] = rel.carriers[0]?.id ?? '';
+      store.set({
+        loaded: {
+          figureSeed: -1, // imported: no generating seed (caption says "imported figure")
+          dataSeed: s.dataSeed,
+          figure: parsed.figure,
+          data: liveData,
+          topCarriers,
+          score: breakdown,
+          converged: false,
+          convergedByCap: false,
+          steps: 0,
+          configSnapshot: JSON.parse(JSON.stringify(cfg)) as Config,
+        },
+        mode: 'idle',
+      });
+      renderFrame();
+    },
   };
 
   mountControls(controlsRoot, cb);
@@ -291,6 +345,9 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
       store.set({ disabledCarriers: next }); // pending only — the live session is untouched
     },
   });
+  // The interactive reading key (hover a chip → its measurement geometry on a sample line).
+  // Mounted once AFTER the strip (it appends into the strip's <details>); self-contained.
+  mountReadingsDiagram(readingsRoot);
 
   // REINFORCEMENT controls: same pattern as the readings strip — persist immediately (prefs),
   // pending in the store, bite at the NEXT session (sessions snapshot their cfg).
@@ -303,6 +360,14 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
     onSelectCoincidence: (mode) => {
       saveCoincidence(mode); // persist FIRST: survives Reset, new seeds, and reloads
       store.set({ coincidence: mode }); // pending only — the live session is untouched
+    },
+  });
+
+  // OPTIMIZER pod: same pending/live pattern — persist immediately, bite at the NEXT session.
+  mountOptimizerPod(optimizerRoot, {
+    onSelectOptimizer: (mode) => {
+      saveOptimizer(mode); // persist FIRST: survives Reset, new seeds, and reloads
+      store.set({ optimizer: mode }); // pending only — the live session is untouched
     },
   });
 
@@ -338,8 +403,15 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
       liveMatchBonus: s.session.cfg.aggregation?.matchBonus ?? true,
       liveCoincidence: coinSettingOf(s.session.cfg),
     });
+    updateOptimizerPod(optimizerRoot, {
+      pending: s.optimizer,
+      // the LIVE layer is a fact about the session INSTANCE, never a stored setting
+      live: s.session instanceof HopSession ? 'basinhop' : 'multistart',
+    });
     caption.textContent = s.loaded
-      ? `Loaded — figure seed ${s.loaded.figureSeed}, data seed ${s.loaded.dataSeed}, ${s.loaded.steps} steps${s.loaded.convergedByCap ? ' (by cap)' : ''}`
+      ? s.loaded.figureSeed < 0
+        ? `Loaded — imported figure, scored under the live objective (data seed ${s.loaded.dataSeed})`
+        : `Loaded — figure seed ${s.loaded.figureSeed}, data seed ${s.loaded.dataSeed}, ${s.loaded.steps} steps${s.loaded.convergedByCap ? ' (by cap)' : ''}`
       : liveCaption(s); // same live caption at every mode — nothing is cleared at 'done'
   });
 
@@ -413,7 +485,9 @@ export function startApp(root: HTMLElement, makeSession: SessionFactory = defaul
     const s = store.get();
     if (s.mode === 'running' && !s.loaded) {
       const session = s.session;
-      for (let i = 0; i < config.stepsPerFrame && session.status !== 'done'; i++) session.step();
+      // hop mode steps fewer times per frame: one L-BFGS iteration ≫ one Adam step in evals
+      const perFrame = session instanceof HopSession ? config.basinhop.stepsPerFrame : config.stepsPerFrame;
+      for (let i = 0; i < perFrame && session.status !== 'done'; i++) session.step();
       if (session.status === 'done') store.set({ mode: 'done' }); // enables Save; display is untouched
       // update the caption's live step count without rebuilding the data panel every frame
       caption.textContent = liveCaption(s);

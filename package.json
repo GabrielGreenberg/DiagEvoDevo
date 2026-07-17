@@ -30,6 +30,8 @@
     "lint": "eslint \"src/**/*.ts\" \"scripts/**/*.ts\"",
     "check": "npm run typecheck && npm run lint && npm run test",
     "bench": "vite-node scripts/bench.ts",
+    "diagnose": "vite-node scripts/diagnose.ts",
+    "basinhop": "vite-node scripts/basinhop.ts",
     "accept": "vite-node scripts/accept.ts",
     "gradcheck": "vitest run -t gradcheck"
   },

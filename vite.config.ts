@@ -53,5 +53,9 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
+    // The full-score gradchecks legitimately run 6–12 s (the W3.2 radius gate added weighted
+    // statistics to every angle carrier's tape) and flake against vitest's 5 s default under
+    // parallel suite load. 30 s keeps real hangs fatal without per-test timeout sprinkling.
+    testTimeout: 30_000,
   },
 });

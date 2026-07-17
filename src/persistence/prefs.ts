@@ -13,6 +13,7 @@ const PLATEAU_REL_EPS_KEY = 'diagram-evolver:prefs:plateauRelEps';
 const DISABLED_CARRIERS_KEY = 'diagram-evolver:prefs:disabledCarriers';
 const MATCH_BONUS_KEY = 'diagram-evolver:prefs:matchBonus';
 const COINCIDENCE_KEY = 'diagram-evolver:prefs:coincidence';
+const OPTIMIZER_KEY = 'diagram-evolver:prefs:optimizer';
 
 /** The persisted per-trajectory step cap, or null if absent/garbage/unavailable. */
 export function loadMaxSteps(): number | null {
@@ -139,4 +140,26 @@ export function saveCoincidence(mode: CoincidenceSetting): void {
 /** Remove the stored toggle (tests / explicit "back to default"). */
 export function clearCoincidence(): void {
   storage()?.removeItem(COINCIDENCE_KEY);
+}
+
+// ── optimizer mode (W2-GUI, 2026-07-13): 'multistart' (certified session layer) | 'basinhop' ──
+
+export type OptimizerSetting = 'multistart' | 'basinhop';
+
+const isOptimizerSetting = (x: unknown): x is OptimizerSetting =>
+  x === 'multistart' || x === 'basinhop';
+
+export function loadOptimizer(): OptimizerSetting | null {
+  const raw = storage()?.getItem(OPTIMIZER_KEY) ?? null;
+  return isOptimizerSetting(raw) ? raw : null;
+}
+
+export function saveOptimizer(mode: OptimizerSetting): void {
+  if (!isOptimizerSetting(mode)) return; // never persist garbage
+  storage()?.setItem(OPTIMIZER_KEY, mode);
+}
+
+/** Remove the stored toggle (tests / explicit "back to default"). */
+export function clearOptimizer(): void {
+  storage()?.removeItem(OPTIMIZER_KEY);
 }

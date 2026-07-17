@@ -289,10 +289,21 @@ describe('coincidence: σ_eq per unit class (page units for lengths, radians for
     const b = scoreExact(f, data);
     const p = pairOf(b, 'order', 'frame.end.angle', 'frame.midpoint.angle');
     expect(p).toBeDefined(); // radian-scale near-equality is listed under the default σ
+    // W3.2 radius gate: an angle pair's eq is weighted per item by BOTH bearings' visibility
+    // wa·wb — recompute with the same weights the score uses (semantics-lockstep, not a magic pin).
+    const reg = carriers(config);
+    const wA = reg
+      .find((c) => c.id === 'frame.end.angle')!
+      .measurement.visWeights!(f, config.salience.thetaBearing);
+    const wB = reg
+      .find((c) => c.id === 'frame.midpoint.angle')!
+      .measurement.visWeights!(f, config.salience.thetaBearing);
+    const pairW = Float64Array.from(wA, (x, k) => x * wB[k]!);
     const expected = eqGaussN(
       extract('frame.end.angle', f),
       extract('frame.midpoint.angle', f),
       config.bonuses.coincidence.sigmaEqAngle,
+      pairW,
     );
     expect(p!.eq).toBeCloseTo(expected, 12);
     // and it is NOT the length-σ value (radian differences under σ = 5 would read as eq ≈ 1)

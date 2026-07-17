@@ -23,6 +23,7 @@ import { scoreExact, type Breakdown } from '../core/score';
 import { gradScore } from '../core/gradient';
 import { adamStep, initAdam, type AdamState } from './gd';
 import { randomFigure, mutateFigure, populationRng, initialFigures, isMutantRestart } from './evolve';
+import { annealedConfig } from './anneal';
 import { initConvergence, pushScore, type ConvergenceState } from './converge';
 import type { Rng } from '../core/rng';
 
@@ -327,18 +328,10 @@ export class Session {
     return this.bestOf([...this.endpoints, ...this.slots])!;
   }
 
-  /** The anneal schedule on a trajectory's OWN clock: T(k) = T + (tStart−T)·e^(−k/τ). */
-  private annealT(k: number): number {
-    const a = this.cfg.anneal;
-    if (!a || !a.enabled) return this.cfg.T;
-    return this.cfg.T + (a.tStart - this.cfg.T) * Math.exp(-k / a.tau);
-  }
-
-  /** Config with a trajectory's current annealed temperature substituted. */
+  /** The continuation schedule on a trajectory's OWN clock (optim/anneal.ts): always the T
+   *  anneal; plus the GNC sharpness schedules (β, σ_path, σ_eq) when anneal.gnc is enabled. */
   private annealCfg(k: number): Config {
-    const a = this.cfg.anneal;
-    if (!a || !a.enabled) return this.cfg;
-    return { ...this.cfg, T: this.annealT(k) };
+    return annealedConfig(this.cfg, k);
   }
 }
 
