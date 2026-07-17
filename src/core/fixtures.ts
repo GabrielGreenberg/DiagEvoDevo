@@ -17,15 +17,17 @@ import { segBase } from './figure';
 
 export interface GoldenOptions {
   k?: number; // height scale: bar height = k·value
-  baseline?: number; // common baseline y (start y of every bar)
+  baseline?: number; // common baseline y (the LOWER end of every bar — stored in the start slot)
   spacing?: number; // x spacing between adjacent bars
   x0?: number; // x of the first bar
 }
 
 /**
- * A perfect bar chart for `data`: bar i is the vertical segment
- *   start = (x0 + i·spacing, baseline),  end = (x0 + i·spacing, baseline + k·value_i).
- * Length = k·value_i (∝ sales ⇒ ratio rung maxed); start x = x0 + i·spacing (monotone ⇒ order rung maxed).
+ * A perfect bar chart for `data`: bar i is the vertical segment from (x0 + i·spacing, baseline)
+ * up to (x0 + i·spacing, baseline + k·value_i). SORTED-CENSUS vocabulary (2026-07-17): length =
+ * k·value_i (∝ sales ⇒ ratio rung maxed); mid x = left x = right x = x0 + i·spacing (monotone ⇒
+ * order rung maxed). Storage keeps a start/end convention (baseline in the start slot, tip in the
+ * end slot) but scoring never consults it — the exchange-invariance gates pin that.
  */
 export function goldenBarChart(data: DataSet, opts: GoldenOptions = {}): Figure {
   const { k = 1, baseline = 0, spacing = 10, x0 = 5 } = opts;

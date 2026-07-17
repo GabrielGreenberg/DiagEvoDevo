@@ -117,16 +117,24 @@ describe('basinHop (analytic double well)', () => {
   });
 });
 
-describe('reflections rescue the floating fold (real objective, pinned regression)', () => {
-  it('flip-the-down-bars + quench beats quench alone from the fold basin', () => {
+describe('the floating fold under the sorted census (real objective, re-derived regression)', () => {
+  // RE-AUTHORED 2026-07-17 (sorted census; measured via scratch/probe_optim_repin.ts §B). The old
+  // pinned rescue — "flip-the-down-bars + quench beats quench alone from the fold basin" — rested
+  // on end-y = k·v passing exactly through the true zero, so that flipping the down-bars unlocked
+  // a strictly better basin. That carrier left the census: upper y = smax(h, k·v) no longer
+  // tracks v through zero and |rise| = sabs(k·v − h) is incoherent on the fold, so the fold's
+  // flip-advantage DIED. Measured at maxIter 150 (stable at 600): quench-alone 1.0508331215040378,
+  // flip+quench 0.93833699557227179 — the flip now lands in a strictly WORSE basin. No threshold
+  // could honestly keep the old direction; what the regression still owes the suite is pinned
+  // below: flipSegment is a GENUINE INK MOVE (it changes the objective materially and moves the
+  // quench to a different basin — contrast relabelSegment, the Δ=0 no-op monitored in
+  // relabelMonitor.test.ts).
+  it('flip-the-down-bars is real ink: it changes the objective and the quench basin materially', () => {
     const data = seedToDataSet(1, config);
     const smooth = scoreSmoothFn(data, config);
     const grad = scoreGradFn(data, config);
-    // PAGE-SCALE fold (2026-07-13, offPageInk promotion): the original x-spacing-100 layout spans
-    // x → 1105 — off-page under the certified objective, where both variants sit on the term's
-    // flat plateau and the basin comparison scrambles. The regression tracks the CERTIFIED
-    // objective, so the fold now lives on the page: same structure (common floating baseline at
-    // mid-range, end-y = k·v exactly through the true zero, low-value bars pointing DOWN).
+    // PAGE-SCALE fold (2026-07-13, offPageInk promotion): common floating baseline at mid-range,
+    // bar tips at k·v, low-value bars pointing DOWN — the same geometry the old rescue used.
     const k = valueScale(data, 95);
     const h = 17;
     const fold = new Float64Array(N_ITEMS * 4);
@@ -138,15 +146,28 @@ describe('reflections rescue the floating fold (real objective, pinned regressio
       fold[b + 2] = x;
       fold[b + 3] = k * data.values[i]!;
     }
-    const budget = { maxIter: 150 };
-    const stay = lbfgsMaximize(smooth, grad, fold, budget);
-    // The composed discrete move gradient flow cannot make: reflect every down-bar about its base.
+    // reflect every down-bar about its base — a discrete move gradient flow cannot compose
     let flipped: Figure = fold;
+    let nFlipped = 0;
     for (let i = 0; i < N_ITEMS; i++) {
       const b = segBase(i);
-      if (flipped[b + 3]! < flipped[b + 1]!) flipped = flipSegment(flipped, i);
+      if (flipped[b + 3]! < flipped[b + 1]!) {
+        flipped = flipSegment(flipped, i);
+        nFlipped++;
+      }
     }
+    expect(nFlipped).toBeGreaterThan(0); // the fold really has down-bars (7 measured)
+    // (a) the move changes the smooth objective immediately (real ink, not a relabel):
+    //     measured 1.05083 → 0.93834 pre-quench
+    expect(Math.abs(smooth(flipped) - smooth(fold))).toBeGreaterThan(0.05);
+    // (b) the two starts quench into DIFFERENT basins (measured 1.05083 vs 0.93834 post-quench —
+    //     the flip permanently changes where gradient flow lands). BUDGET 40, not the old 150:
+    //     the basin separation |Δ| = 0.1125 is IDENTICAL at maxIter 40/60/75/150/600
+    //     (scratch/probe_fold_budget.ts, 2026-07-17), and the sorted-census tape makes each
+    //     quench ≈ 0.4 s/iteration here (150 iters × 2 ≈ 117 s blew the 120 s timeout).
+    const budget = { maxIter: 40 };
+    const stay = lbfgsMaximize(smooth, grad, fold, budget);
     const moved = lbfgsMaximize(smooth, grad, flipped, budget);
-    expect(moved.score).toBeGreaterThan(stay.score);
+    expect(Math.abs(moved.score - stay.score)).toBeGreaterThan(0.05);
   }, 120_000);
 });

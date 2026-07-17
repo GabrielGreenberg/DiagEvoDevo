@@ -3,11 +3,13 @@
 // A dial/gauge (bearings ∝ value from a common center) is a legitimate encoding and must EARN:
 // the tilt carrier's sales cell reaches the full ladder (ratio rung = 1, fIntCirc ≈ 1), mirrored
 // dials score identically, rotation keeps the interval rung while honestly degrading ratio (a
-// gauge's zero matters). And the v1 catastrophes must stay dead: the ±π wrap moves a cell by a
-// BOUNDED, derived amount (v1: a 0.002 rad rotation collapsed a relation reward 5.56 → 0.84);
-// the value-spiral's whispered angles stay salience-gated; random bearings earn chance-level
-// fIntCirc; both scoring paths stay in lockstep and the full-score gradcheck holds with angle
-// cells live in the sales relation.
+// gauge's zero matters). SORTED CENSUS (2026-07-17): tilt is AXIAL (θ_ax = 2·bearing mod 2π), so
+// the perfect-gauge claims hold for gauges within a half-turn of AXES (bearing span ≤ π/2); the
+// old full-span dial now honestly degrades (pinned below). And the v1 catastrophes must stay
+// dead: the ±π wrap moves a cell by a BOUNDED, derived amount (v1: a 0.002 rad rotation collapsed
+// a relation reward 5.56 → 0.84); the value-spiral's whispered angles stay salience-gated; random
+// bearings earn chance-level fIntCirc; both scoring paths stay in lockstep and the full-score
+// gradcheck holds with angle cells live in the sales relation.
 
 import { describe, it, expect } from 'vitest';
 import { val, type Value } from './autograd/engine';
@@ -16,7 +18,7 @@ import { config, type Config } from '../config';
 import { cloneFigure, seedToFigure, type Figure } from './figure';
 import { scoreExact, scoreValue, type Breakdown, type CarrierScore } from './score';
 import { rewardExact, thetaFor } from './fidelity/rungs';
-import { fIntCircExact, eqGaussN, cohCeil } from './fidelity/ladder';
+import { fIntCircExact, cohCeil } from './fidelity/ladder';
 import { ScaleType } from './scale';
 import { carriers, carrierFor } from './measurements/registry';
 import { meanN, wvarianceN } from './statsN';
@@ -36,44 +38,66 @@ const extract = (id: string, f: Figure): Float64Array =>
   carrierFor(id, carriers(config)).measurement.extract(f);
 
 describe('dial: a perfect gauge earns the full sales ladder through its ANGLE carrier', () => {
-  const b = scoreExact(dialChart(data), data);
+  // RE-DERIVED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §5): tilt is now AXIAL —
+  // θ_ax = 2·bearing (mod 2π) — so a gauge is unambiguous to the axial reader only while its
+  // bearing span stays within a HALF-TURN of axes (span ≤ π/2 ⇒ axial span ≤ π, no cut crossing).
+  // The default 2.5-rad dial doubles to 5 rad, CROSSES the axial cut, and honestly degrades (its
+  // needles' axes stop being monotone in v — pinned below). The perfect-gauge claims therefore
+  // run on a NO-WRAP gauge: span 1.4 rad (axial 2.8 < π). Measured there: ord = 1.0,
+  // int = 0.99141117401410217, ratio = 0.99999999367890102, salience = 0.64437422540310385.
+  const SPAN = 1.4;
+  const gauge = (): Figure => dialChart(data, { span: SPAN });
+  const b = scoreExact(gauge(), data);
   const tilt = salesRow(b, TILT);
 
   it('sales is scored against the tilt carrier at all three rungs (the lattice edge is live)', () => {
-    expect(b.relations.find((r) => r.key === 'sales')!.carriers.length).toBe(16); // nothing blocked
+    expect(b.relations.find((r) => r.key === 'sales')!.carriers.length).toBe(14); // nothing blocked
     expect(tilt.stamp).toBe(ScaleType.Cyclic);
     expect(tilt.rungs.map((r) => r.name)).toEqual(['ord', 'int', 'ratio']); // full ladder, not ord-only
   });
 
-  it('ratio rung = 1 (|θ| ∝ v, coherent side) AND fIntCirc ≈ 1 (measured 0.9948 at 2.5 rad span)', () => {
+  it('ratio rung = 1 (|θ_ax| ∝ v, coherent side) AND fIntCirc ≈ 1 (measured 0.9914 at axial span 2.8)', () => {
     expect(rung(tilt, 'ratio')).toBeGreaterThan(0.999);
     expect(rung(tilt, 'int')).toBeGreaterThan(0.99);
-    expect(rung(tilt, 'ord')).toBeGreaterThan(0.999); // bearings sorted like v (no wrap at span 2.5)
-    // the int rung really is the circular form on the extracted bearings — WEIGHTED by the W3.2
-    // radius gate (the dial's needles share one length, so the weights are equal and cancel up to
-    // the Σw+ε guard's ~1e-8 footprint; 6 digits, not 12).
+    expect(rung(tilt, 'ord')).toBeGreaterThan(0.999); // axial angles sorted like v (no wrap at 2.8 < π)
+    // the int rung really is the circular form on the extracted axial angles — WEIGHTED by the
+    // W3.2 radius gate (the dial's needles share one length, so the weights are equal and cancel
+    // up to the Σw+ε guard's ~1e-8 footprint; 6 digits, not 12).
     const wTilt = carrierFor(TILT, carriers(config)).measurement.visWeights!(
-      dialChart(data),
+      gauge(),
       config.salience.thetaBearing,
     );
     expect(rung(tilt, 'int')).toBeCloseTo(
-      fIntCircExact(extract(TILT, dialChart(data)), data.values, config.eps.corrVar, wTilt),
+      fIntCircExact(extract(TILT, gauge()), data.values, config.eps.corrVar, wTilt),
       6,
     );
   });
 
-  it('the cell is salient and earns: q ≈ salience (rungs ≈ 1); salience uses θ_ang (radians)', () => {
-    expect(tilt.salience).toBeGreaterThan(0.8);
-    expect(tilt.q).toBeGreaterThan(0.8);
-    // salience routing verified, not assumed: meanVis · Var_w(θ)/(Var_w(θ)+θ_ang²) on the raw
-    // bearings — the W3.2 radius gate scales angle-carrier salience by the mean visibility
+  it('the WRAPPED default gauge (2.5 rad span → axial 5 rad) honestly degrades: the axial reader cannot sort it', () => {
+    // The census reduction made this a DESIGN consequence, not a defect: axes identify θ with
+    // θ+π, so a gauge sweeping past π/2 in bearing is ambiguous ink. Measured (probe §5):
+    // ord = 0.1818, int = 0.8434, ratio = 0.4981, q = 0.4627 — far below the no-wrap gauge.
+    const wrapped = salesRow(scoreExact(dialChart(data), data), TILT);
+    expect(rung(wrapped, 'ord')).toBeLessThan(0.3);
+    expect(wrapped.q).toBeLessThan(0.55);
+    expect(wrapped.q).toBeLessThan(tilt.q - 0.1);
+  });
+
+  it('the cell is salient and earns: q ≈ salience (rungs ≈ 1); salience uses θ_axial (radians)', () => {
+    // Measured salience 0.6444 / q 0.6425: the axial reader-resolution θ_angleAxial = 0.7 gates a
+    // 2.8-rad axial spread to Var/(Var+0.49) ≈ 0.65 — lower than the old bearing-census 0.8+, but
+    // q tracks salience to 0.997 (rungs ≈ 1): the gauge earns everything its visibility offers.
+    expect(tilt.salience).toBeGreaterThan(0.6);
+    expect(tilt.q).toBeGreaterThan(0.6);
+    // salience routing verified, not assumed: meanVis · Var_w(θ_ax)/(Var_w(θ_ax)+θ_axial²) on the
+    // raw axial angles — the W3.2 radius gate scales angle-carrier salience by the mean visibility
     // (needle length 40 vs θ_bearing 5 ⇒ visFrac = 1600/1625 ≈ 0.985) and weights the variance.
-    const th = Array.from(extract(TILT, dialChart(data)));
-    const theta = thetaFor('angle', config);
-    expect(theta).toBe(config.salience.thetaAngle);
+    const th = Array.from(extract(TILT, gauge()));
+    const theta = thetaFor('angle', config, 'axial');
+    expect(theta).toBe(config.salience.thetaAngleAxial); // angleKind routes the axial resolution
     const wTilt2 = Array.from(
       carrierFor(TILT, carriers(config)).measurement.visWeights!(
-        dialChart(data),
+        gauge(),
         config.salience.thetaBearing,
       ),
     );
@@ -84,7 +108,7 @@ describe('dial: a perfect gauge earns the full sales ladder through its ANGLE ca
   });
 
   it('MIRRORED dial (−k) scores identically on every rung (a reversed gauge is legible)', () => {
-    const m = salesRow(scoreExact(dialChart(data, { k: -2.5 / vmax }), data), TILT);
+    const m = salesRow(scoreExact(dialChart(data, { k: -SPAN / vmax }), data), TILT);
     for (const name of ['ord', 'int', 'ratio'] as const) {
       expect(rung(m, name), name).toBeCloseTo(rung(tilt, name), 6);
     }
@@ -92,13 +116,13 @@ describe('dial: a perfect gauge earns the full sales ladder through its ANGLE ca
   });
 
   it('ROTATED dial (+φ): fIntCirc UNCHANGED (a dial\'s zero is arbitrary — interval), ratio honestly degrades', () => {
-    const r = salesRow(scoreExact(dialChart(data, { phase: 0.7 }), data), TILT);
+    const r = salesRow(scoreExact(dialChart(data, { span: SPAN, phase: 0.7 }), data), TILT);
     expect(rung(r, 'int')).toBeCloseTo(rung(tilt, 'int'), 9); // rotation invariance, exact
-    expect(rung(r, 'ratio')).toBeLessThan(rung(tilt, 'ratio') - 0.3); // a gauge's zero matters (0.50 measured)
+    expect(rung(r, 'ratio')).toBeLessThan(rung(tilt, 'ratio') - 0.3); // a gauge's zero matters (0.2778 measured)
     // further rotation degrades ratio further while int still holds
-    const r2 = salesRow(scoreExact(dialChart(data, { phase: 1.5 }), data), TILT);
+    const r2 = salesRow(scoreExact(dialChart(data, { span: SPAN, phase: 1.5 }), data), TILT);
     expect(rung(r2, 'int')).toBeCloseTo(rung(tilt, 'int'), 9);
-    expect(rung(r2, 'ratio')).toBeLessThan(rung(r, 'ratio'));
+    expect(rung(r2, 'ratio')).toBeLessThan(rung(r, 'ratio')); // measured 0.0389 < 0.2778
   });
 });
 
@@ -179,36 +203,37 @@ describe('dial: honesty gates — whispered angles, chance bearings, degenerate 
   });
 });
 
-describe('dial: coincidence — an origin-centered dial ACHIEVES the angle identity and earns it', () => {
-  // Needles from the FRAME ORIGIN make tilt ≡ fr·end angle ≡ fr·mid angle extensionally equal —
-  // not merged (the dedup merges only definitional equality), so this is arranged coincidence.
+describe('dial: coincidence — angle pairs are structurally EMPTY under the sorted census', () => {
+  // RETIRED 2026-07-17: the old test pinned the origin-centered dial's arranged coincidence
+  // tilt ≡ fr·end angle. That pair died twice over with the sorted census: (1) the endpoint
+  // bearings frame.{lo,hi}.angle are DEFERRED cells (census reduction, design note §4.1 — no
+  // linear order on the circle); (2) the two surviving angle carriers, tilt (AXIAL θ_ax) and
+  // fr·mid angle (a plain bearing), have different angleKind and are INCOMMENSURABLE as numbers
+  // (types.ts: axial half-turn radians vs bearing radians), so eq never pairs them. Re-authoring
+  // on tilt ≡ fr·mid angle was MEASURED and rejected: the origin dial earns NO pairs at all,
+  // coin(sales) = 7.3e-5 (scratch/probe_census_repin.ts §5) — the identity has no commensurable
+  // partner left. This gate pins that structural emptiness so a future angle-pair revival (arcs,
+  // circular eq) must consciously reopen it.
   const odial = dialChart(data, { center: [0, 0] });
   const b = scoreExact(odial, data);
-  const pairOf = (id1: string, id2: string) =>
-    b.bonuses.pairs.find(
-      (p) => p.key === 'sales' && ((p.a === id1 && p.b === id2) || (p.a === id2 && p.b === id1)),
-    );
+  const ANGLE_IDS = new Set(['page.displacement.angle', 'frame.displacement.angle', 'frame.midpoint.angle']);
 
-  it('sales earns ANGLE-pair coincidence (eq = 1 through σ_eqAngle), verified against eqGaussN', () => {
-    const p = pairOf(TILT, 'frame.end.angle');
-    expect(p).toBeDefined();
-    expect(p!.eq).toBeGreaterThan(0.999);
-    // the recorded eq is EXACTLY the angle-σ kernel on the extracted bearings — routing verified
-    const expected = eqGaussN(
-      extract(TILT, odial),
-      extract('frame.end.angle', odial),
-      config.bonuses.coincidence.sigmaEqAngle,
-    );
-    expect(p!.eq).toBeCloseTo(expected, 12);
-    expect(b.bonuses.relationCoin.find((r) => r.key === 'sales')!.value).toBeGreaterThan(0.1);
+  it('the origin dial (extensional tilt ≡ mid-angle arrangement) earns NO angle pair — angleKind blocks it', () => {
+    expect(b.bonuses.pairs.some((p) => ANGLE_IDS.has(p.a) && ANGLE_IDS.has(p.b))).toBe(false);
+    expect(b.bonuses.relationCoin.find((r) => r.key === 'sales')!.value).toBeLessThan(1e-3);
+    // the extensional near-identity is REAL at the raw-number level (|θ_ax| = 2·|bearing| on
+    // origin-anchored needles up to the doubling) — the census, not the geometry, withholds it:
+    // both carriers are live, salient cells on this figure
+    const sales = b.relations.find((r) => r.key === 'sales')!;
+    expect(sales.carriers.some((c) => c.id === TILT)).toBe(true);
+    expect(sales.carriers.some((c) => c.id === 'frame.midpoint.angle')).toBe(true);
   });
 
-  it('the off-center dial does NOT get those pairs free (the identity must be arranged)', () => {
-    const b2 = scoreExact(dialChart(data), data); // center (50,50): fr point angles ≠ tilt
-    const p = b2.bonuses.pairs.find(
-      (p2) => p2.key === 'sales' && [p2.a, p2.b].includes(TILT) && [p2.a, p2.b].includes('frame.end.angle'),
-    );
-    expect(p).toBeUndefined();
+  it('no figure pairs across angle kinds: the off-center dial and random figures also list none', () => {
+    for (const f of [dialChart(data), seedToFigure(5), seedToFigure(21)]) {
+      const bd = scoreExact(f, data);
+      expect(bd.bonuses.pairs.some((p) => ANGLE_IDS.has(p.a) && ANGLE_IDS.has(p.b))).toBe(false);
+    }
   });
 });
 

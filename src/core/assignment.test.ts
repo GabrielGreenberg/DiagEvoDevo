@@ -19,36 +19,40 @@ import { config } from '../config';
 const data = wellSeparatedData();
 const golden = goldenBarChart(data);
 
-describe('assignment: legal candidates (commensurability dataType ≤ stamp, v2.2 census)', () => {
+describe('assignment: legal candidates (commensurability dataType ≤ stamp, sorted census)', () => {
+  // REPINNED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §9): the raw census is
+  // 24 = 15 ratio + 6 interval + 3 cyclic (endpoint bearings deferred — census reduction §4.1).
   const [sales, order] = dataRelations(data);
-  it('sales (ratio) → all 20 ratio ∪ cyclic measurements pre-dedup (v2.2: dials restored, 15 → 20)', () => {
+  it('sales (ratio) → all 18 ratio ∪ cyclic measurements pre-dedup (v2.2: dials stay legal)', () => {
     const c = legalCandidates(sales!, REGISTRY);
-    expect(c.length).toBe(20);
+    expect(c.length).toBe(18);
     expect(c.filter((m) => m.stamp === ScaleType.Ratio).length).toBe(15);
-    expect(c.filter((m) => m.stamp === ScaleType.Cyclic).length).toBe(5); // ratio-from-bearing is back
+    expect(c.filter((m) => m.stamp === ScaleType.Cyclic).length).toBe(3); // tilt ×2 + fr·mid angle
     expect(c.some((m) => m.stamp === ScaleType.Interval)).toBe(false); // baseline demotion stays illegal
   });
-  it('order (ordinal) → all 26 measurements (interval ∪ ratio ∪ cyclic; order readable from angles)', () => {
+  it('order (ordinal) → all 24 measurements (interval ∪ ratio ∪ cyclic; order readable from angles)', () => {
     const c = legalCandidates(order!, REGISTRY);
-    expect(c.length).toBe(26);
+    expect(c.length).toBe(24);
     expect(c.filter((m) => m.stamp === ScaleType.Interval).length).toBe(6);
     expect(c.filter((m) => m.stamp === ScaleType.Ratio).length).toBe(15);
-    expect(c.filter((m) => m.stamp === ScaleType.Cyclic).length).toBe(5); // angles carry order
+    expect(c.filter((m) => m.stamp === ScaleType.Cyclic).length).toBe(3); // angles carry order
   });
 });
 
 describe('assignment: FixedAssignment', () => {
-  it('maps sales→length#9, order→x-position#1, both legal', () => {
+  it('maps sales→length, order→mid x (the univocal x — sorted census re-point), both legal', () => {
     const ctx = makeContext(data, golden, () => 0, config);
     const map = FixedAssignment.choose(ctx);
     expect(map.get('sales')).toBe('page.displacement.magnitude');
-    expect(map.get('order')).toBe('page.start.projPar');
+    // 2026-07-17: the old 'page.start.projPar' consulted the stored endpoint order and left the
+    // census; config.fixedCarriers.order now names the mark's univocal x-position (mid x).
+    expect(map.get('order')).toBe('page.midpoint.projPar');
     expect(() => assertLegal(map, dataRelations(data))).not.toThrow();
   });
   it('rejects an illegal map (sales → an interval measurement)', () => {
     const illegal: AssignmentMap = new Map([
-      ['sales', 'page.start.projPar'], // interval — illegal for ratio sales
-      ['order', 'page.start.projPar'],
+      ['sales', 'page.lo.projPar'], // interval (page point-class projection) — illegal for ratio sales
+      ['order', 'page.lo.projPar'],
     ]);
     expect(() => assertLegal(illegal, dataRelations(data))).toThrow(/Illegal assignment/);
   });
@@ -66,7 +70,7 @@ describe('assignment: BestAssignment (argmax over legal maps)', () => {
     // legality: sales → an angle measurement passes assertLegal (would have thrown pre-v2.2)
     const dialMap: AssignmentMap = new Map([
       ['sales', 'page.displacement.angle'],
-      ['order', 'page.start.projPar'],
+      ['order', 'page.midpoint.projPar'],
     ]);
     expect(() => assertLegal(dialMap, dataRelations(data))).not.toThrow();
     // behavior: on the GOLDEN BARS the argmax still prefers a non-cyclic sales carrier (the bars'

@@ -4,9 +4,9 @@
 // The bonus rewards ARRANGED equality: the figure making two reading procedures return the same
 // number in the same page units (equality = proportionality + shared zero + shared unit — the rung
 // above ratio). Everything here tries to EARN the bonus dishonestly and must fail:
-//   • proportional-but-different-scale pairs (c2 = 2·c1, mid-y vs rise) earn ≈ 0 eq — but the
+//   • proportional-but-different-scale pairs (c2 = 2·c1, mid-y vs |rise|) earn ≈ 0 eq — but the
 //     convergence gradient exists (eq rises monotonically as scales/zeros converge);
-//   • golden bars earn it via the NAMED end-y ≡ rise ≡ length triple; random figures earn ≈ 0;
+//   • golden bars earn it via the NAMED upper-y ≡ |rise| ≡ length triple; random figures earn ≈ 0;
 //   • equal-but-meaningless carriers are q-gated to ≈ 0; equal-but-CONSTANT carriers are
 //     salience-gated to 0 (salience lives inside q);
 //   • angle pairs run on σ_eqAngle (radians), length pairs on σ_eqLen (page units);
@@ -35,10 +35,12 @@ const leavesOf = (f: Figure): Value[] => Array.from(f, (x) => val(x));
 const V = (xs: number[]): Value[] => xs.map((x) => val(x));
 const BETA = config.aggregation.beta;
 
-// canonical distinct-carrier ids of the golden sales triple (registry dedup, v1 geometry)
+// canonical distinct-carrier ids of the golden sales triple (registry dedup, v1 geometry).
+// SORTED CENSUS 2026-07-17: end y left the census; the grounded triple is upper y ≡ |rise| ≡
+// length (|rise| = sabs(Δy) keeps the pre-census id, its meaning is now unsigned).
 const LENGTH = 'page.displacement.magnitude';
-const RISE = 'page.displacement.projPerp';
-const END_Y = 'frame.end.projPerp';
+const RISE = 'page.displacement.projPerp'; // |rise|
+const UPPER_Y = 'frame.hi.projPerp';
 
 const coinOf = (b: Breakdown, key: 'sales' | 'order'): number =>
   b.bonuses.relationCoin.find((r) => r.key === key)!.value;
@@ -144,18 +146,22 @@ describe('coincidence: eq kernel (equality = proportionality + shared zero + sha
     expect(rep.relL2).toBeLessThan(config.gradcheck.tol);
   });
 
-  it('SHARED ZERO is required: lifting golden off its baseline kills eq(rise, end-y) monotonically', () => {
-    // rise = k·v always; end y = k·v + b — proportional with an offset zero. eq must fall with b
-    // and recover smoothly as the baseline grounds (b → 0): the grounding gradient.
+  it('SHARED ZERO is required: lifting golden off its baseline kills eq(|rise|, upper y) monotonically', () => {
+    // |rise| = sabs(k·v) always; upper y = smax(b, k·v+b) — proportional with an offset zero. eq
+    // must fall with b and recover smoothly as the baseline grounds (b → 0): the grounding gradient.
     const eqAt = (baseline: number): number => {
       const f = goldenBarChart(data, { k: K, spacing: 10, x0: 5, baseline });
-      return eqGaussN(extract(RISE, f), extract(END_Y, f), sigma);
+      return eqGaussN(extract(RISE, f), extract(UPPER_Y, f), sigma);
     };
     const bs = [40, 20, 10, 5, 2, 0];
     for (let i = 1; i < bs.length; i++) {
       expect(eqAt(bs[i]!), `baseline=${bs[i]}`).toBeGreaterThan(eqAt(bs[i - 1]!));
     }
-    expect(eqAt(0)).toBe(1);
+    // REPINNED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §4): eqAt(0) is no longer
+    // exactly 1 — the ε_sort reader tie width leaves |rise|ᵢ = √((k·vᵢ)²+ε²) while upper yᵢ =
+    // (k·vᵢ + √((k·vᵢ)²+ε²))/2, a per-item gap of (sabs(k·vᵢ) − k·vᵢ)/2 ≈ ε²/(4·k·vᵢ) that only
+    // the shortest bars feel. Measured, pasted bit-exact:
+    expect(eqAt(0)).toBe(0.99906051354577785);
     expect(eqAt(40)).toBeLessThan(1e-10);
     // and the RELATION-level bonus follows the grounding (strict once eq is above float dust)
     const coinAt = (baseline: number): number =>
@@ -167,19 +173,24 @@ describe('coincidence: eq kernel (equality = proportionality + shared zero + sha
 
 // ── earning the bonus honestly (golden) vs not at all (random) ───────────────────
 
-describe('coincidence: golden bars earn it via the NAMED end-y ≡ rise ≡ length triple', () => {
+describe('coincidence: golden bars earn it via the NAMED upper-y ≡ |rise| ≡ length triple', () => {
   const b = scoreExact(golden, data, WEAK); // the weak-formula values this file pins
 
   it('total = reward + bonus − penalty; the bonus is material for golden', () => {
+    // RE-MEASURED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §3): weak bonus
+    // 0.1466, coin(sales) 0.3236, coin(order) 0.4093 (verticality: left x ≡ right x ≡ mid x,
+    // plus the near-dist identities the weak formula cannot ink-gate).
     expect(b.total).toBeCloseTo(b.reward + b.bonuses.coincidence - b.penalty, 12);
-    expect(b.bonuses.coincidence).toBeGreaterThan(0.15);
+    expect(b.bonuses.coincidence).toBeGreaterThan(0.1);
     expect(coinOf(b, 'sales')).toBeGreaterThan(0.25);
-    expect(coinOf(b, 'order')).toBeGreaterThan(0.3); // verticality: start-x ≡ end-x ≡ mid-x
+    expect(coinOf(b, 'order')).toBeGreaterThan(0.3); // verticality: left-x ≡ right-x ≡ mid-x
     // quality stays reward/#relations — the bonus is NOT smuggled into it
     expect(b.quality).toBeCloseTo(b.reward / b.maxReward, 12);
     // …and under the STRONG default (2026-07-03 promotion) the bonus stays material, paying the
-    // ink-path gates honestly (probe: 0.0584 total; sales 0.191; order 0.101 via the axis
-    // identity start-x ≡ fr·start dist — verticality's rulers are gated, different ink)
+    // ink-path gates honestly (probe 2026-07-17: 0.0741 total; sales 0.1854; order 0.1851 via the
+    // verticality cluster left/right x ≡ mid x — at a vertical tie the soft-selected paths
+    // COINCIDE, so verticality is now honest shared ink; the old near-dist axis identity survives
+    // only as an ink-gated tail, contribution 0.083)
     const bd = scoreExact(golden, data);
     expect(bd.total).toBeCloseTo(bd.reward + bd.bonuses.coincidence - bd.penalty, 12);
     expect(bd.bonuses.coincidence).toBeGreaterThan(0.04);
@@ -189,13 +200,15 @@ describe('coincidence: golden bars earn it via the NAMED end-y ≡ rise ≡ leng
 
   it('all three pairs of the triple are in the breakdown, eq ≈ 1, sorted by contribution', () => {
     for (const [x, y] of [
-      [END_Y, RISE],
-      [END_Y, LENGTH],
+      [UPPER_Y, RISE],
+      [UPPER_Y, LENGTH],
       [RISE, LENGTH],
     ] as const) {
       const p = pairOf(b, 'sales', x, y);
       expect(p, `${x} ≡ ${y}`).toBeDefined();
-      expect(p!.eq).toBeGreaterThan(0.999);
+      // eq > 0.99, not exactly 1: the ε_sort tie width shades each pair by the shortest bars'
+      // sabs residue (measured 0.99906 / 0.99906 / 0.99625, probe §3)
+      expect(p!.eq).toBeGreaterThan(0.99);
       expect(p!.contribution).toBeGreaterThan(0.5);
     }
     // display truncation contract: ≤ 4 pairs per relation, sorted best-first, all > 0.01
@@ -208,14 +221,14 @@ describe('coincidence: golden bars earn it via the NAMED end-y ≡ rise ≡ leng
     for (const p of b.bonuses.pairs) expect(p.contribution).toBeGreaterThan(0.01);
   });
 
-  it('proportional-but-half-scale mid-y (a HIGH-q sales carrier) forms NO pair with rise', () => {
+  it('proportional-but-half-scale mid-y (a HIGH-q sales carrier) forms NO pair with |rise|', () => {
     // mid y = k·v/2 tracks sales perfectly (ratio rung = 1) — correlational doubling, not
     // coincidence. It must earn the LSE mean, never the pair bonus.
     const midY = 'frame.midpoint.projPerp';
     const qMid = b.relations.find((r) => r.key === 'sales')!.carriers.find((c) => c.id === midY)!.q;
     expect(qMid).toBeGreaterThan(0.5); // genuinely tracking…
     expect(hasPair(b, 'sales', midY, RISE)).toBe(false); // …but not COINCIDENT
-    expect(hasPair(b, 'sales', midY, END_Y)).toBe(false);
+    expect(hasPair(b, 'sales', midY, UPPER_Y)).toBe(false);
     expect(hasPair(b, 'sales', midY, LENGTH)).toBe(false);
   });
 
@@ -231,18 +244,21 @@ describe('coincidence: golden bars earn it via the NAMED end-y ≡ rise ≡ leng
 // ── the gates: q (meaning) and salience (visibility) live INSIDE the pair score ──
 
 describe('coincidence: gates — equality without meaning or visibility earns nothing', () => {
-  it('equal-but-MEANINGLESS: random-height grounded bars have the eq = 1 triple, coin(sales) ≈ 0', () => {
+  it('equal-but-MEANINGLESS: random-height grounded bars have the eq ≈ 1 triple, coin(sales) ≈ 0', () => {
     const f = randomHeightBars(9);
-    // the equality is REAL (loud and salient)…
-    expect(eqGaussN(extract(RISE, f), extract(END_Y, f), config.bonuses.coincidence.sigmaEqLen)).toBe(1);
+    // the equality is REAL (loud and salient) — eq is 1 up to the ε_sort tie residue on the
+    // shortest bars (REPINNED 2026-07-17, scratch/probe_census_repin.ts §4, pasted bit-exact):
+    expect(eqGaussN(extract(RISE, f), extract(UPPER_Y, f), config.bonuses.coincidence.sigmaEqLen)).toBe(
+      0.99998731098291826,
+    );
     const b = scoreExact(f, data, WEAK);
     // …but the heights track no relation, so the q-gate zeroes the pair
     expect(coinOf(b, 'sales')).toBeLessThan(0.01);
     expect(b.bonuses.pairs.some((p) => p.key === 'sales')).toBe(false);
     // the machinery itself is alive on the SAME figure: ordered x still earns order coincidence
     expect(coinOf(b, 'order')).toBeGreaterThan(0.3);
-    // the STRONG default gates it identically; order's surviving pair is the axis identity
-    // start-x ≡ fr·start dist (probe: sales 4.7e-5, order 0.205)
+    // the STRONG default gates it identically; order's surviving coincidence is the verticality
+    // cluster left/right x ≡ mid x (probe 2026-07-17: sales 5.3e-5, order 0.311)
     const bd = scoreExact(f, data);
     expect(coinOf(bd, 'sales')).toBeLessThan(0.01);
     expect(bd.bonuses.pairs.some((p) => p.key === 'sales')).toBe(false);
@@ -284,58 +300,56 @@ describe('coincidence: gates — equality without meaning or visibility earns no
 // ── unit classes: σ_eq is routed per unit class ──────────────────────────────────
 
 describe('coincidence: σ_eq per unit class (page units for lengths, radians for angles)', () => {
-  it('an ANGLE pair\'s recorded eq is exactly eqGauss(σ_eqAngle) on the extracted bearings', () => {
-    const f = tiltedRays();
-    const b = scoreExact(f, data);
-    const p = pairOf(b, 'order', 'frame.end.angle', 'frame.midpoint.angle');
-    expect(p).toBeDefined(); // radian-scale near-equality is listed under the default σ
-    // W3.2 radius gate: an angle pair's eq is weighted per item by BOTH bearings' visibility
-    // wa·wb — recompute with the same weights the score uses (semantics-lockstep, not a magic pin).
-    const reg = carriers(config);
-    const wA = reg
-      .find((c) => c.id === 'frame.end.angle')!
-      .measurement.visWeights!(f, config.salience.thetaBearing);
-    const wB = reg
-      .find((c) => c.id === 'frame.midpoint.angle')!
-      .measurement.visWeights!(f, config.salience.thetaBearing);
-    const pairW = Float64Array.from(wA, (x, k) => x * wB[k]!);
-    const expected = eqGaussN(
-      extract('frame.end.angle', f),
-      extract('frame.midpoint.angle', f),
-      config.bonuses.coincidence.sigmaEqAngle,
-      pairW,
-    );
-    expect(p!.eq).toBeCloseTo(expected, 12);
-    // and it is NOT the length-σ value (radian differences under σ = 5 would read as eq ≈ 1)
-    expect(p!.eq).toBeLessThan(0.95);
+  // RETIRED 2026-07-17: "an ANGLE pair's recorded eq is exactly eqGauss(σ_eqAngle) on the
+  // extracted bearings" pinned the (frame.end.angle, frame.midpoint.angle) pair on tiltedRays.
+  // The endpoint bearings are DEFERRED cells under the sorted census (design note §4.1), and the
+  // two surviving angle carriers — tilt (AXIAL) and fr·mid angle (bearing) — differ in angleKind,
+  // which eq-pairing requires to match (types.ts: axial half-turn radians and bearing radians are
+  // incommensurable numbers). Angle eq-pairs are therefore STRUCTURALLY EMPTY this census; the
+  // positive gate below pins that, and σ_eqAngle is measured inert (bit-identical totals,
+  // scratch/probe_census_repin.ts §4). σ_eqAngle stays in config for the angle-pair revival
+  // (arcs / circular eq), which must consciously reopen this suite.
+
+  it('NO cross-kind angle pair exists: the angle-pair set is structurally empty this census', () => {
+    const ANGLE_IDS = new Set([
+      'page.displacement.angle',
+      'frame.displacement.angle',
+      'frame.midpoint.angle',
+    ]);
+    for (const f of [tiltedRays(), golden, seedToFigure(5)]) {
+      const b = scoreExact(f, data);
+      expect(b.bonuses.pairs.some((p) => ANGLE_IDS.has(p.a) && ANGLE_IDS.has(p.b))).toBe(false);
+    }
+    // tiltedRays — the fixture that USED to earn the bearing pair — now earns only dust
+    expect(coinOf(scoreExact(tiltedRays(), data), 'order')).toBeLessThan(1e-3);
   });
 
   it('a LENGTH pair\'s recorded eq is exactly eqGauss(σ_eqLen) on the extracted vectors', () => {
-    const f = goldenBarChart(data, { k: K, spacing: 10, x0: 5, baseline: 5 }); // offset zero: eq ≈ 0.6
+    const f = goldenBarChart(data, { k: K, spacing: 10, x0: 5, baseline: 5 }); // offset zero: eq ≈ 0.62
     const b = scoreExact(f, data);
-    const p = pairOf(b, 'sales', RISE, END_Y);
+    const p = pairOf(b, 'sales', RISE, UPPER_Y);
     expect(p).toBeDefined();
-    const expected = eqGaussN(extract(RISE, f), extract(END_Y, f), config.bonuses.coincidence.sigmaEqLen);
+    const expected = eqGaussN(extract(RISE, f), extract(UPPER_Y, f), config.bonuses.coincidence.sigmaEqLen);
     expect(p!.eq).toBeCloseTo(expected, 12);
-    expect(expected).toBeCloseTo(Math.exp(-25 / (2 * 25)), 9); // exp(−b²/(2σ²)), b = σ = 5
+    // REPINNED 2026-07-17 (probe §4): the analytic exp(−b²/(2σ²)) = 0.6065 is shaded UP by the
+    // ε_sort residue — per-item |upper yᵢ − |rise|ᵢ| = b − (sabs(k·vᵢ) − k·vᵢ)/2 < b — to the
+    // measured, pasted value:
+    expect(expected).toBe(0.62128226802407738);
     // under σ_eqAngle = 0.1 the same 5-unit offset would be eq ≈ e^(−1250) ≈ 0 — the routing matters
-    expect(eqGaussN(extract(RISE, f), extract(END_Y, f), config.bonuses.coincidence.sigmaEqAngle)).toBeLessThan(1e-300);
+    expect(eqGaussN(extract(RISE, f), extract(UPPER_Y, f), config.bonuses.coincidence.sigmaEqAngle)).toBeLessThan(1e-300);
   });
 
-  it('widening σ_eqAngle raises ONLY angle pairs; length-pair eq values are bit-identical', () => {
+  it('σ_eqAngle is INERT this census: widening it changes nothing, bit-exactly', () => {
+    // RE-AUTHORED 2026-07-17: the old form asserted widening σ_eqAngle raises angle pairs; with
+    // the angle-pair set structurally empty (gate above) the honest claim is inertness — pinned
+    // bit-exactly so any future angle-pair route through σ_eqAngle must reopen this file.
     const f = tiltedRays();
     const bNarrow = scoreExact(f, data);
     const bWide = scoreExact(f, data, withCoin({ sigmaEqAngle: 2.0 }));
-    expect(coinOf(bWide, 'order')).toBeGreaterThan(coinOf(bNarrow, 'order') + 0.05);
-    // v2.2: sales now HAS angle pairs (its candidates include the cyclic carriers) — but on this
-    // figure the bearings barely track sales (q ≈ 0.12, measured), so the q²-gated sales change is
-    // dust while the order relation moves materially: the gate, not the census, does the work.
-    expect(coinOf(bNarrow, 'sales')).toBeLessThan(1e-3);
-    expect(coinOf(bWide, 'sales')).toBeLessThan(1e-3);
-    expect(coinOf(bWide, 'sales') - coinOf(bNarrow, 'sales')).toBeGreaterThan(0); // eq only widened…
-    expect(coinOf(bWide, 'sales') - coinOf(bNarrow, 'sales')).toBeLessThan(1e-4); // …through the gate
-    // (length pairs are untouched by σ_eqAngle: their exact-σ_len routing is pinned by the
-    // neighboring "LENGTH pair's recorded eq" test)
+    expect(Object.is(bWide.total, bNarrow.total)).toBe(true);
+    expect(Object.is(bWide.bonuses.coincidence, bNarrow.bonuses.coincidence)).toBe(true);
+    expect(coinOf(bWide, 'order')).toBe(coinOf(bNarrow, 'order'));
+    expect(coinOf(bWide, 'sales')).toBe(coinOf(bNarrow, 'sales'));
   });
 });
 
