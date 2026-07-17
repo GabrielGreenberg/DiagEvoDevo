@@ -78,11 +78,22 @@ re-executed the Step-0 probe at commit 2021d37 (reproduces every recorded number
 probe-after (zero spread confirmed), recomputed 30+ pins bit-exactly, and verified the gate
 files byte-identical to their introduction commit.
 
+**eqGauss weighted-guard fork FIXED (2026-07-17, the review's spun-off follow-up task):** the
+exact twin `eqGaussN` hand-rolled its weighted mean with `max(Σw, 1e-12)` while the tape's
+`wmean` divides by `Σw + 1e-12` — a latent Value/exact fork, unreachable this census (no live
+same-angleKind angle pair) but live under a rotated frame. Deep fix, not a guard swap:
+`eqGaussN` now COMPOSES from `wmeanN`/`meanN` (statsN.ts — the same exact twins the Value path
+mirrors), so the Σw+ε guard is shared by construction; the two `W_EPS` constants (ops.ts /
+statsN.ts) now cross-reference each other. Canonical form is the tape's `Σw+ε` (smooth — no
+kink at Σw ≈ ε; all-invisible ⇒ mean 0 ⇒ eq 1, priced by the q/salience gates; same "NOT
+Math.max — lockstep by design" stance as smoothMaxN). Pinned by 4 new tests in
+coincidence.test.ts (ordinary weights ulp-lockstep, Σw ≈ ε fork regime, w ≡ 0 ⇒ eq = 1 both
+twins, unweighted branch bit-exact); mutation-checked — reintroducing the max guard fails the
+Σw ≈ ε test. `npm run check` 501/501, EXIT=0.
+
 **Deferred, unchanged (registered 2026-07-16, do not re-derive):** (1) effective
 multiplicity / the same-ink double-count; (2) Option C visible orientation rules
 (cross-channel demonstratives); (3) witnessed-equality refinement of strong coincidence.
-(4, new 2026-07-17) eqGauss weighted-guard fork between twins (Σw+ε vs max(Σw,ε)) —
-pre-existing, unreachable this census, registered as a spun-off follow-up task.
 
 ---
 

@@ -108,7 +108,7 @@ export function covariance(a: Value[], b: Value[]): Value {
 // Normalization guards Σw with ε so an all-invisible vector (every wᵢ → 0) sends every moment —
 // and everything downstream — smoothly to 0 instead of 0/0.
 
-const W_EPS = 1e-12;
+const W_EPS = 1e-12; // = statsN.ts W_EPS: twins share the Σw+ε guard (eq-twins lockstep test)
 
 /** Weighted mean Σwx/(Σw+ε). */
 export function wmean(xs: Value[], w: Value[]): Value {

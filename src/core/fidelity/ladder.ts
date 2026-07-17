@@ -136,7 +136,14 @@ export function eqGauss(a: Value[], b: Value[], sigma: number, w?: Value[]): Val
   return exp(neg(div(w ? wmean(sq, w) : mean(sq), val(2 * sigma * sigma))));
 }
 
-/** Exact twin of eqGauss (plain numbers). */
+/**
+ * Exact twin of eqGauss (plain numbers). Composed from the SAME mean twins the Value path uses
+ * (meanN/wmeanN) so the weighted normalization shares wmean's smooth Σw+ε guard by construction —
+ * NOT max(Σw, ε), which is a different function near Σw ≈ ε (a nearly-invisible pair's mean forks
+ * O(1) between the two forms). The twin's job is to reproduce what the tape computes. The weighted
+ * branch is unreachable in the v1 axis-parallel census (no live same-angleKind angle pair) but goes
+ * live under a rotated frame (two axial carriers) — pinned by the eq-twins lockstep test.
+ */
 export function eqGaussN(
   a: ArrayLike<number>,
   b: ArrayLike<number>,
@@ -145,15 +152,12 @@ export function eqGaussN(
 ): number {
   const n = a.length;
   if (n === 0) return 1;
-  let s = 0;
-  let den = 0;
+  const sq = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const d = a[i]! - b[i]!;
-    const pw = w ? w[i]! : 1;
-    s += pw * d * d;
-    den += pw;
+    sq[i] = d * d;
   }
-  return Math.exp(-(s / Math.max(den, 1e-12)) / (2 * sigma * sigma));
+  return Math.exp(-(w ? wmeanN(sq, w) : meanN(sq)) / (2 * sigma * sigma));
 }
 
 // ── ordinal rung ─────────────────────────────────────────────────────────────────

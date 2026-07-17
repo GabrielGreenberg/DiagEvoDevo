@@ -353,6 +353,52 @@ describe('coincidence: σ_eq per unit class (page units for lengths, radians for
   });
 });
 
+// ── eq twins: the weighted path shares wmean's Σw+ε guard ────────────────────────
+// UNREACHABLE in the v1 axis-parallel census (the only two angle carriers have different
+// angleKinds, so no same-angleKind pair survives the gate at score.ts) — but LIVE under a rotated
+// config.frame.direction (two axial carriers). Before 2026-07-17 eqGaussN hand-rolled its weighted
+// mean with max(Σw, 1e-12) while the tape's wmean divides by Σw + 1e-12: a silent Value/exact fork
+// waiting in the machinery. eqGaussN now composes from wmeanN/meanN (the same twins the Value path
+// mirrors), so the guard is shared by construction; these tests pin it at the primitive so ANY
+// future census that makes weighted eq pairs live inherits the lockstep.
+
+describe('coincidence: weighted eqGauss/eqGaussN twins stay in lockstep down to invisible pairs', () => {
+  const sigma = config.bonuses.coincidence.sigmaEqAngleAxial;
+  const rng = mulberry32(41);
+  const aV = Array.from({ length: N_ITEMS }, () => uniform(rng, -Math.PI / 2, Math.PI / 2));
+  const bV = aV.map((x) => x + uniform(rng, -0.3, 0.3));
+
+  const lockstep = (w: number[]): number => {
+    const exact = eqGaussN(aV, bV, sigma, w);
+    const value = eqGauss(V(aV), V(bV), sigma, V(w)).data;
+    // summation-order ulps only (den: ε+Σw vs Σw+ε); the old max(Σw,ε) guard forked O(1) here
+    expect(Math.abs(value - exact)).toBeLessThan(1e-12);
+    return exact;
+  };
+
+  it('ordinary visibility weights: twins agree to summation-order ulps', () => {
+    lockstep(Array.from({ length: N_ITEMS }, (_, i) => 0.05 + (0.9 * i) / (N_ITEMS - 1)));
+  });
+
+  it('nearly-invisible pair (Σw ≈ ε): the exact regime where max(Σw,ε) ≠ Σw+ε', () => {
+    const eq = lockstep(Array.from({ length: N_ITEMS }, () => 1e-13));
+    // the ε-guard must ENGAGE: it dilutes the mean squared deviation (Σw/(Σw+ε) < 1), lifting eq
+    // strictly above the ungated kernel — a max guard reproduces the ungated value here instead
+    expect(eq).toBeGreaterThan(eqGaussN(aV, bV, sigma));
+  });
+
+  it('all-invisible (w ≡ 0): both twins read eq = 1 exactly (0/ε — no evidence of inequality; ' +
+     'invisibility is priced by the q/salience gates, not the eq kernel)', () => {
+    const w0 = new Array(N_ITEMS).fill(0) as number[];
+    expect(eqGaussN(aV, bV, sigma, w0)).toBe(1);
+    expect(eqGauss(V(aV), V(bV), sigma, V(w0)).data).toBe(1);
+  });
+
+  it('unweighted twins stay BIT-exact (the /n branch is untouched by the guard fix)', () => {
+    expect(eqGauss(V(aV), V(bV), sigma).data).toBe(eqGaussN(aV, bV, sigma));
+  });
+});
+
 // ── weight = 0: bit-exact removal from both paths and the tape ───────────────────
 
 describe('coincidence: weight = 0 removes the term bit-exactly (both paths, and the tape)', () => {
