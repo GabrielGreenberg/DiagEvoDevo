@@ -66,22 +66,29 @@ src/
     data.ts                  DataSet = labels A..L (ordinal) + values ℝ⁺ (ratio).
                              seedToDataSet(seed): deterministic positive values.
     figure.ts                Figure = Float64Array(48) (12 segments × [sx,sy,ex,ey]).
-                             seedToFigure(seed); accessors for start/end/midpoint/displacement.
+                             seedToFigure(seed); accessors for the stored endpoints /
+                             midpoint / displacement. Stored endpoint order is a PRODUCTION
+                             coordinate — scoring never consults it (CONCEPT §3).
     frame.ts                 Page (direction, no origin) and PositedFrame (origin+direction).
                              A frame's parameters may themselves be fixed or optimized later.
     measurements/
       types.ts               Measurement = { id, label (plain English), anchor, part, reading,
                                              stamp: ScaleType, unitClass: 'length'|'angle',
                                              extract / extractValue → 12-vector }.
-      registry.ts            Builds the 2×4×4 stock; marks the 6 undefined; exposes the 26 live.
+      registry.ts            Builds the 2×4×4 sorted-census stock (parts lo/hi/midpoint/
+                             displacement); marks the 6 undefined and the 2 DEFERRED endpoint
+                             bearings; exposes the 24 live.
                              v2: carriers(cfg) — the STRUCTURAL dedup into distinct carriers;
                              every score, LSE mean, penalty, and count runs over this set,
                              never the raw census. carrierFor(id) resolves aliases too.
-      readings.ts            proj∥, proj⊥, magnitude, angle as pure vector ops.
+      readings.ts            proj∥, proj⊥, magnitude, angle as pure vector ops; the smooth
+                             sort (sabs/smin/smax, ε_sort) applied per channel AFTER
+                             projection; the axial tilt from second-moment components.
       paths.ts               v2.2 strong coincidence: each length-class reading's MEASUREMENT
                              PATH (the page segment its reading procedure traces — plumb,
-                             radial ruler, ink, dogleg leg), derived structurally from
-                             (anchor, part, reading) against cfg.frame/cfg.page; the smooth
+                             radial ruler, ink, axis shadow), derived structurally from
+                             (anchor, part, reading) against cfg.frame/cfg.page; sorted parts
+                             read at the soft-selected endpoint (CONCEPT §7); the smooth
                              orientation-symmetric overlap kernel + ink gate. Value + exact
                              twins; shared subexpressions cached per eval.
     fidelity/
@@ -98,7 +105,8 @@ src/
       spuriousness.ts        DATA-INK term (v2 semantics), ON by default (0.25):
                              mean_m s_m·(1 − smoothmax_R q_m). Consumes the cells scored by
                              score.ts — never re-extracts or re-scores.
-      frozenDof.ts           Var(baseline) + circularVar(tilt) (weight 0, fully wired).
+      frozenDof.ts           Var(lower y) + circularVar(θ_ax) (weight 0, fully wired — and
+                             bound by exchange symmetry like every registered term).
       economy.ts             Frame/measurement count (weight 0, fully wired).
     score.ts                 v2: q_m(R) = salience·(rung reward)/maxRung per distinct carrier;
                              relation(R) = LSE_m(q); S = Σ_R relation(R) − Σ penalties.
@@ -146,9 +154,10 @@ scripts/
 - `carriers(cfg): Carrier[]` — the deduped distinct-carrier set for the configured geometry.
   `Carrier = { id (canonical, max-stamp member), label, stamp (max over members), unitClass,
   aliases[] (merged-away cell ids), measurement }`. The dedup rules are **structural**
-  (displacement magnitude is anchor/direction-free; displacement readings merge iff directions
-  parallel with the same sense; point projections merge iff frame ∥ page at the page origin), so
-  they remain correct when frames move (M8+). 16 distinct under the v1 geometry.
+  (displacement magnitude is anchor/direction-free; the unsigned/axial displacement readings
+  merge iff directions are axis-parallel — either sense; point-class projections merge iff
+  frame ∥ page, same sense, at the page origin — the sort commutes with the origin shift), so
+  they remain correct when frames move (M8+). 14 distinct under the v1 geometry.
 - `Breakdown` (v2): `{ total, reward, penalty, maxReward = #relations, quality = reward/#relations,
   relations: RelationBreakdown[], penalties: PenaltyTermExact[], distinctCarriers, censusSize }`.
   `RelationBreakdown = { key, dataType, aggregated (the LSE ∈ [0,1]), normalized, reward,
@@ -193,9 +202,9 @@ A single screen, two panes plus the trajectory strip (UI v2):
 - **Score readout (v2):** honest headline (`quality = reward/#relations`, ≈ 0 for random
   figures — the chance floors are removed at the source, not massaged in display); the
   data-ink penalty row; per-relation blocks over the **distinct** carriers (counts shown)
-  with **plain-English labels** (`start x`, `run`, `length`, `fr·mid dist`, … — no ∥/⊥/disp
-  glyphs), per-rung mini-bars (τ signed with ↑/↓, r², ratio) and a salience chip per carrier
-  row; `byCap` shown live.
+  with **plain-English labels** (`left x`, `upper y`, `|run|`, `length`, `fr·mid dist`, … —
+  no ∥/⊥/disp glyphs), per-rung mini-bars (τ signed with ↑/↓, r², ratio) and a salience chip
+  per carrier row; `byCap` shown live.
 - **Trajectory strip:** one thumbnail per trajectory so the user watches each one play out;
   frozen endpoints stay visible; the main canvas follows the best.
 
@@ -234,17 +243,25 @@ never verify by eyeballing. Add to this list as the system grows.
   direction-symmetric (mirrored bearings identical), ∈ [0,1] on adversarial draws, degenerate/
   rank-1 bearings → 0 smoothly with finite gradients, chance floor ≈ 2/(n−1); the unit-class
   routing is load-bearing (INT_RUNG picks the circular form iff `unitClass = 'angle'`, both paths).
-  BOTH paths share the ε-guard: exactly-antipodal bearings (θ ∈ {0, π} — mixed-direction
-  horizontal segments; the Mardia det is float-cancellation noise there) score ~0 on the EXACT
-  twin too (pre-fix it returned 1.476 > 1 through scoreExact; 24-pattern regression pins ≤ 1e-6).
+  BOTH paths share the ε-guard: exactly-antipodal bearings (θ ∈ {0, π}; the Mardia det is
+  float-cancellation noise there) score ~0 on the EXACT twin too (pre-fix it returned
+  1.476 > 1 through scoreExact; 24-pattern regression pins ≤ 1e-6). (Sorted census: the old
+  motivating example — mixed-direction horizontal segments — no longer produces antipodal
+  *tilt*, since the axial θ_ax maps θ ∈ {0, π} to one point; the guard's live customer is
+  `fr·mid angle`, e.g. midpoints on opposite sides of the origin.)
 - **Dial fixtures & ANTI-CLIFF (`core/dial.test.ts`):** a perfect dial earns the full sales
-  ladder through its tilt carrier; a mirrored dial scores identically; rotating the dial keeps
+  ladder through its (axial) tilt carrier — θ_ax reads on the doubled circle, so dial
+  fixtures keep their physical tilt span within π (a wider dial wraps; spans re-derived at
+  the sorted-census repin); a mirrored dial scores identically; rotating the dial keeps
   `fIntCirc` bit-stable while ratio honestly degrades (a gauge's zero matters). One needle
-  crossing ±π moves the cell by ≤ the DERIVED bound `w_ratio·(2/12)/cohCeil + w_ord·(2·11)/66`
-  (measured Δcell 1.000 of max 7.5; whole-figure Δtotal 0.073 — v1's cliff was Δ4.72 from
+  crossing the ±π cut (of θ_ax — physical verticality, CONCEPT §7) moves the cell by ≤ the
+  DERIVED bound `w_ratio·(2/12)/cohCeil + w_ord·(2·11)/66` (measured under the oriented
+  census: Δcell 1.000 of max 7.5; whole-figure Δtotal 0.073 — v1's cliff was Δ4.72 from
   0.002 rad); the value spiral's whispered angles stay salience-gated; random bearings sit at
-  the fIntCirc chance floor; the origin dial EARNS the sales angle-pair coincidence (σ_eqAngle
-  routing); full-score gradcheck passes with angle cells live in sales.
+  the fIntCirc chance floor; full-score gradcheck passes with angle cells live in sales.
+  (RETIRED 2026-07-16 with the deferred endpoint bearings: the origin dial's sales
+  angle-pair coincidence `tilt ≡ fr·end angle` — no endpoint-bearing carrier exists to pair;
+  the σ_eqAngle routing invariant itself lives on in the coincidence block.)
 
 **Scale / commensurability**
 - `commensurability(dataType, stamp)` accepts iff `dataType ≤ stamp`; rejects month→interval-only
@@ -258,15 +275,49 @@ never verify by eyeballing. Add to this list as the system grows.
 - Every scored comparison is between two length-12 vectors of compatible type (a
   cross-reading vector cannot be constructed through the public API).
 
-**Measurements & carriers**
-- Exactly 26 live of 32; the 6 undefined are precisely `page × {start,end,midpoint} ×
-  {magnitude,angle}`.
-- `length` identical under both anchors; run/rise/tilt identical iff frame ∥ page.
-- Raw scale census is 15 ratio / 6 interval / 5 cyclic.
-- **Dedup:** under the v1 geometry `carriers(cfg)` has exactly 16 distinct carriers
-  (12 ratio / 4 cyclic; v2.2: sales → 16 AND order → 16); merged carriers keep the max stamp and
+**Measurements & carriers (sorted census, 2026-07-16)**
+- Exactly 24 live of 32; the 6 undefined are precisely `page × {lo,hi,midpoint} ×
+  {magnitude,angle}`, and the 2 DEFERRED endpoint bearings are precisely
+  `frame × {lo,hi} × angle` — an explicit census reduction: no start/end-bearing carrier
+  exists anywhere (registry, paths, glossary, readings diagram — all regenerated from the
+  carrier set, never hand-patched).
+- `length` identical under both anchors; |run|/|rise|/θ_ax identical iff frame axis-∥ page
+  (either sense — the unsigned/axial readings erase the flip); point-class sorted/mid
+  projections merge iff frame ∥ page (same sense) at the page origin — the sort commutes
+  with the origin shift (`smin(a−o, b−o) = smin(a,b) − o`).
+- Raw scale census is 15 ratio / 6 interval / 3 cyclic.
+- **Dedup:** under the v1 geometry `carriers(cfg)` has exactly 14 distinct carriers
+  (12 ratio / 2 cyclic; v2.2: sales → 14 AND order → 14); merged carriers keep the max stamp and
   list their aliases; the rules are structural (moving/rotating the frame un-merges the
   right classes); `carrierFor` resolves aliases.
+
+**Exchange symmetry (unoriented ink — the sorted census, 2026-07-16)**
+- **THE invariant:** for any figure and ANY subset of segments, swapping the stored
+  endpoints of that subset changes the total score — and every Breakdown leaf — by
+  **exactly zero, bit-exact**. Run it with every registered penalty at nonzero weight (a
+  zero-weighted term that consulted stored order — frozenDof's old baseline — would hide
+  from a default-weights run). If fp non-associativity ever intrudes somewhere in the
+  pipeline, document the measured bound; never weaken the test silently.
+- Scrambled golden ≡ golden: random relabelings of the golden fixtures leave the score and
+  the full breakdown identical. Adversarial closure: NO figure changes score under any of
+  the 2¹² relabelings (subsumed by the invariant; stated anyway — the old exploit is dead).
+- Gradient consistency: ∇S at a relabeled twin equals ∇S at the original up to the
+  relabeling permutation of the 48 leaves (autograd, plus an FD spot check).
+- smin/smax/sabs are algebraically symmetric in (a, b) — bit-exact under argument exchange
+  (IEEE + and × commute; (a−b) = −(b−a) exactly) — and smooth (gradcheck through the sort);
+  as a channel ties, the sorted pair blends continuously to the midpoint reading
+  (left x, right x → mid x) — no new cliffs; ε_sort lives in config with its rationale.
+- Axial tilt: exchange sends tilt ↦ tilt + π; θ_ax = atan2(2·Δx·Δy, Δx² − Δy²) is
+  bit-exactly invariant (second-moment components — NOT 2·atan2, which differs by ±2π
+  across relabelings).
+- Soft-selected measurement paths coincide with the hard endpoint's path away from ties,
+  blend to the midpoint's at a tie, and are exchange-invariant bit-exactly (the symmetric
+  weight form `(s±t)/(2s)`, CONCEPT §7).
+- Set-level direction symmetry: a global mirror c ↦ −c maps smax ↦ −smin (`upper y` ↦
+  `−lower y`); the carrier set is closed under the negation-swap and every rung is
+  direction-symmetric — mirrored (downward) bars stay legible through `lower y`.
+- Optimizer monitor: the relabel move (`optim/moves.ts`) is a Δ=0 no-op post-fix — a live
+  invariance monitor; the optimizer never gains by relabeling.
 
 **Score & gradient**
 - Score invariant to global scale `k` and horizontal translation (numerically, to `ε`).
@@ -284,9 +335,9 @@ never verify by eyeballing. Add to this list as the system grows.
 **Coincidence bonus (v2.2) & aggregation switch**
 - `eq(c, c) = 1` exactly; `eq(2·c, c) ≈ 0` at page scale (proportionality alone earns nothing) with
   a strictly monotone convergence gradient as scales converge (`k → 1`) and as an offset zero
-  grounds (`baseline b → 0` on golden bars ⇒ eq(rise, end-y) → 1).
-- Golden bars earn the bonus through the NAMED `end-y ≡ rise ≡ length` triple (and the
-  `start-x ≡ end-x ≡ mid-x` verticality cluster for order); random figures earn ≈ 0.
+  grounds (`baseline b → 0` on golden bars ⇒ eq(|rise|, upper-y) → 1).
+- Golden bars earn the bonus through the NAMED `upper-y ≡ |rise| ≡ length` triple (and the
+  `left-x ≡ right-x ≡ mid-x` verticality cluster for order); random figures earn ≈ 0.
 - The pair gate inherits the cells: equal-but-MEANINGLESS carriers ⇒ ≈ 0 (q inside the gate);
   equal-but-CONSTANT carriers ⇒ 0 (salience inside q); a proportional-but-different-scale carrier
   (mid-y at k/2) never pairs even at q ≈ 1. Merged (definitionally equal) readings cannot pair —
@@ -304,7 +355,7 @@ never verify by eyeballing. Add to this list as the system grows.
 - The bonus WEIGHT is a basin-selection dial (2026-07-02 verification finding): the weak
   same-magnitude eq cannot distinguish axis-collapse from arranged commuting readings, so too
   high a weight stabilizes collapse traps at FULL session depth — dot plots (segments shrunk to
-  points make start≡mid≡end coincide in both axes) and mid-anchored bars (a lone mid-y ≡ length
+  points make lo≡mid≡hi coincide in every channel) and mid-anchored bars (a lone mid-y ≡ length
   pair under the best-pair-dominant LSE). At the default (0.2) all six full-depth acceptance
   seeds end legible; 0.3 re-opens the traps (seeds 1, 5) IN WEAK MODE. Statically golden bars
   outrank both traps at every weight in [0, 0.3] — the hazard is dynamical only. The strong
@@ -313,8 +364,12 @@ never verify by eyeballing. Add to this list as the system grows.
 **Strong coincidence (same-ink-path, `bonuses.coincidence.mode`, 2026-07-03)**
 - Measurement paths match the design table under the v1 geometry EXACTLY (pinned endpoints):
   point x = ruler from the perp axis at the point's height; point y = plumb from the frame
-  axis; fr·dist = radial ruler from O; length = the segment's own ink; run/rise = the dogleg
-  legs with the corner at `(end_x, start_y)` (parallel leg walked first — the convention).
+  axis; fr·dist = radial ruler from O — each read at the midpoint or at the SOFT-SELECTED
+  endpoint (the symmetric `(s±t)/(2s)` blend, CONCEPT §7), which coincides with the winning
+  endpoint away from ties; length = the segment's own ink; |run|/|rise| = the displacement's
+  axis shadows through the midpoint (the v1 chords `[(left x, mid y), (right x, mid y)]` and
+  `[(mid x, lower y), (mid x, upper y)]`) — the start-anchored dogleg and its
+  parallel-leg-first convention are RETIRED (2026-07-16: an explicit stored-order consumer).
   Angle readings and origin-free page point projections return null (no linear ink-path) and
   their pairs keep the WEAK formula bit-exactly, in strong mode.
 - Overlap kernel: identical paths ⇒ ov ≈ 1 (ε-rounding ≤ 1e-6); orientation symmetry is
@@ -323,30 +378,43 @@ never verify by eyeballing. Add to this list as the system grows.
 - Ink gate: exactly-collapsed segments ⇒ g = 0 EXACTLY (the dot-plot trap earns 0 strong
   overlap on every path pair); near-collapse pays proportionally (3-unit whiskers keep < 1/3
   of their weak coincidence).
-- The promised consequences hold and are pinned (`core/strongCoincidence.test.ts`): grounded
-  golden's end-y ≡ rise ≡ length triple has overlap = mean ink gate (ov_i = 1); FLOATING bars
-  kill (end-y, length) < 1e-12 while (rise, length) survives bit-for-bit (a vertical segment's
-  rise leg IS its ink); the mid-anchor trap's lone (mid-y, length) pair is path-killed
-  (ink 0.09); spoke plots earn (fr·end dist, length) legitimately; verticality's
-  start-x ≡ end-x rulers at different heights earn ~0 while the axis identity
-  start-x ≡ fr·start-dist carries golden's order coincidence.
-- Trap regression (executed, `scratch/verify_strong_trap_regression.out.txt`): at the weight
+- The promised consequences hold and are pinned (`core/strongCoincidence.test.ts`;
+  sorted-census repins recomputed via probe scripts, never guessed): grounded golden's
+  upper-y ≡ |rise| ≡ length triple has overlap = mean ink gate (ov_i = 1 up to ε_sort);
+  FLOATING bars kill (upper-y, length) while (|rise|, length) survives (a vertical
+  segment's |rise| chord IS its ink); the mid-anchor trap's lone (mid-y, length) pair is
+  path-killed (ink 0.09 — oriented-census measurement; the pair's carriers are unchanged);
+  spoke plots earn (fr·far dist, length) legitimately. Two pins REVERSE under the sorted
+  census (2026-07-16; theory in CONCEPT §7): at an exact vertical tie the sorted cluster
+  left-x ≡ right-x ≡ mid-x reads through ONE ruler and earns in ink (the oriented
+  start-x ≡ end-x earned ~0 — rulers at different heights); and the oriented axis identity
+  start-x ≡ fr·start-dist is RETIRED as a cross-channel demonstrative (per-channel
+  selection cannot pick the grounded end by height and read its x) — it survives in value,
+  not in ink; golden's order coincidence now rides the verticality cluster.
+- Trap regression (executed 2026-07-03 under the then-oriented census — carrier names as
+  then; re-run at the sorted-census re-certification;
+  `scratch/verify_strong_trap_regression.out.txt`): at the weight
   that trapped weak mode (0.3), the traps' weak bonuses ≈ golden's (dot 0.201 / mid-anchor
   0.201 vs golden 0.226); under strong the traps collapse (dot 0.0008, mid-anchor 0.031 —
   the residue is the LEGITIMATE rise ≡ length) while golden keeps 0.088 and outranks both.
-- Loophole hunt (executed, `scratch/verify_strong_loopholes.out.txt`): figures that farm
+- Loophole hunt (executed 2026-07-03 under the then-oriented census; re-run at the
+  sorted-census re-certification; `scratch/verify_strong_loopholes.out.txt`): figures that farm
   REAL strong overlap (y-axis pileup, single origin ray) buy their eq = 1 / ink ≈ 1 pairs by
   surrendering the order relation entirely — reward 0.80–0.92 vs golden 1.49 buries them at
   any weight in [0, 0.3]; strong pairs are parasitic on already-earned q, so no degenerate
   out-scores golden (ranking probe: both gate datasets, all degenerates + traps, 50 randoms).
-- Mode 'weak' builds a BIT-IDENTICAL tape to pre-strong HEAD (byte-identical exact totals,
-  Value totals, and full 48-leaf gradient digests on 5 figures at weight 0.2 AND 0; twin
-  fingerprint run in a HEAD worktree); weight 0 in strong mode = weight 0 in weak mode (same
-  node count, root stays `sub`). Strong tape ≤ 2.2× weak nodes (overlaps cached per unordered
-  pair across relations, like eq).
+- HISTORICAL certification (2026-07-03, oriented census — the sorted census necessarily
+  changes the tape, so this pin is retired as a standing invariant): mode 'weak' built a
+  BIT-IDENTICAL tape to pre-strong HEAD (byte-identical exact totals, Value totals, and full
+  48-leaf gradient digests on 5 figures at weight 0.2 AND 0; twin fingerprint run in a HEAD
+  worktree). Still live: weight 0 in strong mode = weight 0 in weak mode (same node count,
+  root stays `sub`); strong tape ≤ 2.2× weak nodes (overlaps cached per unordered pair
+  across relations, like eq).
 - Value ≈ exact lockstep and the full-score gradcheck hold with strong mode ACTIVE (jittered
-  golden AND jittered floating baseline — ov/gate kernels mid-slope); the grounding pull
-  ∂total/∂start_y is strictly stronger under strong than weak on floating baselines.
+  golden AND jittered floating baseline — ov/gate kernels mid-slope); the grounding pull on
+  the lower endpoint's y (∂total/∂y of whichever stored slot holds it — exchange symmetry
+  makes the two statements one) is strictly stronger under strong than weak on floating
+  baselines.
 - UI (reinforcement mini-panel): the coincidence pref is a 3-state selector off/weak/strong
   (exclusive chips, pending/live semantics as the carrier strip); legacy boolean prefs migrate
   'true' → 'weak', 'false' → 'off', garbage → config default; the score panel's bonus row
@@ -356,7 +424,10 @@ never verify by eyeballing. Add to this list as the system grows.
   labor 6/6, LEGIBLE 6/6, full-depth quality 0.799–0.807 (~20 min/seed at the ~2× strong tape).
   The weak v2.2 numbers stay pinned in tests under an explicit `mode: 'weak'` override (the
   bit-exactness invariant is unchanged; only the plumbing names the mode), and weak remains
-  selectable via the UI selector or config.
+  selectable via the UI selector or config. That certificate certifies the ORIENTED census;
+  the sorted census (2026-07-16) changes the certified objective and requires a fresh full
+  `npm run accept` certificate before it ships as the default — the promotion protocol,
+  exactly as with the strong-coincidence and offPageInk promotions.
 
 **Optimizer (v2 — played-out trajectories)**
 - Every trajectory is independent: its own Adam state, anneal clock, plateau detector; no
@@ -388,6 +459,11 @@ never verify by eyeballing. Add to this list as the system grows.
    legible. (Runs the real optimizer; `npm run accept -- --sessions`.)
 6. **`npm run check` fully green; gradcheck passes** (LSE & smooth-abs built from existing
    gradchecked primitives).
+7. **Exchange invariance (sorted census, 2026-07-16):** swapping the stored endpoints of
+   random subsets — on random figures AND the goldens — changes the total and every
+   Breakdown leaf by exactly zero, bit-exact; the scrambled golden ≡ golden; ∇S at a
+   relabeled twin is the permuted ∇S. A census change re-runs gates 1–6 in full (the
+   promotion-protocol re-certification).
 
 ---
 

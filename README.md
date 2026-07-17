@@ -24,7 +24,10 @@ of two independent relation families: **order** on the labels (ordinal) and **va
 (ratio, with a true zero). The figure is twelve line segments — each a start point plus an end
 point, four numbers — so the whole figure is a **48-dimensional parameter vector**. That vector
 *is* the thing the optimizer moves. A label bijection pairs segment A with item A, and so on; the
-labels carry identity only, never magnitude.
+labels carry identity only, never magnitude. A segment's stored endpoint order is a production
+coordinate, like stroke order: the mark is an **unoriented stroke of ink**, and the score is
+invariant — bit-exactly — under swapping the stored endpoints of any subset of segments
+(CONCEPT §3, the sorted census).
 
 ### The funnel
 
@@ -33,8 +36,8 @@ figure:
 
 ```
 48 free parameters
-  → 312 live measurement-values      (26 live census measurements × 12 segments)
-  → 16 distinct carriers             (structural dedup of the 26-cell census under the fixed frame)
+  → 288 live measurement-values      (24 live census measurements × 12 segments)
+  → 14 distinct carriers             (structural dedup of the 24-cell census under the fixed frame)
   → salience-gated cells             (a per-carrier reader model)
   → per-relation smooth-max (LSE)    (one excellent carrier dominates; more matches still help)
   → reward  +  coincidence bonus  −  data-ink penalty
@@ -60,8 +63,8 @@ is to *measure* θ per reading class, not to hand-tune weights.
 
 Two carriers *proportional* to the same relation are correlational doubling — the smooth-max
 already credits that. But a figure can go further and **arrange two reading procedures to return
-the same number in the same page units** (grounded vertical bars make `end-y ≡ rise ≡ length`;
-verticality makes `start-x ≡ end-x ≡ mid-x`). Equality is the rung above ratio — shared zero plus
+the same number in the same page units** (grounded vertical bars make `upper-y ≡ |rise| ≡ length`;
+verticality makes `left-x ≡ right-x ≡ mid-x`). Equality is the rung above ratio — shared zero plus
 shared unit, which is what an axis *is* — and it earns a separate **coincidence bonus** that sits
 outside the quality score so legibility comparisons stay interpretable.
 
@@ -69,8 +72,9 @@ outside the quality score so legibility comparisons stay interpretable.
 - **Strong** coincidence additionally requires the two readings to trace the **same ink path** on
   the page (an alignment kernel × an ink gate). This closes a blind spot of the weak version: the
   weak same-magnitude test cannot distinguish an axis-by-construction from a collapse-by-degeneration
-  (a dot plot collapses every segment to a point, making `start ≡ mid ≡ end` coincide "for free").
-  Strong mode gives a collapsed segment an ink-gate of exactly 0, so no coincidence is earned.
+  (a dot plot collapses every segment to a point, making its lower/mid/upper readings coincide "for
+  free" in every channel). Strong mode gives a collapsed segment an ink-gate of exactly 0, so no
+  coincidence is earned.
 
 **Strong coincidence at weight 0.2 is the certified default.** Full `npm run accept` under the
 strong default: **49/49 checks, division of labour 6/6, legible 6/6**, full-depth per-seed quality
@@ -80,7 +84,9 @@ the pre-strong scorer when its weight is 0.
 ### Kinds discovered so far
 
 Running the real optimizer to convergence on different seeds (nothing hard-coded) yields distinct
-diagram kinds as optima. From the acceptance sessions (data seed 1, seeds 1–6):
+diagram kinds as optima. From the acceptance sessions (data seed 1, seeds 1–6; recorded under the
+oriented census, 2026-07 — carrier names predate the sorted census and will be re-derived at the
+next certification):
 
 | Seed(s) | Emergent kind | How it encodes |
 |---|---|---|
@@ -120,8 +126,8 @@ move) on the left, panels on the right, and a trajectory gallery below.
 - **Target dataset** panel: labels A … L and their values — the ground truth the figure is trying
   to become.
 - **Readings** strip (collapsible): one chip per distinct carrier; disable readings (e.g. all mid
-  points, or rise/run) to explore what optima emerge without them. Toggles persist and apply at the
-  next Reset.
+  points, or |rise|/|run|) to explore what optima emerge without them. Toggles persist and apply at
+  the next Reset.
 - **Reinforcement** panel: a `matches` toggle (aggregation) and a three-state `off / weak / strong`
   coincidence selector. Both apply at the next Reset.
 - **Score** panel: the honest headline quality (≈ 0 for a random figure), per-relation blocks over
@@ -163,7 +169,7 @@ state.
 | `core/autograd/` | In-house reverse-mode automatic differentiation; the 48 leaves → exact ∇S via one `backward()`. Differentiates whatever score you write, so no gradient is hand-maintained. |
 | `core/scale.ts` | Scale types and the reads-down chain `ordinal ≤ interval ≤ ratio ≤ cyclic`; commensurability legality. |
 | `core/data.ts` · `core/figure.ts` · `core/frame.ts` | Dataset (labels + ratio values), the 48-vector figure with accessors, and the page/posited-frame geometry. |
-| `core/measurements/` | The 26-of-32 measurement stock, the readings (proj∥, proj⊥, magnitude, angle), the structural dedup into distinct carriers, and (strong coincidence) measurement paths. |
+| `core/measurements/` | The 24-of-32 sorted measurement stock (unoriented ink — scoring never consults stored endpoint order), the readings (proj∥, proj⊥, magnitude, angle, plus the smooth per-channel sort), the structural dedup into distinct carriers, and (strong coincidence) measurement paths. |
 | `core/fidelity/` | The fidelity ladder (`τ_sym`, `r²`, signed-safe ratio, circular Mardia rung) and rung composition — written against the autograd `Value` type. |
 | `core/penalties/` | Registered penalty terms; **data-ink** (`spuriousness`, on by default) charges salient carriers that track nothing; `frozenDof`/`economy` wired at weight 0. |
 | `core/score.ts` · `core/gradient.ts` | Per-carrier cells → per-relation LSE → reward + coincidence − penalties; collects the 48 leaf gradients for the optimizer. |
@@ -177,7 +183,8 @@ state.
 ## Status & roadmap
 
 **Shipped:** scoring v2 → v2.1 → v2.2 (audit-driven redesign of objective, optimizer, and UI);
-structural carrier dedup (16 distinct); the played-out-trajectory optimizer; circular rungs restored
+structural carrier dedup (14 distinct under the sorted census — CONCEPT §5); the
+played-out-trajectory optimizer; circular rungs restored
 (dials/gauges score interval via a wrap- and rotation-invariant Mardia circular–linear R²); the
 coincidence bonus; and **strong (same-ink-path) coincidence certified as the default** (strong/0.2:
 49/49 accept, 6/6 division of labour, 6/6 legible). 390 tests green.
