@@ -3,23 +3,27 @@
 //
 // The weak bonus's verified blind spot: it cannot distinguish an AXIS (identity by construction)
 // from a COLLAPSE (identity by degeneration) — the dot-plot and mid-anchor traps that forced the
-// weight down to 0.2. Strong = weak × path-alignment × ink. Everything here checks the promised
-// consequences and tries to break them:
-//   • grounded golden bars: the end-y ≡ rise ≡ length triple's paths coincide EXACTLY (overlap =
-//     the mean ink gate; ≈ 1 for bars taller than θ_ink);
-//   • floating bars: (end-y, length) dies — the plumb starts on the AXIS, the ink floats — while
-//     (rise, length) legitimately survives (a vertical segment's rise leg IS its ink);
-//   • dot-plot collapse: the ink gate zeroes EVERY path pair exactly — the trap is closed;
-//   • mid-anchor trap: the lone (mid-y, length) pair is path-killed; weak mode cannot even SEE
-//     the difference (its coin(sales) is equal on golden and both traps to 3 decimals);
-//   • spoke plots: (fr·end dist, length) coincides when segments run origin-ward — radial rulers
+// weight down to 0.2. Strong = weak × path-alignment × ink. SORTED CENSUS (2026-07-17, repinned
+// via scratch/probe_census_repin.ts §§3-7): the carriers are the sorted set (upper y, |rise|,
+// left/right x, near/far dist …), point paths run through SOFT-SELECTED endpoints (ε_sort blend
+// feet — paths.ts header), and |run|/|rise| are midpoint-cross chords. The promised consequences:
+//   • grounded golden bars: the upper-y ≡ |rise| ≡ length triple's paths coincide up to the
+//     ε_sort feet (overlap within 1e-3 of the mean ink gate; ≈ 1 for bars taller than θ_ink);
+//   • floating bars: (upper y, length) dies — the plumb starts on the AXIS, the ink floats —
+//     while (|rise|, length) survives BIT-EXACTLY (the midpoint-cross |rise| chord IS a vertical
+//     mark's ink, wherever it floats);
+//   • dot-plot collapse: the ink gate zeroes EVERY pair exactly — bonus EXACTLY 0 (the old
+//     bearing-fallback dust died with the deferred endpoint bearings + the angleKind split);
+//   • mid-anchor trap: the lone (mid-y, length) pair is path-killed; weak mode still cannot see it;
+//   • spoke plots: (fr·far dist, length) coincides when segments run origin-ward — radial rulers
 //     are honest ink;
-//   • orientation symmetry: a path traced backwards is the same ink (kernel-exact), and a figure
-//     mirrored across a vertical line keeps its bonus;
-//   • the grounding gradient: ∂bonus/∂start_y pulls a floating baseline toward the axis HARDER
-//     under strong than weak;
-//   • weak mode + weight 0 stay bit-exact with the pre-strong HEAD (pinned totals); Value ≈ exact
-//     lockstep and the full-score gradcheck hold in strong mode; the tape report bounds the cost.
+//   • golden ORDER coincidence is now the VERTICALITY cluster: at a vertical tie the soft-selected
+//     x-channel feet all blend to the midpoint, so left x ≡ right x ≡ mid x is honest shared ink;
+//   • orientation symmetry: a path traced backwards is the same ink (kernel-exact), and the
+//     x-mirror maps the carrier SET onto itself (left ↦ right) bit-exactly;
+//   • the grounding gradient: the bonus pulls a floating baseline toward the axis in BOTH modes;
+//   • weak mode + weight 0 stay bit-exact (pinned totals); Value ≈ exact lockstep and the
+//     full-score gradcheck hold in strong mode; the tape report bounds the cost.
 
 import { describe, it, expect } from 'vitest';
 import { val, backward, type Value } from './autograd/engine';
@@ -47,18 +51,20 @@ const K = valueScale(data);
 const golden = goldenBarChart(data, { k: K, spacing: 10, x0: 5 });
 const leavesOf = (f: Figure): Value[] => Array.from(f, (x) => val(x));
 
-// canonical distinct-carrier ids under the v1 geometry (registry dedup)
+// canonical distinct-carrier ids under the v1 geometry (registry dedup, sorted census 2026-07-17:
+// the stored-order carriers start/end x/y and the endpoint bearings left the census — lo/hi are
+// POST-PROJECTION sorted selectors, |run|/|rise| unsigned)
 const LENGTH = 'page.displacement.magnitude';
-const RISE = 'page.displacement.projPerp';
-const RUN = 'page.displacement.projPar';
-const END_Y = 'frame.end.projPerp';
+const RISE = 'page.displacement.projPerp'; // |rise|
+const RUN = 'page.displacement.projPar'; // |run|
+const UPPER_Y = 'frame.hi.projPerp';
+const LOWER_Y = 'frame.lo.projPerp';
 const MID_Y = 'frame.midpoint.projPerp';
-const START_X = 'frame.start.projPar';
-const END_X = 'frame.end.projPar';
-const FR_START_DIST = 'frame.start.magnitude';
-const FR_END_DIST = 'frame.end.magnitude';
-const FR_START_ANG = 'frame.start.angle';
-const FR_END_ANG = 'frame.end.angle';
+const LEFT_X = 'frame.lo.projPar';
+const RIGHT_X = 'frame.hi.projPar';
+const MID_X = 'frame.midpoint.projPar';
+const FR_NEAR_DIST = 'frame.lo.magnitude';
+const FR_FAR_DIST = 'frame.hi.magnitude';
 
 const strongCfg = (over: Partial<Config['bonuses']['coincidence']> = {}): Config => ({
   ...config,
@@ -70,9 +76,9 @@ const STRONG = strongCfg();
 const WEAK: Config = {
   ...config,
   bonuses: { coincidence: { ...config.bonuses.coincidence, mode: 'weak' } },
-  // The weak-mode pins document the PRE-PAGE weak objective (their stated purpose: strong-mode
-  // machinery must not change weak-mode numbers). offPageInk was promoted to 0.5 on 2026-07-13;
-  // the pins opt out explicitly so their meaning survives default changes.
+  // The weak-mode pins document the weak objective under the SORTED census (see the pin block's
+  // provenance chain). offPageInk was promoted to 0.5 on 2026-07-13; the pins opt out explicitly
+  // so their meaning survives default changes.
   penalties: { ...config.penalties, offPageInk: 0 },
 };
 
@@ -93,6 +99,16 @@ function ovOf(f: Figure, id1: string, id2: string, cfg: Config = STRONG): number
   return strongOverlapN(pa, pb, gate, cfg.bonuses.coincidence.sigmaPath, cfg.eps.absSmooth);
 }
 
+/** Mean ink gate of a figure (the ov ceiling of exactly-coincident paths). */
+function meanGateOf(f: Figure, cfg: Config = STRONG): number {
+  const gate = new MeasurementPathsExact(f, frameFromConfig(cfg), pageFromConfig(cfg)).inkGate(
+    cfg.bonuses.coincidence.thetaInk,
+  );
+  let m = 0;
+  for (let i = 0; i < N_ITEMS; i++) m += gate[i]! / N_ITEMS;
+  return m;
+}
+
 function build(fill: (i: number) => [number, number, number, number]): Figure {
   const f = new Float64Array(N_ITEMS * 4);
   for (let i = 0; i < N_ITEMS; i++) {
@@ -109,7 +125,7 @@ function build(fill: (i: number) => [number, number, number, number]): Figure {
 // ── the trap geometries (reconstructed from the full-depth findings, CONCEPT §7 caveats) ──
 
 /** DOT-PLOT COLLAPSE (seed-5 trap): every segment shrunk to a point at (ordered x, value-∝ y) —
- *  start ≡ mid ≡ end in BOTH axes "for free". */
+ *  the sorted point readings agree up to the ε_sort tie split "for free". */
 const dotCollapse = build((i) => {
   const x = 5 + 10 * i;
   const y = K * data.values[i]!;
@@ -125,7 +141,7 @@ const midAnchor = build((i) => {
 });
 
 /** SPOKE PLOT: needles from the frame origin, length ∝ value, bearing monotone in the label —
- *  fr·end dist ≡ length is an ARRANGED identity whose ink paths coincide exactly. */
+ *  fr·far dist ≡ length is an ARRANGED identity whose ink paths coincide. */
 const spoke = build((i) => {
   const th = 0.1 + 0.12 * i;
   const r = K * data.values[i]!;
@@ -134,10 +150,16 @@ const spoke = build((i) => {
 
 const floating = goldenBarChart(data, { k: K, spacing: 10, x0: 5, baseline: 40 });
 
-// ── measurement paths: the v1 design table, structurally derived ─────────────────
+// ── measurement paths: the sorted design table, structurally derived ─────────────
 
 describe('strong coincidence: measurement paths (paths.ts) match the design table under v1 geometry', () => {
-  // one loud segment: start (10, 4), end (30, 24) ⇒ mid (20, 14); same on all items
+  // one loud segment: start (10, 4), end (30, 24) ⇒ mid (20, 14); same on all items.
+  // RE-DERIVED 2026-07-17 (sorted census): the sorted point carriers evaluate their path at the
+  // SOFT-SELECTED endpoint P_sel = M + (P₁−P₂)·(±h₀), h₀ = (c₁−c₂)/(2·sabs(c₁−c₂, ε_sort)) in
+  // the carrier's OWN channel — the expectations below recompute that design formula
+  // INDEPENDENTLY (CONCEPT §7 / census-note §7), so the test is design-vs-implementation, not
+  // implementation-vs-itself. |run|/|rise| are the midpoint-cross chords (the start-anchored
+  // dogleg was an explicit stored-order consumer — retired).
   const f = build(() => [10, 4, 30, 24]);
   const frame = frameFromConfig(config);
   const page = pageFromConfig(config);
@@ -145,29 +167,64 @@ describe('strong coincidence: measurement paths (paths.ts) match the design tabl
     const paths = new MeasurementPathsExact(f, frame, page);
     return paths.pathsFor(getMeasurement(id))![0]!;
   };
+  const eps = config.census.epsSort;
+  const sabs = (t: number): number => Math.sqrt(t * t + eps * eps);
+  /** Design-formula soft-selected point for the (10,4)→(30,24) segment, channel value diff t = c₁−c₂. */
+  const sel = (t: number, hi: boolean): [number, number] => {
+    const h0 = t / (2 * sabs(t));
+    const h = hi ? h0 : -h0;
+    return [20 + (10 - 30) * h, 14 + (4 - 24) * h];
+  };
+  const close = (got: PathN, want: PathN): void => {
+    expect(got.A[0]).toBeCloseTo(want.A[0], 12);
+    expect(got.A[1]).toBeCloseTo(want.A[1], 12);
+    expect(got.B[0]).toBeCloseTo(want.B[0], 12);
+    expect(got.B[1]).toBeCloseTo(want.B[1], 12);
+  };
 
-  it('point x/y/dist paths: ruler from the axis to the point; corner convention (end_x, start_y)', () => {
-    expect(P('frame.end.projPerp')).toEqual({ A: [30, 0], B: [30, 24] }); // end y: plumb from x-axis
-    expect(P('frame.end.projPar')).toEqual({ A: [0, 24], B: [30, 24] }); // end x: ruler from y-axis
-    expect(P('frame.end.magnitude')).toEqual({ A: [0, 0], B: [30, 24] }); // radial ruler
-    expect(P('frame.midpoint.projPerp')).toEqual({ A: [20, 0], B: [20, 14] });
-    expect(P('page.displacement.magnitude')).toEqual({ A: [10, 4], B: [30, 24] }); // the ink itself
-    expect(P('page.displacement.projPar')).toEqual({ A: [10, 4], B: [30, 4] }); // run: parallel leg
-    expect(P('page.displacement.projPerp')).toEqual({ A: [30, 4], B: [30, 24] }); // rise: perp leg
+  it('sorted point x/y/dist paths: ruler/plumb/radial evaluated at the ε-aware soft-selected endpoint', () => {
+    // upper y: plumb from the x-axis to the projPerp-channel hi blend (t = 4 − 24 = −20)
+    const pUp = sel(-20, true); // ≈ (29.9504, 23.9504): the ε_sort foot sits just shy of the end
+    close(P(UPPER_Y), { A: [pUp[0], 0], B: pUp });
+    // lower y: same channel, lo blend ≈ (10.0496, 4.0496)
+    const pLo = sel(-20, false);
+    close(P(LOWER_Y), { A: [pLo[0], 0], B: pLo });
+    // right x: ruler from the y-axis; the projPar channel has the SAME t = 10 − 30 = −20
+    close(P(RIGHT_X), { A: [0, pUp[1]], B: pUp });
+    // far dist: radial ruler to the distance-channel hi blend (t = √(116+ε_len) − √(1476+ε_len))
+    const tDist =
+      Math.sqrt(10 * 10 + 4 * 4 + config.eps.length) - Math.sqrt(30 * 30 + 24 * 24 + config.eps.length);
+    close(P(FR_FAR_DIST), { A: [0, 0], B: sel(tDist, true) });
+    // midpoint: univocal, no blend
+    close(P(MID_Y), { A: [20, 0], B: [20, 14] });
+    // length: the segment's own ink (stored order is exchange-safe through the crossed pairing)
+    close(P(LENGTH), { A: [10, 4], B: [30, 24] });
+    // |run|/|rise|: the midpoint-cross chords, half-width sabs(disp·d)/2 = √(404)/2 ≈ 10.0499
+    const half = sabs(20) / 2;
+    close(P(RUN), { A: [20 - half, 14], B: [20 + half, 14] });
+    close(P(RISE), { A: [20, 14 - half], B: [20, 14 + half] });
   });
 
-  it('no linear ink-path: angle readings (arcs pending) and origin-free page point projections', () => {
+  it('no linear ink-path: angle readings (arcs pending) + origin-free page point projections — and NOTHING else', () => {
     const paths = new MeasurementPathsExact(f, frame, page);
     expect(paths.pathsFor(getMeasurement('page.displacement.angle'))).toBeNull();
-    expect(paths.pathsFor(getMeasurement('frame.end.angle'))).toBeNull();
-    expect(paths.pathsFor(getMeasurement('page.start.projPar'))).toBeNull();
+    expect(paths.pathsFor(getMeasurement('frame.midpoint.angle'))).toBeNull();
+    expect(paths.pathsFor(getMeasurement('page.lo.projPar'))).toBeNull();
     expect(paths.pathsFor(getMeasurement('page.midpoint.projPerp'))).toBeNull();
+    // EXHAUSTIVE closure over the whole live census: null exactly on the two documented classes
+    for (const c of allCarriers(config)) {
+      for (const id of [c.id, ...c.aliases]) {
+        const m = getMeasurement(id);
+        const expectNull = m.reading === 'angle' || (m.anchor === 'page' && m.part !== 'displacement');
+        expect(paths.pathsFor(m) === null, id).toBe(expectNull);
+      }
+    }
   });
 
   it('Value twin builds the same endpoints (lockstep of the builders)', () => {
     const pv = new MeasurementPathsValue(leavesOf(f), frame, page);
     const pe = new MeasurementPathsExact(f, frame, page);
-    for (const id of [END_Y, END_X, FR_END_DIST, MID_Y, LENGTH, RUN, RISE]) {
+    for (const id of [UPPER_Y, LOWER_Y, RIGHT_X, LEFT_X, FR_FAR_DIST, FR_NEAR_DIST, MID_Y, LENGTH, RUN, RISE]) {
       const m = carrierFor(id, carriers(config)).measurement;
       const a = pv.pathsFor(m)!;
       const b = pe.pathsFor(m)!;
@@ -194,6 +251,8 @@ describe('strong coincidence: overlap kernel (orientation-symmetric smooth min)'
   const p2: PathN = { A: [3, 1], B: [2, 28] };
 
   it('a path traced backwards is the same ink: swapping either path\'s endpoints is bit-exact', () => {
+    // KEPT verbatim (2026-07-17): this kernel-level reversal bit-exactness is the template the
+    // figure-level exchange-invariance gates (exchangeInvariance.test.ts) build on.
     const rev = (p: PathN): PathN => ({ A: p.B, B: p.A });
     expect(pathOverlapN(rev(p1), p2, sig, eps)).toBe(pathOverlapN(p1, p2, sig, eps));
     expect(pathOverlapN(p1, rev(p2), sig, eps)).toBe(pathOverlapN(p1, p2, sig, eps));
@@ -238,64 +297,66 @@ describe('strong coincidence: overlap kernel (orientation-symmetric smooth min)'
 // ── the promised consequences, pair by pair ──────────────────────────────────────
 
 describe('strong coincidence: axis vs collapse — the expected consequences', () => {
-  it('grounded golden: the sales triple\'s paths coincide EXACTLY (overlap = mean ink gate)', () => {
-    const gate = new MeasurementPathsExact(golden, frameFromConfig(config), pageFromConfig(config))
-      .inkGate(config.bonuses.coincidence.thetaInk);
-    let meanGate = 0;
-    for (let i = 0; i < N_ITEMS; i++) meanGate += gate[i]! / N_ITEMS;
+  it('grounded golden: the sales triple\'s paths coincide up to the ε_sort feet (ov within 1e-3 of the ink gate)', () => {
+    // RE-DERIVED 2026-07-17: the pure-gate identity (per-item ov exactly 1) now holds only up to
+    // the soft-selected feet — each blend point sits an ε²/(2·sabs)-scale step off the physical
+    // endpoint, costing < 1e-3 of overlap on the shortest bars. Measured (probe §3):
+    // meanGate 0.77290708902771110; upper-y≡length 0.77282106470645118;
+    // upper-y≡|rise| 0.77236616312695672; |rise|≡length 0.77265404761128675.
+    const meanGate = meanGateOf(golden);
     for (const [a, b] of [
-      [END_Y, LENGTH],
-      [END_Y, RISE],
+      [UPPER_Y, LENGTH],
+      [UPPER_Y, RISE],
       [RISE, LENGTH],
     ] as const) {
-      expect(ovOf(golden, a, b), `${a}~${b}`).toBeCloseTo(meanGate, 9); // pure gate: ov_i = 1
+      expect(Math.abs(ovOf(golden, a, b) - meanGate), `${a}~${b}`).toBeLessThan(1e-3);
       expect(ovOf(golden, a, b)).toBeGreaterThan(0.75);
     }
-    // bars taller than θ_ink push the gate to 1: pairwise strong ≈ 1 (k = 1 ⇒ min height 10)
+    // bars taller than θ_ink push the gate to 1: pairwise strong ≈ 1 (k = 1 ⇒ min height 10;
+    // measured 0.9788 both — the residue is the gate's smallest-bar tail plus the ε feet)
     const tall = goldenBarChart(data, { k: 1, spacing: 10, x0: 5 });
-    expect(ovOf(tall, END_Y, LENGTH)).toBeGreaterThan(0.95);
+    expect(ovOf(tall, UPPER_Y, LENGTH)).toBeGreaterThan(0.95);
     expect(ovOf(tall, RISE, LENGTH)).toBeGreaterThan(0.95);
   });
 
-  it('FLOATING bars: (end-y, length) ≈ 0 — plumb from the axis vs floating ink — while (rise, length) SURVIVES', () => {
-    expect(ovOf(floating, END_Y, LENGTH)).toBeLessThan(1e-12);
-    // a vertical segment's rise leg IS its ink, grounded or not: bit-for-bit the grounded value
-    expect(ovOf(floating, RISE, LENGTH)).toBeCloseTo(ovOf(golden, RISE, LENGTH), 12);
+  it('FLOATING bars: (upper y, length) ≈ 0 — plumb from the axis vs floating ink — while (|rise|, length) SURVIVES', () => {
+    expect(ovOf(floating, UPPER_Y, LENGTH)).toBeLessThan(1e-12); // measured 9.8e-15
+    expect(ovOf(floating, LOWER_Y, RISE)).toBeLessThan(1e-12); // the lower-y plumb is not the chord either
+    // the midpoint-cross |rise| chord IS a vertical mark's ink wherever it floats: BIT-equal to
+    // the grounded value (measured Object.is-equal — the chord construction is translation-covariant
+    // and the overlap reads only relative geometry)
+    expect(ovOf(floating, RISE, LENGTH)).toBe(ovOf(golden, RISE, LENGTH));
     expect(ovOf(floating, RISE, LENGTH)).toBeGreaterThan(0.75);
-    // and the breakdown shows exactly that: rise≡length listed, end-y≡length gone
+    // and the breakdown shows exactly that: |rise|≡length listed, upper-y≡length gone
     const b = scoreExact(floating, data, STRONG);
     expect(pairOf(b, 'sales', RISE, LENGTH)).toBeDefined();
     expect(pairOf(b, 'sales', RISE, LENGTH)!.overlap).toBeGreaterThan(0.75);
-    expect(pairOf(b, 'sales', END_Y, LENGTH)).toBeUndefined(); // gated below display dust
+    expect(pairOf(b, 'sales', UPPER_Y, LENGTH)).toBeUndefined(); // gated below display dust
   });
 
-  it('DOT-PLOT COLLAPSE: the ink gate zeroes EVERY path pair exactly; only weak-formula angle dust remains', () => {
+  it('DOT-PLOT COLLAPSE: the ink gate zeroes EVERY pair exactly — the strong bonus is EXACTLY 0', () => {
     const paths = new MeasurementPathsExact(dotCollapse, frameFromConfig(config), pageFromConfig(config));
     const gate = paths.inkGate(config.bonuses.coincidence.thetaInk);
     for (let i = 0; i < N_ITEMS; i++) expect(gate[i]).toBe(0); // ‖disp‖² = 0 ⇒ g = 0 EXACTLY
-    expect(ovOf(dotCollapse, START_X, END_X)).toBe(0);
-    expect(ovOf(dotCollapse, MID_Y, END_Y)).toBe(0);
+    expect(ovOf(dotCollapse, LEFT_X, RIGHT_X)).toBe(0);
+    expect(ovOf(dotCollapse, MID_Y, UPPER_Y)).toBe(0);
     const bs = scoreExact(dotCollapse, data, STRONG);
     const bw = scoreExact(dotCollapse, data, WEAK);
-    expect(coinOf(bw, 'sales')).toBeGreaterThan(0.3); // the weak trap is REAL…
+    // the weak trap is still REAL, though the ε_sort tie split already shades it (upper y sits
+    // +ε/2 off mid y at a collapse): measured weak coin sales 0.1988 / order 0.3216
+    expect(coinOf(bw, 'sales')).toBeGreaterThan(0.15);
     expect(coinOf(bw, 'order')).toBeGreaterThan(0.3);
-    expect(coinOf(bs, 'sales')).toBeLessThan(0.01); // …and strong closes it
-    expect(coinOf(bs, 'order')).toBeLessThan(0.001);
-    expect(bs.bonuses.coincidence).toBeLessThan(2e-3);
-    // the surviving rows are angle-class fallback pairs only (no linear ink-path ⇒ weak formula),
-    // and they are bit-identical to their weak-mode contributions
-    for (const p of bs.bonuses.pairs) {
-      expect(p.overlap).toBeUndefined();
-      expect(carrierFor(p.a, carriers(config)).unitClass).toBe('angle');
-    }
-    const pw = pairOf(bw, 'sales', FR_START_ANG, FR_END_ANG);
-    const ps = pairOf(bs, 'sales', FR_START_ANG, FR_END_ANG);
-    expect(ps).toBeDefined();
-    expect(ps!.contribution).toBe(pw!.contribution);
+    // …and strong closes it COMPLETELY: no weak-formula fallback rows remain — the old
+    // endpoint-bearing dust died with the deferred cells (census reduction §4.1), and the two
+    // surviving angle carriers never pair (angleKind split) — so the bonus is bit-zero.
+    expect(coinOf(bs, 'sales')).toBe(0);
+    expect(coinOf(bs, 'order')).toBe(0);
+    expect(bs.bonuses.coincidence).toBe(0);
+    expect(bs.bonuses.pairs).toEqual([]);
   });
 
-  it('MID-ANCHOR TRAP: (mid-y, length) is path-killed; the legitimate (rise, length) persists', () => {
-    expect(ovOf(midAnchor, MID_Y, LENGTH)).toBeLessThan(0.1); // exp(−L²/4σ²) per item
+  it('MID-ANCHOR TRAP: (mid-y, length) is path-killed; the legitimate (|rise|, length) persists', () => {
+    expect(ovOf(midAnchor, MID_Y, LENGTH)).toBeLessThan(0.1); // measured 0.0915 ≈ exp(−L²/4σ²) per item
     expect(ovOf(midAnchor, RISE, LENGTH)).toBeGreaterThan(0.75);
     const b = scoreExact(midAnchor, data, STRONG);
     const trapPair = pairOf(b, 'sales', MID_Y, LENGTH);
@@ -308,38 +369,62 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
     }
   });
 
-  it('SPOKE PLOT: origin-ward segments make (fr·end dist, length) honest coincident ink', () => {
-    expect(ovOf(spoke, FR_END_DIST, LENGTH)).toBeGreaterThan(0.75);
-    expect(ovOf(spoke, RUN, LENGTH)).toBeLessThan(0.25); // the dogleg is NOT the radial ink
+  it('SPOKE PLOT: origin-ward segments make (fr·far dist, length) honest coincident ink', () => {
+    // fr·end dist → fr·far dist (sorted census): the tip IS the far endpoint of an origin needle
+    expect(ovOf(spoke, FR_FAR_DIST, LENGTH)).toBeGreaterThan(0.75); // measured 0.7728
+    expect(ovOf(spoke, RUN, LENGTH)).toBeLessThan(0.25); // the |run| chord is NOT the radial ink (0.2222)
     const b = scoreExact(spoke, data, STRONG);
-    const p = pairOf(b, 'sales', FR_END_DIST, LENGTH);
+    const p = pairOf(b, 'sales', FR_FAR_DIST, LENGTH);
     expect(p).toBeDefined();
     expect(p!.overlap).toBeGreaterThan(0.75);
     expect(p!.contribution).toBeGreaterThan(0.5);
   });
 
-  it('the AXIS is what survives: golden order coincidence flows through start-x ≡ fr·start dist', () => {
-    // verticality's start-x ≡ end-x rulers sit at different heights — different ink, gated away —
-    // but a grounded start's x-ruler IS the radial ruler from the origin: identity by construction
-    expect(ovOf(golden, START_X, END_X)).toBeLessThan(0.05);
-    expect(ovOf(golden, START_X, FR_START_DIST)).toBeGreaterThan(0.75);
+  it('the AXIS is what survives: golden order coincidence is the VERTICALITY cluster (left ≡ right ≡ mid x)', () => {
+    // RE-DERIVED 2026-07-17. Old form: start-x ≡ end-x rulers sat at different heights (ov < 0.05)
+    // and order flowed through start-x ≡ fr·start dist — both sides consulted the stored order and
+    // left the census. Sorted analogue: on a VERTICAL mark the x-channel is a tie, so the
+    // soft-selected feet of left x, right x AND mid x all blend to the midpoint — the three rulers
+    // are IDENTICAL ink (per-item ov exactly 1; ov = mean gate, measured 0.77290708902771110 = the
+    // ceiling bit-for-bit). Verticality, once gated away as different ink, is now the honest axis.
+    const meanGate = meanGateOf(golden);
+    expect(ovOf(golden, LEFT_X, RIGHT_X)).toBe(meanGate);
+    expect(ovOf(golden, LEFT_X, MID_X)).toBe(meanGate);
     const b = scoreExact(golden, data, STRONG);
-    const axis = pairOf(b, 'order', START_X, FR_START_DIST);
-    expect(axis).toBeDefined();
-    expect(axis!.contribution).toBeGreaterThan(0.5);
+    for (const [x, y] of [
+      [LEFT_X, MID_X],
+      [RIGHT_X, MID_X],
+      [LEFT_X, RIGHT_X],
+    ] as const) {
+      const p = pairOf(b, 'order', x, y);
+      expect(p, `${x} ≡ ${y}`).toBeDefined();
+      expect(p!.contribution).toBeGreaterThan(0.5);
+    }
+    // the RETIRED axis identity's sorted analogue (mid x ≡ fr·near dist — real eq, but the radial
+    // ruler is different ink away from the axis foot) survives only as an ink-gated tail:
+    expect(ovOf(golden, LEFT_X, FR_NEAR_DIST)).toBeLessThan(0.15); // measured 0.1150
+    const tail = pairOf(b, 'order', MID_X, FR_NEAR_DIST);
+    expect(tail === undefined || tail.contribution < 0.1).toBe(true);
   });
 
-  it('discrimination the weak mode PROVABLY lacks: weak coin(sales) ties golden with both traps; strong separates', () => {
+  it('discrimination the weak mode PROVABLY lacks on the mid-anchor trap; strong separates everything', () => {
+    // RE-DERIVED 2026-07-17 (probe §7): weak still TIES golden with the mid-anchor trap
+    // (|Δ| = 0.0052 < 0.01 — the blind spot, pinned honestly). The dot-collapse tie is now only
+    // PARTIALLY broken by the census itself (the ε_sort tie split shades a point's upper y off its
+    // mid y): weak coin 0.1988 vs golden 0.3236 — degraded, but still material. Strong separates
+    // ALL of it: golden 0.1854 > 1.5× midAnchor 0.0946; dotCollapse EXACTLY 0.
     const wG = coinOf(scoreExact(golden, data, WEAK), 'sales');
     const wM = coinOf(scoreExact(midAnchor, data, WEAK), 'sales');
     const wD = coinOf(scoreExact(dotCollapse, data, WEAK), 'sales');
-    expect(Math.abs(wG - wM)).toBeLessThan(0.01); // the blind spot, pinned honestly
-    expect(Math.abs(wG - wD)).toBeLessThan(0.01);
+    expect(Math.abs(wG - wM)).toBeLessThan(0.01); // the blind spot survives the census change
+    expect(wD).toBeGreaterThan(0.15); // the weak dot trap is still material…
+    expect(wD).toBeLessThan(wG - 0.05); // …though the ε_sort split shades it (no longer a tie)
     const sG = coinOf(scoreExact(golden, data, STRONG), 'sales');
     const sM = coinOf(scoreExact(midAnchor, data, STRONG), 'sales');
     const sD = coinOf(scoreExact(dotCollapse, data, STRONG), 'sales');
-    expect(sG).toBeGreaterThan(1.5 * sM); // golden's 3-pair grounded stack beats the trap's lone rise≡length
-    expect(sM).toBeGreaterThan(10 * sD); // any real ink beats a collapse
+    expect(sG).toBeGreaterThan(1.5 * sM); // golden's grounded stack beats the trap's lone |rise|≡length
+    expect(sD).toBe(0); // a full collapse earns bit-zero (ink gate)
+    expect(sM).toBeGreaterThan(0.05); // …while real ink keeps earning
     // and the strong TOTALS rank the legible figure first
     const tG = scoreExact(golden, data, STRONG).total;
     const tM = scoreExact(midAnchor, data, STRONG).total;
@@ -356,15 +441,31 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
     });
     const sw = coinOf(scoreExact(whisker, data, WEAK), 'sales');
     const ss = coinOf(scoreExact(whisker, data, STRONG), 'sales');
-    expect(sw).toBeGreaterThan(0.1); // the weak bonus still likes it…
-    expect(ss).toBeLessThan(sw / 3); // …strong charges the ink gate g(3) ≈ 0.26 on every pair
+    expect(sw).toBeGreaterThan(0.1); // the weak bonus still likes it (measured 0.2256)…
+    expect(ss).toBeLessThan(sw / 3); // …strong charges the ink gate g(3) = 9/34 ≈ 0.26 on every pair
+    // (measured ratio 0.053 — the path misalignments compound the gate)
   });
 });
 
 // ── orientation symmetry at figure level ─────────────────────────────────────────
 
 describe('strong coincidence: orientation symmetry (mirrored figure)', () => {
-  const mirror = (f: Figure): Figure => {
+  // RE-AUTHORED 2026-07-17 (sorted census): the x-mirror about the FRAME AXIS (x ↦ −x, a
+  // frame-preserving isometry) maps the carrier SET onto itself — left x ↦ −(right x), near/far
+  // dist fixed, mid x negated (CONCEPT §5's negation-swap closure). Every unit overlap must land
+  // on its SWAPPED partner bit-exactly (IEEE negation is exact and the kernel reads squared
+  // distances). The old per-pair invariance under the 120−x page mirror survives at figure level
+  // with the same 1e-4 tolerance (the residual asymmetry is the q-side, never the ink).
+  const mirror0 = (f: Figure): Figure => {
+    const m = cloneFigure(f);
+    for (let i = 0; i < N_ITEMS; i++) {
+      const b = segBase(i);
+      m[b] = -f[b]!;
+      m[b + 2] = -f[b + 2]!;
+    }
+    return m;
+  };
+  const mirror120 = (f: Figure): Figure => {
     const m = cloneFigure(f);
     for (let i = 0; i < N_ITEMS; i++) {
       const b = segBase(i);
@@ -374,21 +475,28 @@ describe('strong coincidence: orientation symmetry (mirrored figure)', () => {
     return m;
   };
 
-  it('unit overlaps are exactly mirror-invariant; figure-level bonus agrees to 1e-4 in both modes', () => {
-    for (const [a, b] of [
-      [END_Y, LENGTH],
-      [RISE, LENGTH],
-      [START_X, END_X],
-      [START_X, FR_START_DIST],
+  it('SET-LEVEL pairing: the frame-axis mirror sends each unit overlap to its left↔right swap, bit-exactly', () => {
+    // spoke has genuine left/right asymmetry (tilted needles), golden exercises the tie blends
+    for (const [f, a, b, a2, b2] of [
+      [spoke, LEFT_X, FR_NEAR_DIST, RIGHT_X, FR_NEAR_DIST],
+      [spoke, RIGHT_X, FR_FAR_DIST, LEFT_X, FR_FAR_DIST],
+      [spoke, LEFT_X, MID_X, RIGHT_X, MID_X],
+      [golden, LEFT_X, MID_X, RIGHT_X, MID_X],
+      [golden, LEFT_X, FR_NEAR_DIST, RIGHT_X, FR_NEAR_DIST],
+      [golden, UPPER_Y, LENGTH, UPPER_Y, LENGTH], // y-carriers are fixed points of an x-mirror
     ] as const) {
-      expect(ovOf(mirror(golden), a, b), `${a}~${b}`).toBeCloseTo(ovOf(golden, a, b), 12);
+      expect(ovOf(mirror0(f), a, b), `${a}~${b}`).toBe(ovOf(f, a2, b2));
     }
+  });
+
+  it('figure-level bonus is mirror-invariant to 1e-4 in both modes (120−x page mirror)', () => {
     for (const f of [golden, midAnchor]) {
-      // residual asymmetry is the q-side only (fRatio/angle carriers see mirrored x), never the ink
-      expect(Math.abs(scoreExact(mirror(f), data, WEAK).bonuses.coincidence - scoreExact(f, data, WEAK).bonuses.coincidence)).toBeLessThan(1e-4);
+      // residual asymmetry is the q-side only (fRatio carriers see mirrored x), never the ink
+      // (measured 4.9e-5 weak / 2.7e-6 strong on golden — probe §7)
+      expect(Math.abs(scoreExact(mirror120(f), data, WEAK).bonuses.coincidence - scoreExact(f, data, WEAK).bonuses.coincidence)).toBeLessThan(1e-4);
       expect(
         Math.abs(
-          scoreExact(mirror(f), data, STRONG).bonuses.coincidence -
+          scoreExact(mirror120(f), data, STRONG).bonuses.coincidence -
             scoreExact(f, data, STRONG).bonuses.coincidence,
         ),
       ).toBeLessThan(1e-4);
@@ -398,47 +506,62 @@ describe('strong coincidence: orientation symmetry (mirrored figure)', () => {
 
 // ── the grounding gradient: the axis-seeking pull ────────────────────────────────
 
-describe('strong coincidence: the grounding gradient (∂bonus/∂start_y restores toward the axis)', () => {
-  const startYPull = (baseline: number, cfg: Config): number => {
+describe('strong coincidence: the grounding gradient (∂bonus/∂baseline restores toward the axis)', () => {
+  // RE-STATED exchange-symmetrically 2026-07-17: the pull is measured on the RIGID VERTICAL
+  // TRANSLATION direction (the sum over BOTH stored y-leaves of every segment — the derivative
+  // w.r.t. the baseline parameter itself), never on the stored start slot alone.
+  const baselinePull = (baseline: number, cfg: Config): number => {
     const f = goldenBarChart(data, { k: K, spacing: 10, x0: 5, baseline });
     const leaves = leavesOf(f);
     const sv = scoreValue(leaves, data, cfg);
     backward(sv.bonus);
     let g = 0;
-    for (let i = 0; i < N_ITEMS; i++) g += leaves[segBase(i) + 1]!.grad;
+    for (let i = 0; i < N_ITEMS; i++) g += leaves[segBase(i) + 1]!.grad + leaves[segBase(i) + 3]!.grad;
     return g;
   };
 
-  it('floating baselines feel a restoring pull, STRICTLY stronger under strong than weak', () => {
-    for (const b of [2, 5, 8]) {
-      const weak = startYPull(b, WEAK);
-      const strong = startYPull(b, STRONG);
-      expect(weak, `weak b=${b}`).toBeLessThan(0);
-      expect(strong, `strong b=${b}`).toBeLessThan(weak); // more negative: the added axis-seeking pull
+  it('floating baselines feel a restoring pull in BOTH modes, strengthening as the baseline grounds', () => {
+    // RE-DERIVED 2026-07-17 (probe §7): measured pulls (weak / strong):
+    //   b=2: −0.005856 / −0.005021;  b=5: −0.002094 / −0.000804;  b=8: −0.001259 / −0.0000943.
+    // The old claim "STRICTLY stronger under strong than weak" documented the retired
+    // start-anchored plumb geometry and DIED with the census: the strong bonus is now the weak
+    // bonus × (ov·gate) ≤ 1 on every pair, so its gradient is the ink-scaled weak pull — smaller
+    // in magnitude, same restoring sign. What survives (and is pinned): both modes pull DOWN, and
+    // the pull strengthens monotonically as b → 0.
+    const weakPulls = [2, 5, 8].map((b) => baselinePull(b, WEAK));
+    const strongPulls = [2, 5, 8].map((b) => baselinePull(b, STRONG));
+    for (const g of [...weakPulls, ...strongPulls]) expect(g).toBeLessThan(0);
+    for (let i = 1; i < 3; i++) {
+      expect(Math.abs(weakPulls[i]!)).toBeLessThan(Math.abs(weakPulls[i - 1]!));
+      expect(Math.abs(strongPulls[i]!)).toBeLessThan(Math.abs(strongPulls[i - 1]!));
     }
   });
 });
 
-// ── weak / off: bit-exact with the pre-strong HEAD ───────────────────────────────
+// ── weak / off: bit-exact pins of the weak objective ─────────────────────────────
 
-describe('strong coincidence: mode "weak" (explicit) and weight 0 are bit-exact with HEAD', () => {
+describe('strong coincidence: mode "weak" (explicit) and weight 0 are bit-exact', () => {
   it('the default mode is strong (2026-07-03 promotion), and the knobs keep their documented defaults', () => {
     expect(config.bonuses.coincidence.mode).toBe('strong');
     expect(config.bonuses.coincidence.sigmaPath).toBe(5);
     expect(config.bonuses.coincidence.thetaInk).toBe(5);
   });
 
-  it('weak-mode totals reproduce the pinned HEAD values BIT-EXACTLY (both paths)', () => {
-    // Pinned from commit c643315 via scratch/strong_baseline_head.ts (2026-07-03); RE-PINNED
-    // 2026-07-13 via scratch/repin_weak.ts after the W3.2 bearing radius gate (a shared-semantics
-    // change: every angle cell's salience/rungs/eq are now visibility-weighted, shifting totals by
-    // 2e-4…2e-3 in BOTH modes — the documented protocol here is exactly this recompute-and-repin).
-    expect(scoreExact(golden, data, WEAK).total).toBe(1.5562691253959451);
-    expect(scoreExact(golden, data, WEAK).bonuses.coincidence).toBe(0.15048163639057177);
-    expect(scoreValue(leavesOf(golden), data, WEAK).total.data).toBe(1.5121536112628702);
-    expect(scoreExact(seedToFigure(3), data, WEAK).total).toBe(0.10963517754671454);
-    expect(scoreExact(seedToFigure(7), data, WEAK).total).toBe(0.026391056968150455);
-    expect(scoreExact(seedToFigure(42), data, WEAK).total).toBe(0.074927384671816227);
+  it('weak-mode totals reproduce the pinned SORTED-CENSUS values BIT-EXACTLY (both paths)', () => {
+    // PROVENANCE CHAIN: pinned from commit c643315 via scratch/strong_baseline_head.ts
+    // (2026-07-03, documentary claim: bit-parity with the pre-strong HEAD); RE-PINNED 2026-07-13
+    // via scratch/repin_weak.ts after the W3.2 bearing radius gate; RE-PINNED 2026-07-17 via
+    // scratch/probe_census_repin.ts §1 after the SORTED CENSUS (exchange-invariant carriers).
+    // NOTE the documentary claim CHANGED at this step: the pre-strong-HEAD bit-parity died with
+    // the census — these pins now document the weak objective UNDER THE SORTED CENSUS (mode:
+    // 'weak', offPageInk: 0), i.e. that strong-mode machinery and future changes do not silently
+    // move weak-mode numbers. The recompute-and-repin protocol on a semantics change is unchanged.
+    expect(scoreExact(golden, data, WEAK).total).toBe(1.5787770965773167);
+    expect(scoreExact(golden, data, WEAK).bonuses.coincidence).toBe(0.14659009555666086);
+    expect(scoreValue(leavesOf(golden), data, WEAK).total.data).toBe(1.5340843628773770);
+    expect(scoreExact(seedToFigure(3), data, WEAK).total).toBe(0.10952914290383498);
+    expect(scoreExact(seedToFigure(7), data, WEAK).total).toBe(0.083198899871925788);
+    expect(scoreExact(seedToFigure(42), data, WEAK).total).toBe(0.19976709588185748);
   });
 
   it('weak mode records NO overlap fields; strong mode records them on path pairs only, ∈ [0,1]', () => {
@@ -550,6 +673,8 @@ describe('strong coincidence: lockstep, gradcheck, tape', () => {
       return seen.size;
     };
     // explicit weak vs explicit strong: the budget must not lean on whatever the default is
+    // (sorted census 2026-07-17: measured 1.87× — the soft-selected feet share their channel
+    // blends across lo/hi, keeping the strong tape inside the pre-census 2.2× budget)
     const nWeak = countNodes(scoreValue(leavesOf(golden), data, WEAK).total);
     const nStrong = countNodes(scoreValue(leavesOf(golden), data, STRONG).total);
     console.log(`[strong coincidence] tape nodes: weak=${nWeak} strong=${nStrong} (×${(nStrong / nWeak).toFixed(2)})`);

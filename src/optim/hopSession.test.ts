@@ -47,7 +47,15 @@ describe('hopSession: contract conformance (shallow real objective)', () => {
   });
 
   it('best() is the max exactTotal over everything ever seen; breakdown() matches it', () => {
-    const s = createHopSession(2, 1, shallow());
+    // BUDGET SHRUNK 2026-07-17 (scratch/probe_hop_budget.ts): under the sorted-census strong
+    // objective this seed-2 run took 33 s at quenchMaxIter 25 (strong evals ~2× weak tape nodes —
+    // strongCoincidence tape report) and blew the 30 s vitest testTimeout. The contract under
+    // test (best = max over all endpoints) is budget-independent; quenchMaxIter 15 exercises the
+    // same 8 endpoints in ~4 s (verified: best still matches the max).
+    const s = createHopSession(2, 1, {
+      ...config,
+      basinhop: { ...config.basinhop, chains: 2, hops: 3, quenchMaxIter: 15 },
+    });
     s.run();
     const all = s.allTrajectories();
     const maxTotal = Math.max(...all.map((t) => t.exactTotal));

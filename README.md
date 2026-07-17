@@ -24,7 +24,10 @@ of two independent relation families: **order** on the labels (ordinal) and **va
 (ratio, with a true zero). The figure is twelve line segments — each a start point plus an end
 point, four numbers — so the whole figure is a **48-dimensional parameter vector**. That vector
 *is* the thing the optimizer moves. A label bijection pairs segment A with item A, and so on; the
-labels carry identity only, never magnitude.
+labels carry identity only, never magnitude. A segment's stored endpoint order is a production
+coordinate, like stroke order: the mark is an **unoriented stroke of ink**, and the score is
+invariant — bit-exactly — under swapping the stored endpoints of any subset of segments
+(CONCEPT §3, the sorted census).
 
 ### The funnel
 
@@ -33,8 +36,8 @@ figure:
 
 ```
 48 free parameters
-  → 312 live measurement-values      (26 live census measurements × 12 segments)
-  → 16 distinct carriers             (structural dedup of the 26-cell census under the fixed frame)
+  → 288 live measurement-values      (24 live census measurements × 12 segments)
+  → 14 distinct carriers             (structural dedup of the 24-cell census under the fixed frame)
   → salience-gated cells             (a per-carrier reader model)
   → per-relation smooth-max (LSE)    (one excellent carrier dominates; more matches still help)
   → reward  +  coincidence bonus  −  data-ink penalty
@@ -60,8 +63,8 @@ is to *measure* θ per reading class, not to hand-tune weights.
 
 Two carriers *proportional* to the same relation are correlational doubling — the smooth-max
 already credits that. But a figure can go further and **arrange two reading procedures to return
-the same number in the same page units** (grounded vertical bars make `end-y ≡ rise ≡ length`;
-verticality makes `start-x ≡ end-x ≡ mid-x`). Equality is the rung above ratio — shared zero plus
+the same number in the same page units** (grounded vertical bars make `upper-y ≡ |rise| ≡ length`;
+verticality makes `left-x ≡ right-x ≡ mid-x`). Equality is the rung above ratio — shared zero plus
 shared unit, which is what an axis *is* — and it earns a separate **coincidence bonus** that sits
 outside the quality score so legibility comparisons stay interpretable.
 
@@ -69,26 +72,30 @@ outside the quality score so legibility comparisons stay interpretable.
 - **Strong** coincidence additionally requires the two readings to trace the **same ink path** on
   the page (an alignment kernel × an ink gate). This closes a blind spot of the weak version: the
   weak same-magnitude test cannot distinguish an axis-by-construction from a collapse-by-degeneration
-  (a dot plot collapses every segment to a point, making `start ≡ mid ≡ end` coincide "for free").
-  Strong mode gives a collapsed segment an ink-gate of exactly 0, so no coincidence is earned.
+  (a dot plot collapses every segment to a point, making its lower/mid/upper readings coincide "for
+  free" in every channel). Strong mode gives a collapsed segment an ink-gate of exactly 0, so no
+  coincidence is earned.
 
 **Strong coincidence at weight 0.2 is the certified default.** Full `npm run accept` under the
-strong default: **49/49 checks, division of labour 6/6, legible 6/6**, full-depth per-seed quality
-0.799–0.807. Weak mode remains selectable in the UI and config, and builds a bit-identical tape to
-the pre-strong scorer when its weight is 0.
+strong default (sorted census, 2026-07-17; log `scratch/accept_full_sorted_census.log`): **49/49
+checks, division of labour 6/6, legible 6/6**, full-depth per-seed quality 0.782–0.795. Weak mode
+remains selectable in the UI and config; under the oriented census it built a bit-identical tape
+to the pre-strong scorer at weight 0 — a historical certification pin, retired at the sorted
+census, which necessarily changes the tape.
 
 ### Kinds discovered so far
 
 Running the real optimizer to convergence on different seeds (nothing hard-coded) yields distinct
-diagram kinds as optima. From the acceptance sessions (data seed 1, seeds 1–6):
+diagram kinds as optima. From the acceptance sessions (figure seeds 1–6, data seed 1; sorted-census
+certification, 2026-07-17 — characterizations from `scratch/accept_full_sorted_census.log`):
 
 | Seed(s) | Emergent kind | How it encodes |
 |---|---|---|
-| 1, 3, 5 | spoke / comet plot | order = start-distance-from-frame-origin, value = end-distance |
-| 2 | horizontal ticks | order = end-x, value = end-y |
-| 4 | grounded near-vertical bars | order = rise, value = start-distance |
-| — | grounded parallel bars / ticks | the checkable golden target (quality ≈ 0.796) |
-| — | axis-grounded chart (strong mode) | starts grounded on the y-axis to arrange `end-x ≡ run` and `start-y ≡ fr·start-dist`, `eq = 1` |
+| 1, 6 | centered horizontal bars | ungrounded, mirror-symmetric about the frame; order = length (τ = 1.00), value = mid-y position (ratio = 0.99) |
+| 2, 3 | axis-grounded horizontal bars | grounded at left x ≈ 0; order = right x, value = frame distance (fr·near dist) |
+| 4 | grounded near-vertical bars | grounded at lower y ≈ 0; order = upper y, value = fr·near dist |
+| 5 | centered vertical bars | ungrounded; order = length, value = mid-x position |
+| — | grounded parallel bars / ticks | the checkable golden target (quality 0.760 on the same data seed) |
 
 Several of these *beat* the golden bar chart on the score — the mission's intended "discover kinds
 as optima" behaviour, not a bug.
@@ -120,8 +127,8 @@ move) on the left, panels on the right, and a trajectory gallery below.
 - **Target dataset** panel: labels A … L and their values — the ground truth the figure is trying
   to become.
 - **Readings** strip (collapsible): one chip per distinct carrier; disable readings (e.g. all mid
-  points, or rise/run) to explore what optima emerge without them. Toggles persist and apply at the
-  next Reset.
+  points, or |rise|/|run|) to explore what optima emerge without them. Toggles persist and apply at
+  the next Reset.
 - **Reinforcement** panel: a `matches` toggle (aggregation) and a three-state `off / weak / strong`
   coincidence selector. Both apply at the next Reset.
 - **Score** panel: the honest headline quality (≈ 0 for a random figure), per-relation blocks over
@@ -136,17 +143,19 @@ move) on the left, panels on the right, and a trajectory gallery below.
 
 | Command | Verifies | Rough runtime |
 |---|---|---|
-| `npm run check` | typecheck + lint + full Vitest suite (390 tests) | ~1–2 min |
+| `npm run check` | typecheck + lint + full Vitest suite (497 tests, 39 files) | ~1–2 min |
 | `npm run gradcheck` | autograd gradients match finite differences on every primitive **and** the full score | seconds |
 | `npm run bench` | headless convergence/speed over a batch of seeds | ~1 min |
-| `npm run accept` | the 6 adversarial acceptance gates (gate 5 runs the full optimizer; `--quick`/`--seeds=` only for debugging — final acceptance runs unflagged) | ≈ 40 min (weak) / ~2 h (strong default, ~20 min/seed × 6) |
+| `npm run accept` | gates 1–5 of the 7 adversarial acceptance gates (gate 5 runs the full optimizer; `--quick`/`--seeds=` only for debugging — final acceptance runs unflagged) | ≈ 40 min (weak) / ~2 h (strong default, ~20 min/seed × 6) |
 | `npm run build` | `tsc -b` + `vite build` production bundle | seconds |
 
 `npm run accept` **is** the certificate: gates 1–4 rank the golden bar chart above the audit's
 winning degenerates, check smooth-max monotonicity, the salience floor, and signed-ratio behaviour;
 gate 5 runs the real optimizer on seeds 1–6 and asserts a division of labour (some salient carrier
 reaches τ_sym ≥ 0.9 for order **and** some reaches ratio ≥ 0.9 for value) with legible dumps;
-gate 6 is `npm run check` + `gradcheck` green.
+gate 6 is `npm run check` + `gradcheck` green; gate 7 — exchange symmetry (bit-exact
+endpoint-swap invariance of the total, every breakdown leaf, and the permuted ∇S) — is enforced
+via the Vitest suite inside gate 6 (`src/core/exchangeInvariance.test.ts`).
 
 ---
 
@@ -163,7 +172,7 @@ state.
 | `core/autograd/` | In-house reverse-mode automatic differentiation; the 48 leaves → exact ∇S via one `backward()`. Differentiates whatever score you write, so no gradient is hand-maintained. |
 | `core/scale.ts` | Scale types and the reads-down chain `ordinal ≤ interval ≤ ratio ≤ cyclic`; commensurability legality. |
 | `core/data.ts` · `core/figure.ts` · `core/frame.ts` | Dataset (labels + ratio values), the 48-vector figure with accessors, and the page/posited-frame geometry. |
-| `core/measurements/` | The 26-of-32 measurement stock, the readings (proj∥, proj⊥, magnitude, angle), the structural dedup into distinct carriers, and (strong coincidence) measurement paths. |
+| `core/measurements/` | The 24-of-32 sorted measurement stock (unoriented ink — scoring never consults stored endpoint order), the readings (proj∥, proj⊥, magnitude, angle, plus the smooth per-channel sort), the structural dedup into distinct carriers, and (strong coincidence) measurement paths. |
 | `core/fidelity/` | The fidelity ladder (`τ_sym`, `r²`, signed-safe ratio, circular Mardia rung) and rung composition — written against the autograd `Value` type. |
 | `core/penalties/` | Registered penalty terms; **data-ink** (`spuriousness`, on by default) charges salient carriers that track nothing; `frozenDof`/`economy` wired at weight 0. |
 | `core/score.ts` · `core/gradient.ts` | Per-carrier cells → per-relation LSE → reward + coincidence − penalties; collects the 48 leaf gradients for the optimizer. |
@@ -177,10 +186,11 @@ state.
 ## Status & roadmap
 
 **Shipped:** scoring v2 → v2.1 → v2.2 (audit-driven redesign of objective, optimizer, and UI);
-structural carrier dedup (16 distinct); the played-out-trajectory optimizer; circular rungs restored
+structural carrier dedup (14 distinct under the sorted census — CONCEPT §5); the
+played-out-trajectory optimizer; circular rungs restored
 (dials/gauges score interval via a wrap- and rotation-invariant Mardia circular–linear R²); the
 coincidence bonus; and **strong (same-ink-path) coincidence certified as the default** (strong/0.2:
-49/49 accept, 6/6 division of labour, 6/6 legible). 390 tests green.
+49/49 accept, 6/6 division of labour, 6/6 legible). 497 tests green.
 
 **Open (milestones):**
 

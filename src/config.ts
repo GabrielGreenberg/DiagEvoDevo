@@ -138,6 +138,13 @@ export const config = {
       // σ_eq for 'angle'-class pairs, in RADIANS (bearings/tilts). Compared by plain difference of
       // atan2 values — like ordinal-from-bearings, the ±π branch cut is a documented limitation.
       sigmaEqAngle: 0.1,
+      // σ_eq for AXIAL angle pairs, in DOUBLED-CIRCLE RADIANS: a physical tilt difference δ reads
+      // as 2δ in θ_ax, so the axial kernel doubles the bearing σ_eq to keep the same physical
+      // tolerance — the standard doubling, same rationale as salience.thetaAngleAxial and
+      // legibility.spreadFloorAngleAxial. Structurally idle under the default axis-parallel frame
+      // (one carrier of each angle kind ⇒ no axial pair), but live the moment
+      // config.frame.direction rotates and two distinct axial carriers coexist.
+      sigmaEqAngleAxial: 0.2,
       // p: the fidelity gate exponent — pairScore is gated by q1^p·q2^p so only pairs of carriers
       // that BOTH genuinely carry the relation (and are salient: q includes the salience gate) can
       // earn coincidence credit. Equal-but-meaningless (or equal-but-constant) readings earn ~0.
@@ -188,6 +195,12 @@ export const config = {
     // is what the data-ink penalty charges for. θ_len is in page units, θ_ang in radians.
     thetaLen: 10,
     thetaAngle: 0.35,
+    // θ for AXIAL angle carriers (the sorted census's tilt, θ_ax = doubled angle): 2× thetaAngle.
+    // Angle doubling maps a physical tilt difference δ to 2δ in θ_ax, so axial carriers need
+    // DOUBLED angular resolution scales to keep the same physical meaning — a tilt spread the
+    // reader can just resolve (0.35 rad of physical tilt) is 0.7 rad of θ_ax. Routed by the
+    // carrier's angleKind (rungs.thetaFor); bearings keep thetaAngle.
+    thetaAngleAxial: 0.7,
     // W3.2 RADIUS GATE (2026-07-13, user-approved full form): a bearing is unreadable without
     // visible radial extent. Every consumer of an angle carrier weights item i by
     // w_i = ρ²/(ρ²+θ_b²), ρ = the norm of the SAME part vector the bearing reads (point radius
@@ -206,7 +219,25 @@ export const config = {
     // carrier) kills the 1/spread gradient explosion on near-constant carriers AND closes the
     // sub-pixel-order loophole: order compressed below the legibility scale reads as ties.
     spreadFloorLen: 2, // page units, for position/length carriers
-    spreadFloorAngle: 0.05, // radians, for angle carriers
+    spreadFloorAngle: 0.05, // radians, for BEARING angle carriers
+    // Legibility floor for AXIAL angle carriers (tilt = doubled angle): 2× spreadFloorAngle,
+    // same rationale as salience.thetaAngleAxial — a physical tilt spread δ reads as 2δ in θ_ax,
+    // so the floor doubles to keep the same physical legibility threshold. Routed by angleKind.
+    spreadFloorAngleAxial: 0.1,
+  },
+
+  // ── Sorted census (CONCEPT §§3–5, 2026-07-16): the reader tie-resolution width ──
+  census: {
+    // ε_sort (page units): the smooth-sort tie width of the lo/hi selectors and the |run|/|rise|
+    // folds — sabs(t) = √(t² + ε_sort²), smin/smax = (a+b ∓ sabs(a−b))/2. A MODELING scale, not a
+    // numerical guard (hence not in config.eps): it is the reader's tie-resolution width,
+    // deliberately at the legibility spread-floor scale (legibility.spreadFloorLen = 2) — below
+    // visible separation the reader cannot tell which end is which and reads the mark as a POINT
+    // (the midpoint reading, which is exactly what smin/smax blend to at a tie). The fabricated
+    // tie-split (smax − smin = ε_sort at an exact tie) therefore never exceeds what the reader
+    // could resolve. Consumers square it where the already-squared smoothAbsSq convention applies
+    // (sabs takes the width and squares internally — see autograd/ops.ts).
+    epsSort: 2,
   },
 
   // ── v2.1 signed-ratio coherence (CONCEPT §6; scoring-v2 review fix) ───────
@@ -234,7 +265,7 @@ export const config = {
     // ── W2.3 graduated non-convexity (optim/anneal.ts; Blake–Zisserman continuation) ──
     // Generalizes the T anneal to the OTHER sharpness constants on the same clock/law:
     // v(k) = final + (start−final)·e^(−k/tau). The starts below are the smoothed early landscape;
-    // the finals are the certified config values above (β 8, σ_path 5, σ_eq 5/0.1).
+    // the finals are the certified config values above (β 8, σ_path 5, σ_eq 5/0.1/0.2).
     // DEFAULT OFF: enabling changes the certified session dynamics — promotion requires a full
     // `npm run accept` certification first (the strong-coincidence precedent).
     gnc: {
@@ -243,6 +274,10 @@ export const config = {
       sigmaPathStart: 30, // wide early ink-alignment kernel: grounding pull reaches ~60–90 pu
       sigmaEqLenStart: 30, // wide early equality kernel, same rationale
       sigmaEqAngleStart: 0.6, // radians; same factor-6 widening as the length kernels
+      // 2× the bearing start, mirroring sigmaEqAngleAxial = 2·sigmaEqAngle: a physical tilt
+      // difference δ reads as 2δ in θ_ax, so the axial kernel anneals at the doubled scale and
+      // annealed sessions keep the doubling consistent along the whole continuation path.
+      sigmaEqAngleAxialStart: 1.2,
     },
   },
 
@@ -458,6 +493,13 @@ export const config = {
       swap: { weight: 1 },
       // flip: point-reflect `segments` segments' ends about their starts (sign-pattern generator).
       flip: { weight: 1, segments: 2 },
+      // relabel: swap `segments` segments' STORED endpoints (ink-identical). The design-note §6
+      // DIAGNOSTIC MONITOR, not a fix: post-fix (sorted census) every relabel proposal must be a
+      // Δ=0 no-op — a live exchange-invariance monitor and a cheap adversarial gate (the optimizer
+      // must never gain by relabeling). weight 0 is LOAD-BEARING: chooseMove skips zero-weight
+      // entries without consuming rng, so certified seeded runs reproduce bit-exactly; any nonzero
+      // weight changes certified dynamics and requires the full `npm run accept` promotion protocol.
+      relabel: { weight: 0, segments: 1 },
     },
   },
 
@@ -473,8 +515,8 @@ export const config = {
 
   // ── Scoring mode ──────────────────────────────────────────────────────────
   // 'comprehensive' (default): each data relation is scored against ALL commensurable measurements,
-  //   summed — the full-matrix homomorphism. v2.2 (ratio ≤ cyclic restored): sales → all 20
-  //   ratio-or-cyclic raw cells (16 distinct carriers under the v1 geometry), order → all 26 (16
+  //   summed — the full-matrix homomorphism. Sorted census (2026-07-16): sales → the 18
+  //   ratio-or-cyclic raw cells (14 distinct carriers under the v1 geometry), order → all 24 (14
   //   distinct). No reading is structurally blocked from any relation; exclusions only via
   //   carriers.disabled below.
   // 'fixed': collapse each relation to a single configured carrier (the earlier bar-chart-only model).
@@ -497,10 +539,14 @@ export const config = {
 
   // ── Fixed assignment carriers (CONCEPT §7). Defaults need no posited frame. ──
   fixedCarriers: {
-    // sales (ratio) → length (measurement #9); no frame required, bars emerge from length.
+    // sales (ratio) → length; no frame required, bars emerge from length. Exchange-invariant
+    // (survives the sorted census unchanged).
     sales: 'page.displacement.magnitude',
-    // order (ordinal) → x-position (measurement #1); interval stamp ⊇ ordinal.
-    order: 'page.start.projPar',
+    // order (ordinal) → mid x, the mark's UNIVOCAL x-position (sorted census 2026-07-16: the old
+    // 'page.start.projPar' consulted the stored endpoint order and left the census). The page id
+    // resolves via carrierFor to its merged distinct carrier (canonical frame.midpoint.projPar
+    // under v1), and stays page-anchored so the economy penalty's frame count is unchanged.
+    order: 'page.midpoint.projPar',
   },
 
   // ── Page geometry: the page supplies a direction, no origin (CONCEPT §3). ──

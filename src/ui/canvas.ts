@@ -168,7 +168,11 @@ export function renderCanvas(
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
     ctx.stroke();
-    // start-point dot (+ label on the main canvas)
+    // start-point dot (+ label on the main canvas) — DELIBERATELY anchored at the STORED start
+    // (keep-decision, sorted census 2026-07-16): the census makes stored endpoint order invisible
+    // to the score, so this dot displays a pure PRODUCTION coordinate — and is thereby the visual
+    // monitor for relabel moves (optim/moves.relabelSegment must jump the dot while the score
+    // stays bit-identical). Do not move it to an exchange-invariant anchor.
     ctx.fillStyle = segColor(i);
     ctx.beginPath();
     ctx.arc(x1, y1, lineWidth >= 3 ? 2.5 : 1.5, 0, Math.PI * 2);

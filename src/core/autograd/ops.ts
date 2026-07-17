@@ -14,6 +14,66 @@
 
 import { Value, val, add, sub, mul, div, pow, log, sqrt, sin, cos, atan2 } from './engine';
 
+// ── smooth selection family (sorted census, 2026-07-16) ─────────────────────────
+// Relocated here from fidelity/ladder.ts (Principle I): the measurement layer consumes these for
+// the sorted parts (smin/smax/sabs), and measurements must not import fidelity/. ladder.ts
+// re-exports them so its existing call sites (fRatio, tauSym, paths.pathOverlap) are unchanged.
+//
+// TWO ε CONVENTIONS, both kept deliberately:
+//   • smoothAbsSq(x, epsSq) — the house convention of the existing call sites: the ε is passed
+//     ALREADY SQUARED under the sqrt (config.eps.absSmooth = 1e-12 ⇒ fold value 1e-6). This is
+//     the exact formula ladder.smoothAbs always computed — bit-identical, do not perturb.
+//   • sabs(x, eps) — the WIDTH-parameterized wrapper of the design note: sabs(t) = √(t² + ε²),
+//     for callers whose ε is a modeling width (config.census.epsSort). sabs(t, ε) ≡
+//     smoothAbsSq(t, ε·ε).
+// BIT-EXACT EXCHANGE SYMMETRY (the sorted-census acceptance criterion rests on this): smin/smax
+// are bit-identical under (a,b) ↦ (b,a) because IEEE a+b is commutative and (a−b)² = (b−a)²
+// (negation is sign-exact, squaring erases it). Never replace these with Math.min/branches.
+
+/** Smooth |x| = sqrt(x² + εsq), εsq ALREADY SQUARED (house convention — see block comment). */
+export function smoothAbsSq(x: Value, epsSq: number): Value {
+  return sqrt(add(mul(x, x), val(epsSq)));
+}
+
+/** Exact twin of smoothAbsSq (same formula, plain numbers — lockstep by design). */
+export function smoothAbsSqN(x: number, epsSq: number): number {
+  return Math.sqrt(x * x + epsSq);
+}
+
+/** sabs(t; ε) = √(t² + ε²) — the width-parameterized smooth |·| (design-note form; squares internally). */
+export function sabs(x: Value, eps: number): Value {
+  return smoothAbsSq(x, eps * eps);
+}
+
+/** Exact twin of sabs. */
+export function sabsN(x: number, eps: number): number {
+  return smoothAbsSqN(x, eps * eps);
+}
+
+/** Smooth min(a,b) = (a + b − smoothAbsSq(a−b, εsq))/2: differentiable everywhere (at a = b the
+ *  crossing is rounded, biasing DOWN by at most √εsq/2). Bit-exact symmetric in (a,b). */
+export function smoothMin(a: Value, b: Value, epsSq: number): Value {
+  return div(sub(add(a, b), smoothAbsSq(sub(a, b), epsSq)), val(2));
+}
+
+/** Exact twin of smoothMin (same rounded-crossing formula, NOT Math.min — lockstep by design). */
+export function smoothMinN(a: number, b: number, epsSq: number): number {
+  const d = a - b;
+  return (a + b - Math.sqrt(d * d + epsSq)) / 2;
+}
+
+/** Smooth max(a,b) = (a + b + smoothAbsSq(a−b, εsq))/2 (biases UP by ≤ √εsq/2 at ties).
+ *  Bit-exact symmetric in (a,b) — the sorted census's `hi` selector. */
+export function smoothMax(a: Value, b: Value, epsSq: number): Value {
+  return div(add(add(a, b), smoothAbsSq(sub(a, b), epsSq)), val(2));
+}
+
+/** Exact twin of smoothMax (NOT Math.max — lockstep by design). */
+export function smoothMaxN(a: number, b: number, epsSq: number): number {
+  const d = a - b;
+  return (a + b + Math.sqrt(d * d + epsSq)) / 2;
+}
+
 /** Σ xs (empty ⇒ 0). */
 export function sum(xs: Value[]): Value {
   if (xs.length === 0) return val(0);
@@ -48,7 +108,7 @@ export function covariance(a: Value[], b: Value[]): Value {
 // Normalization guards Σw with ε so an all-invisible vector (every wᵢ → 0) sends every moment —
 // and everything downstream — smoothly to 0 instead of 0/0.
 
-const W_EPS = 1e-12;
+const W_EPS = 1e-12; // = statsN.ts W_EPS: twins share the Σw+ε guard (eq-twins lockstep test)
 
 /** Weighted mean Σwx/(Σw+ε). */
 export function wmean(xs: Value[], w: Value[]): Value {

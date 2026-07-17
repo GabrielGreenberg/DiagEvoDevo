@@ -3,7 +3,8 @@
 // THE ADVERSARIAL ACCEPTANCE WORKFLOW for the scoring-v2 redesign
 // (handoffs/2026-07-01-scoring-v2-design.md §Acceptance gates). Run: npm run accept
 //
-// Gates (all hard-fail — the script exits 1 if any gate fails):
+// Gates 1–5 of the 7 (all hard-fail — the script exits 1 if any gate fails; no flag gates any
+// of them):
 //   1. Fixture-family ranking: the LEGIBLE fixtures (golden label-ordered bars, mirrored bars) beat
 //      every audit-winning degenerate (value-sorted bars, nested ray, collinear pileup, value
 //      spiral) AND 50 random figures; label-ordered beats value-sorted. The automatic legibility
@@ -18,6 +19,11 @@
 //      characterize as LEGIBLE (division of labor + grounded/parallel structure, not mush).
 //      Per seed we report quality, best order/sales carriers, data-ink penalty, a rounded
 //      coordinate dump, and a one-line visual characterization.
+//
+// Gates 6–7 of the certification run OUTSIDE this script (ARCHITECTURE §Verification):
+//   6. `npm run check` fully green + gradcheck.
+//   7. Exchange symmetry (bit-exact endpoint-swap invariance) — enforced by the vitest suite
+//      inside gate 6 (src/core/exchangeInvariance.test.ts, src/optim/relabelMonitor.test.ts).
 //
 // Flags:
 //   --quick       reduced per-run step cap (config-tuning rounds only; final acceptance runs full)
@@ -138,16 +144,23 @@ function bestSalient(r: RelationBreakdown, rung: 'ord' | 'ratio'): BestCarrier |
 
 function characterize(figure: Figure, b: Breakdown): Characterization {
   const n = config.N_ITEMS;
-  // grounding: any endpoint coordinate quiet below reader resolution reads as a common anchor
+  // grounding: any SORTED endpoint coordinate quiet below reader resolution reads as a common
+  // anchor. EXCHANGE-SYMMETRIC since 2026-07-17 (sorted census): the reader cannot see which
+  // stored endpoint is "start", so the detector reads per-segment lower/upper y and left/right x
+  // (plain min/max is fine here — this is a CHARACTERIZER, not the score; no gradient flows).
+  // The old raw start/end quartet read a relabeled grounded figure as ungrounded.
   const coords: [string, number[]][] = [
-    ['start x', []],
-    ['start y', []],
-    ['end x', []],
-    ['end y', []],
+    ['left x', []],
+    ['lower y', []],
+    ['right x', []],
+    ['upper y', []],
   ];
   for (let i = 0; i < n; i++) {
     const base = segBase(i);
-    for (let k = 0; k < 4; k++) coords[k]![1].push(figure[base + k]!);
+    coords[0]![1].push(Math.min(figure[base]!, figure[base + 2]!));
+    coords[1]![1].push(Math.min(figure[base + 1]!, figure[base + 3]!));
+    coords[2]![1].push(Math.max(figure[base]!, figure[base + 2]!));
+    coords[3]![1].push(Math.max(figure[base + 1]!, figure[base + 3]!));
   }
   const tol = GROUND_FRAC * config.salience.thetaLen;
   const quiet = coords
@@ -204,8 +217,11 @@ function characterize(figure: Figure, b: Breakdown): Characterization {
     .filter((c) => c.salience >= SALIENT && c.cellF >= RUNG_TARGET)
     .sort((a, b2) => b2.cellF - a.cellF);
   const isLength = (id: string): boolean => id.includes('displacement.magnitude');
+  // Sorted census (2026-07-17): the position/distance vocabulary is the point-class parts —
+  // lo/hi (post-projection sorted selectors) and midpoint. Verified against the live carrier ids
+  // (census table CONCEPT §5: frame.{lo,hi,midpoint}.{projPar,projPerp,magnitude} + page aliases).
   const isPosition = (id: string): boolean =>
-    id.includes('.start.') || id.includes('.end.') || id.includes('.midpoint.');
+    id.includes('.lo.') || id.includes('.hi.') || id.includes('.midpoint.');
   const lenPosPair =
     salesRedundancy.some((c) => isLength(c.id)) && salesRedundancy.some((c) => isPosition(c.id));
 

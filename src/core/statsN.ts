@@ -22,7 +22,7 @@ export function varianceN(x: ArrayLike<number>): number {
 // ── weighted moments (W3.2 radius gate) — exact twins of ops.wmean/wvariance/wcovariance ──
 // Σw is ε-guarded so an all-invisible vector sends every moment smoothly to 0, never 0/0.
 
-const W_EPS = 1e-12;
+const W_EPS = 1e-12; // = ops.ts W_EPS: twins share the Σw+ε guard (eq-twins lockstep test)
 
 export function wmeanN(x: ArrayLike<number>, w: ArrayLike<number>): number {
   let num = 0;

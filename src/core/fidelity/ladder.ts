@@ -31,34 +31,40 @@
 // else the two forms are the same formula (Value vs number), pinned by tests.
 
 import { Value, val, add, sub, mul, div, neg, exp, log, sigmoid, sqrt, maxConst, sin, cos } from '../autograd/engine';
-import { mean, variance, covariance, r2, sum as vsum, wmean, wvariance, wcovariance } from '../autograd/ops';
+import {
+  mean,
+  variance,
+  covariance,
+  r2,
+  sum as vsum,
+  wmean,
+  wvariance,
+  wcovariance,
+  smoothAbsSq,
+  smoothMin,
+  smoothMinN,
+  smoothMax,
+  smoothMaxN,
+} from '../autograd/ops';
 import { meanN, varianceN, wmeanN, wvarianceN, wcovarianceN } from '../statsN';
 
-// ── shared smooth helpers (composed from gradchecked primitives) ────────────────
+// ── shared smooth helpers ────────────────────────────────────────────────────────
+// The smooth-selection family (smoothAbs/smoothMin/smoothMax + exact twins) LIVES in
+// autograd/ops.ts since the sorted census (2026-07-16): the measurement layer consumes it and
+// must not import fidelity/. Re-exported here so the historical call sites (this file's fRatio /
+// tauSym, paths.pathOverlap, tests) are unchanged — same names, same already-squared-ε
+// convention, bit-identical formulas.
 
-/** Smooth |x| = sqrt(x² + ε): differentiable at the fold, → |x| as ε→0. */
-export function smoothAbs(x: Value, eps: number): Value {
-  return sqrt(add(mul(x, x), val(eps)));
-}
+/** Smooth |x| = sqrt(x² + ε): ε ALREADY SQUARED (house convention). Alias of ops.smoothAbsSq. */
+export const smoothAbs = smoothAbsSq;
+
+export { smoothMin, smoothMinN, smoothMax, smoothMaxN };
 
 /** spread(c) = sqrt(Var(c) + ε) — the carrier's scale (ε keeps sqrt' finite on constants).
  *  With per-item visibility weights (W3.2 radius gate) the variance is the WEIGHTED one: items
  *  the reader cannot resolve contribute no scale. */
 export function spreadOf(c: Value[], eps: number, w?: Value[]): Value {
   return sqrt(add(w ? wvariance(c, w) : variance(c), val(eps)));
-}
-
-/** Smooth min(a,b) = (a + b − smoothAbs(a−b, ε))/2: differentiable everywhere (at a = b the
- *  crossing is rounded by ε, biasing DOWN by at most √ε/2 — vanishing as ε→0). Used by the strong
- *  coincidence overlap kernel to pick the closer of the two path-endpoint pairings. */
-export function smoothMin(a: Value, b: Value, eps: number): Value {
-  return div(sub(add(a, b), smoothAbs(sub(a, b), eps)), val(2));
-}
-
-/** Exact twin of smoothMin (same rounded-crossing formula, NOT Math.min — lockstep by design). */
-export function smoothMinN(a: number, b: number, eps: number): number {
-  const d = a - b;
-  return (a + b - Math.sqrt(d * d + eps)) / 2;
 }
 
 /**
@@ -130,7 +136,14 @@ export function eqGauss(a: Value[], b: Value[], sigma: number, w?: Value[]): Val
   return exp(neg(div(w ? wmean(sq, w) : mean(sq), val(2 * sigma * sigma))));
 }
 
-/** Exact twin of eqGauss (plain numbers). */
+/**
+ * Exact twin of eqGauss (plain numbers). Composed from the SAME mean twins the Value path uses
+ * (meanN/wmeanN) so the weighted normalization shares wmean's smooth Σw+ε guard by construction —
+ * NOT max(Σw, ε), which is a different function near Σw ≈ ε (a nearly-invisible pair's mean forks
+ * O(1) between the two forms). The twin's job is to reproduce what the tape computes. The weighted
+ * branch is unreachable in the v1 axis-parallel census (no live same-angleKind angle pair) but goes
+ * live under a rotated frame (two axial carriers) — pinned by the eq-twins lockstep test.
+ */
 export function eqGaussN(
   a: ArrayLike<number>,
   b: ArrayLike<number>,
@@ -139,15 +152,12 @@ export function eqGaussN(
 ): number {
   const n = a.length;
   if (n === 0) return 1;
-  let s = 0;
-  let den = 0;
+  const sq = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const d = a[i]! - b[i]!;
-    const pw = w ? w[i]! : 1;
-    s += pw * d * d;
-    den += pw;
+    sq[i] = d * d;
   }
-  return Math.exp(-(s / Math.max(den, 1e-12)) / (2 * sigma * sigma));
+  return Math.exp(-(w ? wmeanN(sq, w) : meanN(sq)) / (2 * sigma * sigma));
 }
 
 // ── ordinal rung ─────────────────────────────────────────────────────────────────

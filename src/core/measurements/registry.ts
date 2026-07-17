@@ -1,22 +1,32 @@
 // src/core/measurements/registry.ts
 //
-// Builds the 2×4×4 = 32-cell measurement stock, drops the 6 undefined cells, stamps the 26 live
-// ones, and exposes them. Census (verified by test): 15 ratio / 6 interval / 5 cyclic.
+// Builds the 2×4×4 = 32-cell SORTED-CENSUS measurement stock (CONCEPT §§3–5, 2026-07-16), drops
+// the 6 dead and 2 deferred cells, stamps the 24 live ones, and exposes them.
+// Census (verified by test): 15 ratio / 6 interval / 3 cyclic = 24.
 //
-// The 6 undefined cells are exactly page × {start,end,midpoint} × {magnitude,angle}: a point on the
-// bare page has no origin from which to read a magnitude or bearing. A displacement is self-anchored,
-// so its magnitude (= length) and angle (= tilt) stay defined even on the page — the subtle asymmetry
-// that makes the census 26, not 25 (see stampOf).
+// The 6 DEAD cells are exactly page × {lo,hi,midpoint} × {magnitude,angle}: a point-class reading
+// on the bare page has no origin from which to read a magnitude or bearing. A displacement is
+// self-anchored, so its magnitude (= length) and angle (= axial tilt) stay defined even on the page.
+// The 2 DEFERRED cells are frame × {lo,hi} × angle — an EXPLICIT census reduction, not silently
+// dead: there is no linear order on the circle, so the sorted selectors have no canonical min/max
+// bearing (candidate future treatment: circular mean direction + angular separation). See stampOf.
 //
-// v2 adds the DISTINCT-CARRIER layer, `carriers(cfg)`: the audit confirmed that under the v1 frame
-// (∥ page, origin 0) 10 of the 26 cells are exact extensional duplicates. Scoring over the raw
-// census double-counts them and fakes "N tracking". carriers(cfg) merges extensionally-equal cells
-// by STRUCTURAL rules on the configured geometry (so the dedup stays correct when frames move, M8+):
+// v2 adds the DISTINCT-CARRIER layer, `carriers(cfg)`: under the v1 frame (∥ page, origin 0)
+// 10 of the 24 cells are exact extensional duplicates — 14 distinct carriers (12 ratio + 2 cyclic).
+// Scoring over the raw census would double-count them and fake "N tracking". carriers(cfg) merges
+// extensionally-equal cells by STRUCTURAL rules on the configured geometry (so the dedup stays
+// correct when frames move, M8+):
 //   • displacement magnitude is anchor- AND direction-free  ⇒ page ≡ frame, always;
-//   • displacement projections/angle depend only on the direction ⇒ page ≡ frame iff dirs parallel;
-//   • point projections: frame ≡ page iff frame ∥ page AND frame origin = page origin (0).
-// A merged carrier keeps the MAX stamp of its members (e.g. 'start x' read against the frame origin
-// is ratio, not interval) and records the merged-away ids as aliases[]. The full 26-cell census
+//   • displacement projections/angle — UNSIGNED/AXIAL since the sorted census (|run|, |rise|,
+//     θ_ax) — depend only on the direction's AXIS ⇒ page ≡ frame iff dirs parallel in EITHER
+//     sense (sabs and the doubled angle erase the anti-parallel negation — a rule CHANGE recorded
+//     in CONCEPT §5; the v1 count is unaffected);
+//   • point-class (lo/hi/mid) projections: the sort commutes with the origin shift
+//     (smin(a−o,b−o) = smin(a,b)−o) ⇒ frame ≡ page iff frame ∥ page WITH THE SAME SENSE and the
+//     origin at the page origin (a REVERSED sense sends left x ↦ −(right x): a negation-swap
+//     between distinct carriers, not extensional equality).
+// A merged carrier keeps the MAX stamp of its members (e.g. 'left x' read against the frame origin
+// is ratio, not interval) and records the merged-away ids as aliases[]. The full 24-cell census
 // stays intact for the theory and its tests.
 //
 // On top of the dedup sits the EXPLORATION FILTER: carriers(cfg) drops the distinct carriers listed
@@ -30,23 +40,30 @@ import type { Figure } from '../figure';
 import type { Page, PositedFrame } from '../frame';
 import { pageFromConfig, frameFromConfig, unit } from '../frame';
 import { ScaleType, scaleLeq } from '../scale';
-import type { Anchor, Measurement, Part, Reading, UnitClass } from './types';
+import type { AngleKind, Anchor, Measurement, Part, Reading, UnitClass } from './types';
 import { ANCHORS, PARTS, READINGS } from './types';
-import { partVector, readScalar, partVectorV, readScalarV, anchorDir } from './readings';
+import { partVector, partVectorV, readingScalar, readingScalarV, anchorDir } from './readings';
 
 /**
  * The scale-type stamp of a cell, or undefined if the cell is not a legal measurement.
  * The single source of truth for the census.
  */
 export function stampOf(anchor: Anchor, part: Part, reading: Reading): ScaleType | undefined {
-  // Page-anchored POINT: no origin ⇒ only projections are defined, and they are INTERVAL
-  // (a position on an infinite page has no true zero). magnitude/angle of a point are undefined.
+  // Page-anchored POINT-CLASS cell (lo/hi/midpoint): no origin ⇒ only projections are defined,
+  // and they are INTERVAL (a position on an infinite page has no true zero). magnitude/angle of
+  // a point-class cell on the bare page are undefined — the 6 DEAD cells.
   if (anchor === 'page' && part !== 'displacement') {
     if (reading === 'projPar' || reading === 'projPerp') return ScaleType.Interval;
-    return undefined; // magnitude, angle → the 6 undefined cells
+    return undefined;
   }
+  // DEFERRED (sorted census, an explicit census reduction — design note 2026-07-16 §4.1): the
+  // frame endpoint bearings frame.{lo,hi}.angle. There is no linear order on the circle, so the
+  // sorted selectors have no canonical min/max bearing; candidate future treatment: circular mean
+  // direction of the pair + angular separation. Documented, not silently dead.
+  if (reading === 'angle' && (part === 'lo' || part === 'hi')) return undefined;
   // Otherwise we measure a DIFFERENCE (a displacement, or a point relative to a frame origin):
-  // a true zero is present. Bearings are cyclic; projections and magnitudes are ratio.
+  // a true zero is present. Bearings/tilts are cyclic; projections and magnitudes are ratio
+  // (the sorted |run|/|rise| keep ratio: a difference has a true zero, and sabs preserves it).
   if (reading === 'angle') return ScaleType.Cyclic;
   return ScaleType.Ratio; // projPar, projPerp, magnitude
 }
@@ -56,21 +73,37 @@ export function unitClassOf(reading: Reading): UnitClass {
   return reading === 'angle' ? 'angle' : 'length';
 }
 
+/** The angle KIND of an angle cell (sorted census): the displacement's angle is the AXIAL tilt
+ *  (doubled angle θ_ax); the midpoint's is a plain BEARING. Undefined for non-angle readings. */
+export function angleKindOf(part: Part, reading: Reading): AngleKind | undefined {
+  if (reading !== 'angle') return undefined;
+  return part === 'displacement' ? 'axial' : 'bearing';
+}
+
 /**
  * Plain-English label (v2 user request — no ∥/⊥/disp/mag glyphs in the UI). Under the v1 geometry
  * (directions ∥ x-axis) projPar reads as x and projPerp as y. Frame-anchored cells are prefixed
  * 'fr·' — but a merged carrier takes the UNPREFIXED label when a page cell is among its aliases
  * (see carriers()), so the prefix only ever shows where frame and page genuinely differ.
+ * Sorted census: lo/hi labels name the SORTED channel value (left/right x, lower/upper y,
+ * near/far dist); the displacement's unsigned projections are |run|/|rise| and its axial angle
+ * is 'tilt' (the axial meaning IS the definition — glossary text explains it).
  */
 export function labelOf(anchor: Anchor, part: Part, reading: Reading): string {
   const prefix = anchor === 'frame' ? 'fr·' : '';
   if (part === 'displacement') {
-    const name = { projPar: 'run', projPerp: 'rise', magnitude: 'length', angle: 'angle' }[reading];
+    const name = { projPar: '|run|', projPerp: '|rise|', magnitude: 'length', angle: 'tilt' }[reading];
     return `${prefix}${name}`;
   }
-  const pt = { start: 'start', end: 'end', midpoint: 'mid' }[part];
-  const rd = { projPar: 'x', projPerp: 'y', magnitude: 'dist', angle: 'angle' }[reading];
-  return `${prefix}${pt} ${rd}`;
+  if (part === 'midpoint') {
+    const rd = { projPar: 'x', projPerp: 'y', magnitude: 'dist', angle: 'angle' }[reading];
+    return `${prefix}mid ${rd}`;
+  }
+  const name = {
+    lo: { projPar: 'left x', projPerp: 'lower y', magnitude: 'near dist', angle: 'angle' },
+    hi: { projPar: 'right x', projPerp: 'upper y', magnitude: 'far dist', angle: 'angle' },
+  }[part][reading];
+  return `${prefix}${name}`;
 }
 
 function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: ScaleType): Measurement {
@@ -83,11 +116,12 @@ function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: Sc
     reading,
     stamp,
     unitClass: unitClassOf(reading),
+    angleKind: angleKindOf(part, reading),
     extract(f: Figure, frame: PositedFrame = frameFromConfig(), page: Page = pageFromConfig()) {
       const dir = anchorDir(anchor, page.direction, frame.direction);
       const out = new Float64Array(N_ITEMS);
       for (let i = 0; i < N_ITEMS; i++) {
-        out[i] = readScalar(partVector(f, i, anchor, part, frame), reading, dir);
+        out[i] = readingScalar(f, i, anchor, part, reading, dir, frame);
       }
       return out;
     },
@@ -95,7 +129,7 @@ function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: Sc
       const dir = anchorDir(anchor, page.direction, frame.direction);
       const out: Value[] = new Array(N_ITEMS);
       for (let i = 0; i < N_ITEMS; i++) {
-        out[i] = readScalarV(partVectorV(leaves, i, anchor, part, frame), reading, dir);
+        out[i] = readingScalarV(leaves, i, anchor, part, reading, dir, frame);
       }
       return out;
     },
@@ -103,6 +137,9 @@ function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: Sc
     // vector whose bearing atan2 reads. A bearing with no visible radial extent (a point at the
     // frame origin; a collapsed segment's tilt) smoothly carries no weight — closing the atan2
     // origin discontinuity (the origin-parking cliff, PROGRESS 2026-07-13). ρ² is smooth: no sqrt.
+    // Sorted census: the surviving angle cells are tilt (part vector = displacement, ρ² = ‖d‖² —
+    // exchange-invariant bit-exactly) and fr·mid angle (midpoint radius — commutative, invariant);
+    // the endpoint-bearing gates died with their deferred cells (lo/hi never reach here).
     visWeights:
       reading !== 'angle'
         ? undefined
@@ -131,7 +168,7 @@ function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: Sc
   };
 }
 
-/** All 26 live measurements keyed by id, built fresh. */
+/** All 24 live measurements keyed by id, built fresh. */
 export function buildRegistry(): ReadonlyMap<string, Measurement> {
   const map = new Map<string, Measurement>();
   for (const anchor of ANCHORS) {
@@ -150,9 +187,10 @@ export function buildRegistry(): ReadonlyMap<string, Measurement> {
 /** The default registry (config anchors). */
 export const REGISTRY: ReadonlyMap<string, Measurement> = buildRegistry();
 
-export const LIVE_COUNT = 26;
+export const LIVE_COUNT = 24;
 
-/** The 6 undefined cell ids, computed (not hard-coded) so the test can diff against the product. */
+/** The 8 undefined cell ids (6 dead + 2 deferred), computed (not hard-coded) so the test can
+ *  diff against the product. */
 export const UNDEFINED_IDS: readonly string[] = (() => {
   const ids: string[] = [];
   for (const anchor of ANCHORS) {
@@ -192,16 +230,28 @@ export interface Carrier {
   readonly measurement: Measurement;
 }
 
-/** The extensional-equivalence class key of a cell under the configured geometry (structural). */
-function classKey(m: Measurement, dirsParallel: boolean, originAtPage: boolean): string {
+/** The extensional-equivalence class key of a cell under the configured geometry (structural).
+ *  `dirsAxisParallel` = parallel in EITHER sense; `dirsParallel` = same sense only. */
+function classKey(
+  m: Measurement,
+  dirsParallel: boolean,
+  dirsAxisParallel: boolean,
+  originAtPage: boolean,
+): string {
   if (m.part === 'displacement') {
-    // magnitude ignores anchor AND direction; other displacement readings depend only on direction
+    // magnitude ignores anchor AND direction; the other displacement readings are UNSIGNED/AXIAL
+    // since the sorted census (|run|, |rise|, θ_ax) and depend only on the direction's AXIS —
+    // sabs and the doubled angle erase the anti-parallel negation, so EITHER-SENSE parallelism
+    // merges them (rule change recorded in CONCEPT §5; anti-parallel frames now merge these).
     if (m.reading === 'magnitude') return 'disp.magnitude';
-    if (dirsParallel) return `disp.${m.reading}`;
+    if (dirsAxisParallel) return `disp.${m.reading}`;
     return m.id;
   }
-  // point parts: the frame reading subtracts the origin, so page ≡ frame only at origin 0 ∥ page —
-  // and only for projections (page point magnitude/angle don't exist)
+  // point-class parts (lo/hi/mid): the sort commutes with the origin shift (smin(a−o,b−o) =
+  // smin(a,b)−o), so the point rule carries over VERBATIM — page ≡ frame only at origin 0 and
+  // SAME-SENSE parallel directions (a reversed sense sends left x ↦ −(right x): a negation-SWAP
+  // between distinct carriers, not extensional equality) — and only for projections (page
+  // point-class magnitude/angle don't exist).
   if (dirsParallel && originAtPage && (m.reading === 'projPar' || m.reading === 'projPerp')) {
     return `point.${m.part}.${m.reading}`;
   }
@@ -219,13 +269,16 @@ export function allCarriers(cfg: Config = config): Carrier[] {
   const eps = cfg.eps.geom;
   const uf = unit(frame.direction);
   const up = unit(page.direction);
-  // parallel = same direction (anti-parallel readings NEGATE, so they are not extensionally equal)
-  const dirsParallel = Math.abs(uf[0] * up[1] - uf[1] * up[0]) <= eps && uf[0] * up[0] + uf[1] * up[1] > 0;
+  // axis-parallel = parallel in EITHER sense (the unsigned/axial displacement channels only see
+  // the axis); same-sense parallel is the stricter condition the point-class merge needs
+  // (anti-parallel point readings NEGATE, so they are not extensionally equal).
+  const dirsAxisParallel = Math.abs(uf[0] * up[1] - uf[1] * up[0]) <= eps;
+  const dirsParallel = dirsAxisParallel && uf[0] * up[0] + uf[1] * up[1] > 0;
   const originAtPage = Math.abs(frame.origin[0]) <= eps && Math.abs(frame.origin[1]) <= eps;
 
   const groups = new Map<string, Measurement[]>();
   for (const m of REGISTRY.values()) {
-    const key = classKey(m, dirsParallel, originAtPage);
+    const key = classKey(m, dirsParallel, dirsAxisParallel, originAtPage);
     const g = groups.get(key);
     if (g) g.push(m);
     else groups.set(key, [m]);

@@ -17,8 +17,9 @@
 // variation that carries nothing.
 //
 // The COINCIDENCE bonus (config.bonuses.coincidence, 2026-07-02) rewards ARRANGED equality: pairs
-// of a relation's commensurable carriers, same unit class, that the figure makes return the SAME
-// number in the SAME page units (grounded vertical bars: end-y ≡ rise ≡ length). Pairs reuse the
+// of a relation's commensurable carriers, same unit class AND same angleKind (sorted census), that
+// the figure makes return the SAME
+// number in the SAME page units (grounded vertical bars: upper-y ≡ |rise| ≡ length). Pairs reuse the
 // already-extracted carrier vectors and the already-computed cells q — no re-extraction — and eq is
 // cached per carrier pair across relations (sales' pairs are a subset of order's). weight = 0 skips
 // the term entirely: no pair nodes on the tape, total stays bit-exactly reward − penalty.
@@ -50,7 +51,7 @@ import { pageFromConfig, frameFromConfig } from './frame';
 import { commensurability } from './scale';
 import type { ScaleType } from './scale';
 import { REGISTRY, carriers, carrierFor, type Carrier } from './measurements/registry';
-import type { UnitClass } from './measurements/types';
+import type { UnitClass, AngleKind } from './measurements/types';
 import {
   rewardValue,
   rewardExact,
@@ -153,9 +154,16 @@ function aggregateExact(qs: ArrayLike<number>, cfg: Config): number {
 
 // ── coincidence bonus (config.bonuses.coincidence — see the file header) ───────
 
-/** σ_eq for a unit class: ABSOLUTE page units for lengths/positions, radians for bearings. */
-function sigmaEqFor(unit: UnitClass, cfg: Config): number {
-  return unit === 'angle' ? cfg.bonuses.coincidence.sigmaEqAngle : cfg.bonuses.coincidence.sigmaEqLen;
+/** σ_eq for a unit class: ABSOLUTE page units for lengths/positions, radians for angles.
+ *  Angle pairs route by angleKind — the pair gate guarantees both members share it, so the
+ *  pair's kind is well-defined. AXIAL carriers live on the doubled circle (a physical
+ *  difference δ reads as 2δ in θ_ax), so they take the doubled σ (sigmaEqAngleAxial =
+ *  2·sigmaEqAngle), mirroring thetaFor/spreadFloorFor in fidelity/rungs.ts. */
+function sigmaEqFor(unit: UnitClass, angleKind: AngleKind | undefined, cfg: Config): number {
+  if (unit !== 'angle') return cfg.bonuses.coincidence.sigmaEqLen;
+  return angleKind === 'axial'
+    ? cfg.bonuses.coincidence.sigmaEqAngleAxial
+    : cfg.bonuses.coincidence.sigmaEqAngle;
 }
 
 /** Unordered-pair cache key: eq(c1,c2) depends only on the carrier pair, never on the relation
@@ -206,7 +214,7 @@ export function scoreValue(
       carrier: car,
       c,
       w,
-      salience: salienceValue(c, thetaFor(car.unitClass, cfg), w),
+      salience: salienceValue(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w),
       q: new Map(),
     });
   }
@@ -218,7 +226,7 @@ export function scoreValue(
     const qs: Value[] = [];
     for (const car of cands) {
       const cell = cells.get(car.id)!;
-      const rw = rewardValue(cell.c, v, rel.type, cfg, car.unitClass, cell.w);
+      const rw = rewardValue(cell.c, v, rel.type, cfg, car.unitClass, cell.w, car.measurement.angleKind);
       const q = mul(cell.salience, div(rw.total, val(maxRung)));
       cell.q.set(rel.key, q);
       qs.push(q);
@@ -263,7 +271,13 @@ export function scoreValue(
         for (let j = i + 1; j < cands.length; j++) {
           const a = cands[i]!;
           const b = cands[j]!;
+          // eq needs SHARED units: same unit class AND (sorted census) same angleKind — axial
+          // half-turn radians and bearing radians are incommensurable numbers. Structural
+          // emptiness of angle eq-pairs holds only for AXIS-PARALLEL geometries (one carrier of
+          // each kind); a rotated config.frame.direction keeps two distinct axial carriers and
+          // engages this machinery — routed to the axial σ_eq by sigmaEqFor.
           if (a.unitClass !== b.unitClass) continue;
+          if (a.measurement.angleKind !== b.measurement.angleKind) continue;
           const key = pairKey(a, b);
           let eq = eqCache.get(key);
           if (eq === undefined) {
@@ -273,7 +287,7 @@ export function scoreValue(
             // visible (pair weight wa·wb); length pairs are ungated (both w undefined).
             const pairW =
               ca.w && cb.w ? ca.w.map((x, k) => mul(x, cb.w![k]!)) : undefined;
-            eq = eqGauss(ca.c, cb.c, sigmaEqFor(a.unitClass, cfg), pairW);
+            eq = eqGauss(ca.c, cb.c, sigmaEqFor(a.unitClass, a.measurement.angleKind, cfg), pairW);
             eqCache.set(key, eq);
           }
           const qa = cells.get(a.id)!.q.get(rel.key)!;
@@ -363,8 +377,8 @@ export interface Breakdown {
   relations: RelationBreakdown[];
   penalties: PenaltyTermExact[];
   bonuses: BonusBreakdown; // the coincidence term, shown separately from reward/quality
-  distinctCarriers: number; // ACTIVE deduped carrier count (16 under the v1 geometry, minus toggles)
-  censusSize: number; // raw measurement census (26) — kept for the theory display
+  distinctCarriers: number; // ACTIVE deduped carrier count (14 under the v1 geometry, minus toggles)
+  censusSize: number; // raw measurement census (24, sorted) — kept for the theory display
 }
 
 interface CellStateExact {
@@ -396,7 +410,7 @@ export function scoreExact(
       carrier: car,
       c,
       w,
-      salience: salienceExact(c, thetaFor(car.unitClass, cfg), w),
+      salience: salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w),
       q: new Map(),
     });
   }
@@ -409,7 +423,7 @@ export function scoreExact(
     const qs: number[] = [];
     for (const car of cands) {
       const cell = cells.get(car.id)!;
-      const re = rewardExact(cell.c, rel.datavec, rel.type, cfg, car.unitClass, cell.w);
+      const re = rewardExact(cell.c, rel.datavec, rel.type, cfg, car.unitClass, cell.w, car.measurement.angleKind);
       const q = cell.salience * (re.total / maxRung);
       cell.q.set(rel.key, q);
       qs.push(q);
@@ -466,7 +480,9 @@ export function scoreExact(
         for (let j = i + 1; j < cands.length; j++) {
           const a = cands[i]!;
           const b = cands[j]!;
+          // Shared units required: same unit class AND same angleKind (see scoreValue twin).
           if (a.unitClass !== b.unitClass) continue;
+          if (a.measurement.angleKind !== b.measurement.angleKind) continue;
           const key = pairKey(a, b);
           let eq = eqCache.get(key);
           if (eq === undefined) {
@@ -475,7 +491,7 @@ export function scoreExact(
             // W3.2: angle-pair items count only as far as BOTH bearings are visible.
             const pairW =
               ca.w && cb.w ? Float64Array.from(ca.w, (x, k) => x * cb.w![k]!) : undefined;
-            eq = eqGaussN(ca.c, cb.c, sigmaEqFor(a.unitClass, cfg), pairW);
+            eq = eqGaussN(ca.c, cb.c, sigmaEqFor(a.unitClass, a.measurement.angleKind, cfg), pairW);
             eqCache.set(key, eq);
           }
           const qa = cells.get(a.id)!.q.get(rel.key)!;
@@ -560,8 +576,8 @@ export function rewardOf(
     const car = carrierFor(id, all);
     const c = car.measurement.extract(figure, frame, page);
     const maxRung = maxRewardFor(rel.type, cfg) || 1;
-    const re = rewardExact(c, rel.datavec, rel.type, cfg, car.unitClass);
-    total += salienceExact(c, thetaFor(car.unitClass, cfg)) * (re.total / maxRung);
+    const re = rewardExact(c, rel.datavec, rel.type, cfg, car.unitClass, undefined, car.measurement.angleKind);
+    total += salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind)) * (re.total / maxRung);
   }
   return total;
 }

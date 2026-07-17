@@ -14,21 +14,34 @@ import type { Page, PositedFrame } from '../frame';
 import type { ScaleType } from '../scale';
 
 export type Anchor = 'page' | 'frame';
-export type Part = 'start' | 'end' | 'midpoint' | 'displacement';
+/** SORTED CENSUS (CONCEPT §3, 2026-07-16): the stored start/end labels are a production
+ *  convention the reader cannot see, so no measurement may consult them. `lo`/`hi` are
+ *  POST-PROJECTION per-reading selectors: the reading is computed for BOTH stored endpoints
+ *  identically, then smoothly sorted (smin/smax). They are NOT points — different readings of
+ *  `lo` may select different physical endpoints, by design. */
+export type Part = 'lo' | 'hi' | 'midpoint' | 'displacement';
 export type Reading = 'projPar' | 'projPerp' | 'magnitude' | 'angle';
 
 /** The unit class of a reading: lengths/positions live in page units, bearings in radians.
  *  Drives the unit-appropriate salience θ and legibility spread floor (CONCEPT §6 v2). */
 export type UnitClass = 'length' | 'angle';
 
+/** The KIND of an angle reading (sorted census): a 'bearing' is a plain direction in radians
+ *  (fr·mid angle); 'axial' is a doubled-angle axis reading, θ_ax = atan2(2·Δx·Δy, Δx²−Δy²)
+ *  (tilt — invariant under endpoint exchange). The two are INCOMMENSURABLE as numbers (axial
+ *  half-turn radians vs bearing radians): eq-pairs require equal angleKind, and the reader-
+ *  resolution scales route by it (θ_angle vs θ_angleAxial — angle doubling maps a physical
+ *  tilt difference δ to 2δ in θ_ax). */
+export type AngleKind = 'bearing' | 'axial';
+
 export const ANCHORS: readonly Anchor[] = ['page', 'frame'];
-export const PARTS: readonly Part[] = ['start', 'end', 'midpoint', 'displacement'];
+export const PARTS: readonly Part[] = ['lo', 'hi', 'midpoint', 'displacement'];
 export const READINGS: readonly Reading[] = ['projPar', 'projPerp', 'magnitude', 'angle'];
 
 export interface Measurement {
-  /** e.g. 'frame.end.projPar'. */
+  /** e.g. 'frame.lo.projPar'. */
   readonly id: string;
-  /** Plain-English name for the UI (v2 user request): 'start x', 'run', 'length', 'fr·start dist' … */
+  /** Plain-English name for the UI (v2 user request): 'left x', '|run|', 'length', 'fr·near dist' … */
   readonly label: string;
   readonly anchor: Anchor;
   readonly part: Part;
@@ -36,6 +49,9 @@ export interface Measurement {
   readonly stamp: ScaleType;
   /** 'length' (page units) or 'angle' (radians). */
   readonly unitClass: UnitClass;
+  /** ANGLE readings only (undefined otherwise): 'axial' for the doubled-angle tilt,
+   *  'bearing' for point bearings. Routes eq-pairing and the angular reader-resolution scales. */
+  readonly angleKind: AngleKind | undefined;
   /** Plain-number path (display / exact metrics): the length-12 reading vector. */
   extract(figure: Figure, frame?: PositedFrame, page?: Page): Float64Array;
   /** Differentiable path: same formula over the 48 Value leaves → length-12 Value vector. */

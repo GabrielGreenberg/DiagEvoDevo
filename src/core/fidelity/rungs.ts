@@ -19,7 +19,7 @@
 import { Value, val, add, mul } from '../autograd/engine';
 import { ScaleType, scaleLeq } from '../scale';
 import type { Config } from '../../config';
-import type { UnitClass } from '../measurements/types';
+import type { AngleKind, UnitClass } from '../measurements/types';
 import {
   tauSym,
   fInt,
@@ -33,14 +33,19 @@ import {
 
 export type RungName = 'ord' | 'int' | 'ratio';
 
-/** The legibility spread floor for a carrier's unit class (CONCEPT §6 v2). */
-export function spreadFloorFor(unit: UnitClass, cfg: Config): number {
-  return unit === 'angle' ? cfg.legibility.spreadFloorAngle : cfg.legibility.spreadFloorLen;
+/** The legibility spread floor for a carrier's unit class (CONCEPT §6 v2). Sorted census: AXIAL
+ *  angle carriers (tilt = doubled angle) route to the 2× floor — a physical tilt spread δ reads
+ *  as 2δ in θ_ax, so the doubled scale keeps the same physical meaning. */
+export function spreadFloorFor(unit: UnitClass, cfg: Config, angleKind?: AngleKind): number {
+  if (unit !== 'angle') return cfg.legibility.spreadFloorLen;
+  return angleKind === 'axial' ? cfg.legibility.spreadFloorAngleAxial : cfg.legibility.spreadFloorAngle;
 }
 
-/** The salience resolution θ for a carrier's unit class (CONCEPT §6 v2 reader model). */
-export function thetaFor(unit: UnitClass, cfg: Config): number {
-  return unit === 'angle' ? cfg.salience.thetaAngle : cfg.salience.thetaLen;
+/** The salience resolution θ for a carrier's unit class (CONCEPT §6 v2 reader model). Sorted
+ *  census: AXIAL angle carriers route to the doubled θ (see spreadFloorFor). */
+export function thetaFor(unit: UnitClass, cfg: Config, angleKind?: AngleKind): number {
+  if (unit !== 'angle') return cfg.salience.thetaLen;
+  return angleKind === 'axial' ? cfg.salience.thetaAngleAxial : cfg.salience.thetaAngle;
 }
 
 export interface Rung {
@@ -50,14 +55,16 @@ export interface Rung {
   weight(cfg: Config): number;
   /** `w`: per-item visibility weights (W3.2 radius gate) — supplied for ANGLE carriers only; a
    *  bearing whose anchor vector is shorter than θ_bearing smoothly carries no weight, which is
-   *  what closes the atan2 discontinuity at the frame origin (undefined bearings never matter). */
-  fDiff(c: Value[], v: Value[], cfg: Config, unit: UnitClass, w?: Value[]): Value;
+   *  what closes the atan2 discontinuity at the frame origin (undefined bearings never matter).
+   *  `angleKind`: routes the angular reader-resolution scales for axial vs bearing carriers. */
+  fDiff(c: Value[], v: Value[], cfg: Config, unit: UnitClass, w?: Value[], angleKind?: AngleKind): Value;
   fExact(
     c: ArrayLike<number>,
     v: ArrayLike<number>,
     cfg: Config,
     unit: UnitClass,
     w?: ArrayLike<number>,
+    angleKind?: AngleKind,
   ): number;
 }
 
@@ -68,8 +75,8 @@ export const ORD_RUNG: Rung = {
   // v2: the rung fidelity is τ_sym (chance-corrected, direction-symmetric), floored at the
   // carrier-unit legibility scale. v2.2: on angle carriers this stays the RAW form over atan2
   // values — order across the ±π cut misreads locally (documented limitation, behavior unchanged).
-  fDiff: (c, v, cfg, unit, w) =>
-    tauSym(c, v, cfg.T, spreadFloorFor(unit, cfg), cfg.eps.absSmooth, cfg.eps.corrVar, w),
+  fDiff: (c, v, cfg, unit, w, angleKind) =>
+    tauSym(c, v, cfg.T, spreadFloorFor(unit, cfg, angleKind), cfg.eps.absSmooth, cfg.eps.corrVar, w),
   fExact: (c, v, _cfg, _unit, w) => tauSymExact(c, v, w),
 };
 
@@ -146,12 +153,13 @@ export function rewardValue(
   cfg: Config,
   unit: UnitClass,
   w?: Value[],
+  angleKind?: AngleKind,
 ): RewardValue {
   const rs = rungsForData(dataType);
   let total: Value = val(0);
   const rungs: RungValue[] = [];
   for (const r of rs) {
-    const f = r.fDiff(c, v, cfg, unit, w);
+    const f = r.fDiff(c, v, cfg, unit, w, angleKind);
     total = add(total, mul(val(r.weight(cfg)), f));
     rungs.push({ name: r.name, f });
   }
@@ -176,12 +184,13 @@ export function rewardExact(
   cfg: Config,
   unit: UnitClass,
   w?: ArrayLike<number>,
+  angleKind?: AngleKind,
 ): RewardExact {
   const rs = rungsForData(dataType);
   let total = 0;
   const rungs: RungExact[] = [];
   for (const r of rs) {
-    const f = r.fExact(c, v, cfg, unit, w);
+    const f = r.fExact(c, v, cfg, unit, w, angleKind);
     total += r.weight(cfg) * f;
     rungs.push({ name: r.name, f });
   }

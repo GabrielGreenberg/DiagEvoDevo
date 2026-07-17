@@ -48,13 +48,13 @@ function row(p: Partial<CarrierScore> & { id: string; label: string }): CarrierS
 function fakeBreakdown(): Breakdown {
   const salesRows = [
     row({ id: 'page.displacement.magnitude', label: 'length', aliases: ['frame.displacement.magnitude'] }),
-    row({ id: 'page.end.projPar', label: 'end x', signedTau: -0.9, q: 0.91 }),
-    row({ id: 'page.start.projPerp', label: 'start y', salience: 0.12, q: 0.05 }), // sub-legible → dim
+    row({ id: 'frame.hi.projPar', label: 'right x', signedTau: -0.9, q: 0.91 }),
+    row({ id: 'frame.lo.projPerp', label: 'lower y', salience: 0.12, q: 0.05 }), // sub-legible → dim
   ];
   const orderRows = [
     row({
-      id: 'page.start.projPar',
-      label: 'start x',
+      id: 'page.lo.projPar',
+      label: 'left x',
       stamp: ScaleType.Interval,
       q: 0.97,
       rungs: [{ name: 'ord', f: 0.97 }],
@@ -86,8 +86,8 @@ function fakeBreakdown(): Breakdown {
       { name: 'frozenDof', value: 0.4, weight: 0, weighted: 0 }, // weight 0 → hidden
     ],
     bonuses: { coincidence: 0, relationCoin: [], pairs: [] }, // disabled-term shape (core contract)
-    distinctCarriers: 16,
-    censusSize: 26,
+    distinctCarriers: 14, // sorted census 2026-07-17 (synthetic fixture mirrors the live counts)
+    censusSize: 24,
   };
 }
 
@@ -100,8 +100,8 @@ describe('score panel v2', () => {
       expect(html).not.toContain(banned);
     }
     expect(html).toContain('length');
-    expect(html).toContain('start x');
-    expect(html).toContain('end x');
+    expect(html).toContain('left x');
+    expect(html).toContain('right x');
   });
 
   it('shows salience chips, dims sub-legible rows, and badges merged page+frame carriers', () => {
@@ -111,7 +111,7 @@ describe('score panel v2', () => {
     expect(rows.length).toBe(4);
     const dim = rows.filter((r) => r.classList.contains('dim'));
     expect(dim.length).toBe(1);
-    expect(dim[0]!.querySelector('.cname')!.textContent).toContain('start y');
+    expect(dim[0]!.querySelector('.cname')!.textContent).toContain('lower y');
     expect(dim[0]!.querySelector('.salchip')!.textContent).toBe('0.12');
     const badges = [...root.querySelectorAll('.cbadge')];
     expect(badges.length).toBe(1); // only the aliased carrier
@@ -126,7 +126,7 @@ describe('score panel v2', () => {
     expect(salesRow.querySelectorAll('.minifill.rung-int').length).toBe(1);
     expect(salesRow.querySelectorAll('.minifill.rung-ratio').length).toBe(1);
     expect(salesRow.textContent).toContain('↑0.93');
-    const reversed = [...root.querySelectorAll('.crow')][1]!; // end x, signedTau −0.9
+    const reversed = [...root.querySelectorAll('.crow')][1]!; // right x, signedTau −0.9
     expect(reversed.textContent).toContain('↓0.90');
     // ordinal relation: exactly ONE rung bar (height-capped by the data)
     const orderRow = [...root.querySelectorAll('.crow')][3]!;
@@ -142,8 +142,8 @@ describe('score panel v2', () => {
       status: 'running · 1 converged · 2 capped',
     });
     expect(root.querySelector('.qualbar')!.getAttribute('style')).toContain('86.0%');
-    // q ≥ 0.9 in any relation: length (.95), end x (.91), start x (.97) = 3 distinct of 16
-    expect(root.textContent).toContain('3/16');
+    // q ≥ 0.9 in any relation: length (.95), right x (.91), left x (.97) = 3 distinct of 14
+    expect(root.textContent).toContain('3/14');
     // penalty rows: only weight > 0 terms, labeled data-ink
     const pens = [...root.querySelectorAll('.penrow')];
     expect(pens.length).toBe(1);
@@ -181,9 +181,9 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
       ],
       // sorted by contribution, best first; ≤ 4 per relation, > 0.01 only (core truncation)
       pairs: [
-        { key: 'sales', a: 'end.y', b: 'len', aLabel: 'end y', bLabel: 'length', eq: 0.98, contribution: 0.75 },
-        { key: 'sales', a: 'rise', b: 'len', aLabel: 'rise', bLabel: 'length', eq: 0.91, contribution: 0.6 },
-        { key: 'order', a: 'start.x', b: 'end.x', aLabel: 'start x', bLabel: 'end x', eq: 1.0, contribution: 0.32 },
+        { key: 'sales', a: 'hi.y', b: 'len', aLabel: 'upper y', bLabel: 'length', eq: 0.98, contribution: 0.75 },
+        { key: 'sales', a: 'rise', b: 'len', aLabel: '|rise|', bLabel: 'length', eq: 0.91, contribution: 0.6 },
+        { key: 'order', a: 'lo.x', b: 'hi.x', aLabel: 'left x', bLabel: 'right x', eq: 1.0, contribution: 0.32 },
       ],
     };
     return b;
@@ -233,12 +233,12 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
     const order = sections[1]!;
     const salesLine = sales.querySelector('.coinline')!;
     expect(salesLine.textContent).toContain('coincident:');
-    expect(salesLine.textContent).toContain('end y ≡ length 0.98');
-    expect(salesLine.textContent).toContain('rise ≡ length 0.91');
+    expect(salesLine.textContent).toContain('upper y ≡ length 0.98');
+    expect(salesLine.textContent).toContain('|rise| ≡ length 0.91');
     // ADVERSARIAL: the order relation's pair must NOT leak into the sales line (key filter)
-    expect(salesLine.textContent).not.toContain('start x');
+    expect(salesLine.textContent).not.toContain('left x');
     const orderLine = order.querySelector('.coinline')!;
-    expect(orderLine.textContent).toContain('start x ≡ end x 1.00');
+    expect(orderLine.textContent).toContain('left x ≡ right x 1.00');
     expect(orderLine.textContent).not.toContain('length');
   });
 
@@ -258,10 +258,10 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
       coincidenceMode: 'strong',
     });
     const salesLine = root.querySelectorAll('.coinline')[0]!;
-    expect(salesLine.textContent).toContain('end y ≡ length 0.98 · ink 0.97');
-    expect(salesLine.textContent).toContain('rise ≡ length 0.91 · ink 0.12'); // shown even when low
+    expect(salesLine.textContent).toContain('upper y ≡ length 0.98 · ink 0.97');
+    expect(salesLine.textContent).toContain('|rise| ≡ length 0.91 · ink 0.12'); // shown even when low
     const orderLine = root.querySelectorAll('.coinline')[1]!;
-    expect(orderLine.textContent).toContain('start x ≡ end x 1.00');
+    expect(orderLine.textContent).toContain('left x ≡ right x 1.00');
     expect(orderLine.textContent).not.toContain('ink'); // no fabricated overlap on fallback pairs
   });
 

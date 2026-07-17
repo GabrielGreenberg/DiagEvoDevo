@@ -13,6 +13,7 @@ import type { Figure } from '../figure';
 import { loudGoldenBarChart, pageGoldenBarChart } from '../fixtures';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { gradcheckBuild } from '../autograd/gradcheck';
+import { mulberry32, uniform } from '../rng';
 import { buildLeaves } from '../gradient';
 import { scoreValue, scoreExact } from '../score';
 import { offPageInk } from './offPageInk';
@@ -118,7 +119,13 @@ describe('offPageInk (Value twin + gradient)', () => {
   it('gradchecks through the FULL score tape at weight 0.5 on a straddling figure', () => {
     const frame = frameFromConfig(cfg);
     const page = pageFromConfig(cfg);
+    // Jittered (the suite's full-score gradcheck convention): exactly-vertical bars sit ON the
+    // axial tilt's ±π branch cut (sorted census: θ_ax's cut relocated to the vertical), where FD
+    // straddles a genuine raw-value discontinuity of the θ_ax consumers and AD=FD is undefined.
+    // This test targets offPageInk's gradient, so it tests off the cut.
+    const rng = mulberry32(31);
     const f = shift(loudGoldenBarChart(data), 40, 20);
+    for (let i = 0; i < f.length; i++) f[i] = f[i]! + uniform(rng, -0.5, 0.5);
     const rep = gradcheckBuild(
       (leaves) => scoreValue(leaves, data, cfg, frame, page).total,
       Array.from(f),

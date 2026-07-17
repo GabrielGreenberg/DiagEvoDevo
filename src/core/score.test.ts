@@ -56,12 +56,13 @@ describe('score v2: AUDIT REGRESSION GATE — golden bars beat every winning deg
 });
 
 describe('score v2 (comprehensive): distinct-carrier matrix', () => {
-  it('BOTH relations scored vs all 16 distinct carriers (v2.2: ratio ≤ cyclic restored); counts come from carriers(cfg)', () => {
+  it('BOTH relations scored vs all 14 distinct carriers (sorted census); counts come from carriers(cfg)', () => {
+    // REPINNED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §2): 24 live → 14 distinct.
     const b = scoreExact(golden, data);
-    expect(b.relations.find((r) => r.key === 'sales')!.carriers.length).toBe(16);
-    expect(b.relations.find((r) => r.key === 'order')!.carriers.length).toBe(16);
+    expect(b.relations.find((r) => r.key === 'sales')!.carriers.length).toBe(14);
+    expect(b.relations.find((r) => r.key === 'order')!.carriers.length).toBe(14);
     expect(b.distinctCarriers).toBe(carriers(config).length);
-    expect(b.distinctCarriers).toBe(16);
+    expect(b.distinctCarriers).toBe(14);
     expect(b.censusSize).toBe(REGISTRY.size);
     expect(Number.isFinite(b.reward)).toBe(true);
   });
@@ -76,8 +77,9 @@ describe('score v2 (comprehensive): distinct-carrier matrix', () => {
     expect(len.rungs.map((r) => r.name)).toEqual(['ord', 'int', 'ratio']);
     expect(len.signedTau).toBeGreaterThan(0.9); // lengths INCREASE with sales → ↑ direction
     // order carriers: x positions run ↑ with the labels
-    const startX = rel(golden, 'order').carriers.find((c) => c.label === 'start x')!;
-    expect(startX.signedTau).toBeCloseTo(1, 9);
+    // (sorted census, compile-fix only: 'start x' left the census — 'mid x' is the univocal x)
+    const midX = rel(golden, 'order').carriers.find((c) => c.label === 'mid x')!;
+    expect(midX.signedTau).toBeCloseTo(1, 9);
     // a mirrored encoding shows ↓: bars at DECREASING x
     const mirrored = cloneFigure(golden);
     for (let i = 0; i < 12; i++) {
@@ -85,13 +87,13 @@ describe('score v2 (comprehensive): distinct-carrier matrix', () => {
       mirrored[b] = 120 - golden[b]!;
       mirrored[b + 2] = 120 - golden[b + 2]!;
     }
-    const mStartX = scoreExact(mirrored, data).relations.find((r) => r.key === 'order')!
-      .carriers.find((c) => c.label === 'start x')!;
-    expect(mStartX.signedTau).toBeCloseTo(-1, 9);
-    expect(mStartX.q).toBeGreaterThan(0.85); // and it still EARNS: reversed axes are legible
+    const mMidX = scoreExact(mirrored, data).relations.find((r) => r.key === 'order')!
+      .carriers.find((c) => c.label === 'mid x')!;
+    expect(mMidX.signedTau).toBeCloseTo(-1, 9);
+    expect(mMidX.q).toBeGreaterThan(0.85); // and it still EARNS: reversed axes are legible
   });
 
-  it('golden bars make MULTIPLE carriers track sales (length AND rise AND end y)', () => {
+  it('golden bars make MULTIPLE carriers track sales (length AND |rise| AND upper y)', () => {
     const sales = rel(golden, 'sales');
     const tracking = sales.carriers.filter((c) => c.q >= 0.7);
     expect(tracking.length).toBeGreaterThanOrEqual(3);
@@ -138,12 +140,12 @@ describe('score v2: carrier toggles (cfg.carriers.disabled) — the census shrin
         expect(c.aliases).not.toContain('frame.displacement.magnitude');
       }
     }
-    // counts shrink together: distinct census, sales candidates, order candidates
-    expect(off.distinctCarriers).toBe(15);
-    expect(off.relations.find((r) => r.key === 'sales')!.carriers.length).toBe(15);
-    expect(off.relations.find((r) => r.key === 'order')!.carriers.length).toBe(15);
+    // counts shrink together: distinct census, sales candidates, order candidates (14 − length)
+    expect(off.distinctCarriers).toBe(13);
+    expect(off.relations.find((r) => r.key === 'sales')!.carriers.length).toBe(13);
+    expect(off.relations.find((r) => r.key === 'order')!.carriers.length).toBe(13);
     // EXACT consistency: each relation's new LSE equals the LSE over the base qs minus the
-    // disabled row — i.e. the mean's N really became N−1 (nothing hardcodes 12/16)
+    // disabled row — i.e. the mean's N really became N−1 (nothing hardcodes 12/14)
     for (const key of ['sales', 'order'] as const) {
       const baseQs = base.relations
         .find((r) => r.key === key)!
@@ -166,7 +168,7 @@ describe('score v2: carrier toggles (cfg.carriers.disabled) — the census shrin
       data,
       withOff(['page.displacement.magnitude', 'frame.midpoint.angle']),
     );
-    // Reconstruct ink from the breakdown itself: mean_m s_m·(1 − smoothmax_R q_m(R)) over the 14
+    // Reconstruct ink from the breakdown itself: mean_m s_m·(1 − smoothmax_R q_m(R)) over the 12
     // ACTIVE carriers (order is commensurable with every stamp, so its rows list all of them).
     const cells = new Map<string, { sal: number; qs: number[] }>();
     for (const r of off.relations) {
@@ -176,7 +178,7 @@ describe('score v2: carrier toggles (cfg.carriers.disabled) — the census shrin
         cells.set(c.id, cell);
       }
     }
-    expect(cells.size).toBe(14);
+    expect(cells.size).toBe(12);
     let ink = 0;
     for (const { sal, qs } of cells.values()) ink += sal * (1 - lseMeanN(qs, config.aggregation.beta));
     ink /= cells.size;
@@ -185,7 +187,7 @@ describe('score v2: carrier toggles (cfg.carriers.disabled) — the census shrin
 
   it('EMPTY-relation guard: disabling ALL sales-commensurable carriers zeroes sales — no NaN, quality stays honest', () => {
     // v2.2: under the DEFAULT geometry sales is commensurable with every distinct carrier (ratio ∪
-    // cyclic = all 16), so emptying sales would empty order too. A SHIFTED frame (origin ≠ 0)
+    // cyclic = all 14), so emptying sales would empty order too. A SHIFTED frame (origin ≠ 0)
     // unmerges the page point projections, which stay INTERVAL-stamped — order can read them,
     // sales cannot. Disabling every ratio+cyclic carrier there empties sales while order survives.
     const shifted: Config = { ...config, frame: { ...config.frame, origin: [10, 0] } };
@@ -242,13 +244,13 @@ describe('score v2: carrier toggles (cfg.carriers.disabled) — the census shrin
     // a NON-fixed reading still toggles in fixed mode (the guard is per-carrier, not global):
     // the ink census M shrinks by one
     const c = scoreExact(golden, data, withOff(['frame.midpoint.angle'], fixed));
-    expect(c.distinctCarriers).toBe(15);
+    expect(c.distinctCarriers).toBe(13);
   });
 });
 
 describe('score v2: LSE monotonicity (division of labor without losing "more matches wins")', () => {
   it('adding a matching carrier RAISES the relation: vertical bars > same-length random-angle bars', () => {
-    // random-orientation bars: |displacement| = k·value (length matches) but rise/end-y do NOT
+    // random-orientation bars: |displacement| = k·value (length matches) but |rise|/upper-y do NOT
     const lengthOnly = cloneFigure(golden);
     for (let i = 0; i < 12; i++) {
       const b = segBase(i);
@@ -275,22 +277,22 @@ describe('score v2: salience gate (audit defect 3: resolution-free fidelity)', (
     for (let i = 0; i < f.length; i++) f[i] = golden[i]! * k;
     return f;
   };
-  it('a sub-legible (sub-pixel) perfect figure earns ≈ 0 on every LENGTH-class carrier', () => {
+  it('a sub-legible (sub-pixel) perfect figure earns ≈ 0 on EVERY carrier (no angle residue left)', () => {
     const b = scoreExact(scaled(0.001), data); // spans ~0.1 page units ≪ θ_len
-    // BOTH relations keep only their angle-class residue (bearings are scale-free BY DESIGN — a
-    // uniform shrink preserves angular structure; θ_ang gates angle spread, not figure size).
-    // v2.2: sales includes the cyclic carriers now, so the invariant is stated PER LENGTH-CLASS
-    // carrier, exactly as it always was for order — no length reading survives the shrink.
+    // RE-DERIVED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §6): the old scale-free
+    // angle residue (fr·end angle q ≈ 0.48 — atan2(k·v, x) half-tracking sales) died with the
+    // DEFERRED endpoint bearings; the two surviving angle carriers are gated to dust on a shrink —
+    // tilt is constant on parallel bars (salience ≈ 1e-21) and fr·mid angle's W3.2 radius gate
+    // zeroes a bearing whose midpoint radius ≪ θ_bearing (salience ≈ 8.4e-5). Measured maxima:
+    // max q over ALL carriers 1.2e-5, sales aggregated 7.7e-6, quality 7.4e-6 — the invariant is
+    // now strictly stronger than the pre-census per-length-class form.
     for (const r of b.relations) {
       for (const c of r.carriers) {
-        if (c.id.includes('angle')) continue;
-        expect(c.q, `${r.key}:${c.id}`).toBeLessThan(0.02);
+        expect(c.q, `${r.key}:${c.id}`).toBeLessThan(1e-3);
       }
     }
-    // the surviving residue is honest scale-free structure: atan2(k·v, x) half-tracks sales
-    // (fr·end angle q ≈ 0.48, measured) — bounded well below a legible figure's relation
-    expect(b.relations.find((r) => r.key === 'sales')!.aggregated).toBeLessThan(0.3);
-    expect(b.quality).toBeLessThan(0.2); // was < 0.1 pre-v2.2: the delta IS the angle residue
+    expect(b.relations.find((r) => r.key === 'sales')!.aggregated).toBeLessThan(1e-3);
+    expect(b.quality).toBeLessThan(1e-3);
     expect(b.quality).toBeLessThan(scoreExact(golden, data).quality / 3); // and stays far below legible
   });
   it('growing the spread recovers the score monotonically (scale is NO LONGER a full symmetry)', () => {
@@ -341,10 +343,14 @@ describe('score v2: data-ink penalty (spuriousness, ON by default at 0.25)', () 
     expect(Math.abs(sv.penalty.data - scoreExact(golden, data).penalty)).toBeLessThan(0.01);
   });
   it('FIXED mode: loud meaningless variation on UNASSIGNED DOF pays ink (audit defect 10, fixed mode)', () => {
-    // Same encodings on the two configured carriers (start x preserved → order; length preserved →
+    // Same encodings on the two configured carriers (MID X preserved → order; length preserved →
     // sales) but randomized tilts and baselines: numerically perfect fixed-mode "bars" rendered as
     // pick-up-sticks. The data-ink mean runs over the FULL deduped carrier set M(cfg) even in fixed
     // mode, so the pick-up-sticks must pay strictly more spuriousness and score a lower total.
+    // RE-AUTHORED 2026-07-17 (sorted census): fixedCarriers.order is now mid x, so the messy
+    // variant is built CENTERED on each golden bar's x (mid x and length preserved EXACTLY —
+    // measured |Δreward| = 0, scratch/probe_census_repin.ts §6; the old build pinned the start,
+    // a stored-order convention that left the census).
     const rng = mulberry32(31);
     const messy = cloneFigure(golden);
     for (let i = 0; i < 12; i++) {
@@ -352,18 +358,20 @@ describe('score v2: data-ink penalty (spuriousness, ON by default at 0.25)', () 
       const len = Math.hypot(golden[b + 2]! - golden[b]!, golden[b + 3]! - golden[b + 1]!);
       const baseY = uniform(rng, -40, 40);
       const th = uniform(rng, 0, 2 * Math.PI);
-      messy[b + 1] = baseY; // random baseline (start x at b+0 untouched)
-      messy[b + 2] = golden[b]! + len * Math.cos(th); // random tilt, length preserved
+      const cx = golden[b]!; // golden bars are vertical: mid x = the shared x of both endpoints
+      messy[b] = cx - (len / 2) * Math.cos(th); // random tilt CENTERED on cx: mid x preserved
+      messy[b + 1] = baseY;
+      messy[b + 2] = cx + (len / 2) * Math.cos(th);
       messy[b + 3] = baseY + len * Math.sin(th);
     }
     const g = scoreExact(golden, data, fixed);
     const m = scoreExact(messy, data, fixed);
     const ink = (bd: typeof g): number => bd.penalties.find((p) => p.name === 'spuriousness')!.weighted;
     expect(m.reward).toBeCloseTo(g.reward, 9); // the two assigned carriers are IDENTICAL vectors
-    expect(ink(m)).toBeGreaterThan(ink(g) + 0.02); // …but the fabricated structure is charged
+    expect(ink(m)).toBeGreaterThan(ink(g) + 0.02); // …charged (measured Δink = 0.084, Δtotal = 0.097)
     expect(m.total).toBeLessThan(g.total - 0.02);
     // the penalty saw the full deduped set, not just the 2 assigned carriers
-    expect(g.distinctCarriers).toBe(16);
+    expect(g.distinctCarriers).toBe(14);
     // and the differentiable path agrees (the ink gradient exists on unassigned DOF in fixed mode)
     const sv = scoreValue(leavesOf(messy), data, fixed);
     expect(Math.abs(sv.penalty.data - m.penalty)).toBeLessThan(0.01);
@@ -407,9 +415,15 @@ describe('penalties: still compute sane values on hand-built contexts (cells opt
     data,
     cfg: config,
   };
-  it('frozenDof ≥ 0 and ≈ 0 for the golden (shared baseline + vertical); economy = 2', () => {
+  it('frozenDof ≥ 0 and SMALL for the golden (shared baseline + vertical); economy = 2', () => {
+    // RE-DERIVED 2026-07-17 (sorted census): frozenDof's baseline is now LOWER Y = smin(y₁, y₂),
+    // and the ε_sort tie blend leaves the grounded golden's lower y at −ε²-scale residues
+    // (≈ −1/(k·v) on the shortest bars), so Var(lower y) is no longer exactly 0. Measured
+    // 0.031408673147068314 (scratch/probe_census_repin.ts §6) vs 773.25 for random seed 7 —
+    // the golden's unassigned DOF are still visually frozen: assert ≪ 1, not bit-zero.
     expect(frozenDof.valueExact(golden, penCtx)).toBeGreaterThanOrEqual(0);
-    expect(frozenDof.valueExact(golden, penCtx)).toBeLessThan(1e-9);
+    expect(frozenDof.valueExact(golden, penCtx)).toBeLessThan(0.05);
+    expect(frozenDof.valueExact(golden, penCtx)).toBeLessThan(frozenDof.valueExact(seedToFigure(7), penCtx) / 1000);
     expect(economy.valueExact(golden, penCtx)).toBe(2);
   });
 });

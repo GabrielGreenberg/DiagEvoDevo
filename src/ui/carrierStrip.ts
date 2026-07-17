@@ -2,8 +2,9 @@
 //
 // The READINGS strip (carrier-toggle dashboard): one small toggle chip per DISTINCT carrier under
 // the configured geometry (registry.allCarriers — the unfiltered set, so an off reading stays
-// listed and can be turned back on), plain-English labels, grouped visually
-// (start · mid · end · displacement · angles).
+// listed and can be turned back on), plain-English labels, grouped visually by CHANNEL
+// (x · y · dist · extent · angles — the sorted census's reader-facing families: each sorted
+// channel reads lo → mid → hi, extent is the unsigned differential family |run|/|rise|/length).
 //
 // Semantics (exploration knob, see config.carriers):
 //   • clicking a chip toggles the reading in the PENDING disabled set, which PERSISTS in
@@ -31,15 +32,25 @@ export interface CarrierStripCallbacks {
   onToggleCarrier(id: string): void;
 }
 
-/** Display groups, in order. Angles are grouped by unit class; points by their part. */
-const GROUP_ORDER = ['start', 'mid', 'end', 'displacement', 'angles'] as const;
+/** Display groups, in order — the sorted census's reader-facing CHANNELS, not the storage parts:
+ *  x (left x · mid x · right x), y (lower y · mid y · upper y), dist (fr·near · fr·mid · fr·far),
+ *  extent (|run| · |rise| · length), angles (tilt · fr·mid angle) = 3/3/3/3/2 across 14 chips. */
+const GROUP_ORDER = ['x', 'y', 'dist', 'extent', 'angles'] as const;
 type GroupName = (typeof GROUP_ORDER)[number];
 
 function groupOf(c: Carrier): GroupName {
   if (c.unitClass === 'angle') return 'angles';
-  const part = c.measurement.part;
-  if (part === 'displacement') return 'displacement';
-  return part === 'midpoint' ? 'mid' : part; // 'start' | 'end'
+  const m = c.measurement;
+  if (m.part === 'displacement') return 'extent'; // |run| · |rise| · length
+  return m.reading === 'projPar' ? 'x' : m.reading === 'projPerp' ? 'y' : 'dist';
+}
+
+/** In-group display order: the sorted channels read lo → mid → hi (left x, mid x, right x, …);
+ *  extent reads |run| → |rise| → length; angles read tilt → fr·mid angle. */
+function rankOf(c: Carrier): number {
+  const m = c.measurement;
+  if (m.part === 'displacement') return { projPar: 0, projPerp: 1, magnitude: 2, angle: 0 }[m.reading];
+  return { lo: 0, midpoint: 1, hi: 2 }[m.part] + (c.unitClass === 'angle' ? 3 : 0);
 }
 
 const esc = (s: string): string =>
@@ -50,6 +61,7 @@ export function mountCarrierStrip(root: HTMLElement, cb: CarrierStripCallbacks):
   // disabled readings too). The geometry is fixed per app run, so this is computed once.
   const groups = new Map<GroupName, Carrier[]>(GROUP_ORDER.map((g) => [g, []]));
   for (const c of allCarriers(config)) groups.get(groupOf(c))!.push(c);
+  for (const list of groups.values()) list.sort((a, b) => rankOf(a) - rankOf(b));
 
   const groupHtml = GROUP_ORDER.map((g) => {
     const chips = groups

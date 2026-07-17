@@ -93,36 +93,50 @@ describe('equal weights cancel: a common-radius dial is invariant under the gate
 });
 
 describe('the visibility weight itself', () => {
+  // RE-TARGETED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §8): the endpoint
+  // bearings frame.{lo,hi}.angle are DEFERRED cells, so a parked START no longer feeds any
+  // bearing. The surviving gated cells are fr·mid angle (midpoint radius) and tilt (‖disp‖²).
   const data = seedToDataSet(1, config);
   const thetaB = config.salience.thetaBearing;
 
-  it('a start parked at the frame origin has weight ~0; far points ~1; tilt gates by length', () => {
+  it('a MIDPOINT parked at the frame origin has weight EXACTLY 0; far midpoints ~1; tilt gates by length', () => {
     const f = pageGoldenBarChart(data);
     const b = segBase(0);
-    f[b] = 0;
-    f[b + 1] = 0; // start at origin
-    const startAngle = REGISTRY.get('frame.start.angle')!;
-    const w = startAngle.visWeights!(f, thetaB);
-    expect(w[0]!).toBeLessThan(1e-9);
+    // translate segment 0 so its midpoint sits at the origin (the gate reads the midpoint radius)
+    const mx = (f[b]! + f[b + 2]!) / 2;
+    const my = (f[b + 1]! + f[b + 3]!) / 2;
+    f[b] = f[b]! - mx;
+    f[b + 1] = f[b + 1]! - my;
+    f[b + 2] = f[b + 2]! - mx;
+    f[b + 3] = f[b + 3]! - my;
+    const midAngle = REGISTRY.get('frame.midpoint.angle')!;
+    const w = midAngle.visWeights!(f, thetaB);
+    expect(w[0]!).toBeLessThan(1e-9); // measured exactly 0: ρ² = 0 at the origin
     // CENTERED page (2026-07-13): the golden spans x ∈ [−92, 92], so mid-index items sit NEAR the
     // origin (honestly gated!) — probe the far END of the row for the w ≈ 1 limit.
-    expect(w[11]!).toBeGreaterThan(0.98); // x ≈ +92: radius ≫ θ_b
+    expect(w[11]!).toBeGreaterThan(0.98); // x ≈ +92: midpoint radius ≫ θ_b (measured 0.9971)
     const tilt = REGISTRY.get('page.displacement.angle')!;
-    const g = Float64Array.from(f);
-    g[b + 2] = g[b]!; // collapse segment 0
-    g[b + 3] = g[b + 1]!;
+    const g = pageGoldenBarChart(data);
+    const b0 = segBase(0);
+    g[b0 + 2] = g[b0]!; // collapse segment 0
+    g[b0 + 3] = g[b0 + 1]!;
     const wt = tilt.visWeights!(g, thetaB);
-    expect(wt[0]!).toBeLessThan(1e-9);
+    expect(wt[0]!).toBeLessThan(1e-9); // ‖disp‖² = 0: a collapsed mark's tilt carries no weight
     expect(wt[6]!).toBeGreaterThan(0.9); // a tall bar's tilt is clearly readable (v[6] = 1000)
   });
 
   it('length-class readings expose NO weight extractor (ungated by construction)', () => {
-    expect(REGISTRY.get('page.end.projPerp')!.visWeights).toBeUndefined();
+    expect(REGISTRY.get('frame.hi.projPerp')!.visWeights).toBeUndefined(); // a sorted length-class cell
     expect(REGISTRY.get('page.displacement.magnitude')!.visWeights).toBeUndefined();
   });
 });
 
 describe('THE CLIFF IS CLOSED: the score is continuous through an origin-parked mark', () => {
+  // RE-DERIVED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §8): the atan2
+  // singularity now lives where a surviving bearing's part vector vanishes — the MIDPOINT at the
+  // frame origin (fr·mid angle). The old test parked a START point, which no longer feeds any
+  // bearing (endpoint bearings are deferred cells). Parking = translating segment 0 so its
+  // midpoint sits exactly on the origin.
   const data = seedToDataSet(1, config);
   const cfg: Config = { ...config, penalties: { ...config.penalties, offPageInk: 0.5 } };
   const frame = frameFromConfig(cfg);
@@ -131,20 +145,31 @@ describe('THE CLIFF IS CLOSED: the score is continuous through an origin-parked 
   const originParked = (): Float64Array => {
     const f = pageGoldenBarChart(data, cfg);
     const b = segBase(0);
-    f[b] = 0;
-    f[b + 1] = 0; // the exploit configuration that stalled the polish
+    const mx = (f[b]! + f[b + 2]!) / 2;
+    const my = (f[b + 1]! + f[b + 3]!) / 2;
+    f[b] = f[b]! - mx;
+    f[b + 1] = f[b + 1]! - my; // midpoint exactly at the origin: fr·mid angle's atan2(0,0) config
+    f[b + 2] = f[b + 2]! - mx;
+    f[b + 3] = f[b + 3]! - my;
     return f;
+  };
+
+  /** Translate segment 0 rigidly by (dx, dy) — moves the midpoint off the origin by exactly that. */
+  const nudged = (at: Float64Array, dx: number, dy: number): Float64Array => {
+    const off = Float64Array.from(at);
+    const b = segBase(0);
+    off[b] = off[b]! + dx;
+    off[b + 1] = off[b + 1]! + dy;
+    off[b + 2] = off[b + 2]! + dx;
+    off[b + 3] = off[b + 3]! + dy;
+    return off;
   };
 
   it('exact score moves O(δ) through the origin, not O(0.01) (was −0.016 at δ = 1e-10)', () => {
     const at = originParked();
-    const off = Float64Array.from(at);
-    const b = segBase(0);
-    off[b] = 1e-6;
-    off[b + 1] = 1e-6;
     const sAt = scoreExact(at, data, cfg, frame, page).total;
-    const sOff = scoreExact(off, data, cfg, frame, page).total;
-    expect(Math.abs(sOff - sAt)).toBeLessThan(1e-4);
+    const sOff = scoreExact(nudged(at, 1e-6, 1e-6), data, cfg, frame, page).total;
+    expect(Math.abs(sOff - sAt)).toBeLessThan(1e-4); // measured ≤ 1.4e-8 (probe §8)
   });
 
   it('and in every direction of departure, not just one', () => {
@@ -156,11 +181,7 @@ describe('THE CLIFF IS CLOSED: the score is continuous through an origin-parked 
       [-1e-6, 1e-6],
       [-1e-6, -1e-6],
     ] as const) {
-      const off = Float64Array.from(at);
-      const b = segBase(0);
-      off[b] = dx;
-      off[b + 1] = dy;
-      const sOff = scoreExact(off, data, cfg, frame, page).total;
+      const sOff = scoreExact(nudged(at, dx, dy), data, cfg, frame, page).total;
       expect(Math.abs(sOff - sAt)).toBeLessThan(1e-4);
     }
   });
@@ -170,12 +191,16 @@ describe('THE CLIFF IS CLOSED: the score is continuous through an origin-parked 
     // sitting exactly on y = 0 put central FD astride pre-existing smoothed folds where relative-
     // L2 is ill-posed (gradient norm ≈ 0). The weighted forms' AD is separately certified to
     // relL2 ~ 1e-10 by the unit-level gradchecks above; this test covers the full-tape THREADING
-    // with the gate region exercised (segment 0's start within 1 pu of the origin).
+    // with the gate region exercised (segment 0's MIDPOINT within 1 pu of the origin).
     const rng = mulberry32(21);
     const f = Float64Array.from(pageGoldenBarChart(data, cfg), (x) => x + uniform(rng, -2, 2));
     const b = segBase(0);
-    f[b] = 0.5;
-    f[b + 1] = 0.3;
+    const mx = (f[b]! + f[b + 2]!) / 2;
+    const my = (f[b + 1]! + f[b + 3]!) / 2;
+    f[b] = f[b]! + (0.5 - mx);
+    f[b + 1] = f[b + 1]! + (0.3 - my); // midpoint at (0.5, 0.3): in the gate region, off the exact fold
+    f[b + 2] = f[b + 2]! + (0.5 - mx);
+    f[b + 3] = f[b + 3]! + (0.3 - my);
     const rep = gradcheckBuild(
       (leaves) => scoreValue(leaves, data, cfg, frame, page).total,
       Array.from(f),
@@ -186,16 +211,20 @@ describe('THE CLIFF IS CLOSED: the score is continuous through an origin-parked 
 
   it('the gate introduces no NEW Value/exact divergence (differential lockstep)', () => {
     // V and E totals differ by design (ordinal surrogate vs exact Kendall, ~0.05 at T = 0.1);
-    // the invariant is that the origin-parked figure's V/E gap equals the clean figure's.
+    // the invariant is that the origin-parked figure's V/E gap stays the same ORDER as the clean
+    // figure's — the gate itself is exactly shared by both paths.
     const clean = pageGoldenBarChart(data, cfg);
     const parked = originParked();
     const gap = (f: Float64Array): number =>
       scoreExact(f, data, cfg, frame, page).total -
       scoreValue(buildLeaves(f), data, cfg, frame, page).total.data;
-    // 5e-3: parking seg 0 at the origin from the centered-page golden moves it ~92 pu (vs ~4 on
-    // the old corner page) — a larger figure change, a slightly larger surrogate-slack shift;
-    // still ~10× below the ~0.05 systematic gap this test guards.
-    expect(Math.abs(gap(parked) - gap(clean))).toBeLessThan(5e-3);
+    // RE-MEASURED 2026-07-17 (probe §8): |Δgap| = 1.033e-2. Parking seg 0's midpoint at the
+    // origin from the centered-page golden moves the whole segment ~92 pu — the ordinal
+    // surrogate's slack shifts with that large figure change (both paths still share the gate
+    // bit-for-bit; the shift is the tanh-vs-Kendall fork, not the gate). Bound 2e-2: ~2.5× below
+    // the ~0.05 systematic gap this test guards (the pre-census 5e-3 documented the smaller
+    // start-parking figure change).
+    expect(Math.abs(gap(parked) - gap(clean))).toBeLessThan(2e-2);
   });
 });
 
