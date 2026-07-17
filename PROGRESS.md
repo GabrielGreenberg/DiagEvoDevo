@@ -10,6 +10,32 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### Orientation neutrality — implementation session (2026-07-16, IN PROGRESS)
+Implementing `handoffs/2026-07-16-orientation-neutral-census-design.md` in worktree
+`orientation-neutral-census` (baseline = main checkout state incl. the uncommitted basin-hop
+milestone; `npm run check` 470/470 green before any change).
+
+**Step 0 — the artifact, measured (probe BEFORE code; `scripts/probe_orientation_artifact.ts`,
+K=64 seeded label-subsets/figure, certified objective strong/0.2 + offPageInk 0.5):**
+- Goldens: spread 0.256–0.380 = **18.6–27.7% of stored total** (mean |Δ| 0.24–0.36); headline
+  champion: spread 0.427 = **27.3%** (mean |Δ| 0.388). Random figures swing 0.15–0.38 absolute
+  and GAIN up to +0.31 from lucky relabelings. Stored labeling is the best of all sampled
+  labelings for every golden and the champion — evolved figures already farm the label fiber.
+- Worst-scramble attribution = the predicted signature: signed `rise` fails F_ratio
+  sign-coherence (1→0), `end y` scrambles tips with zeros, the quiet `start y` wakes as a loud
+  carrier in both relations, data-ink shifts, the grounded coincidence stack partially dies.
+- **Design-note correction (probe falsified §1's global-swap claim):** the score is NOT ≈
+  invariant under swapping ALL segments at once — only the reward is (Δreward = 0 bit-exact on
+  the goldens). Two census members have no swapped twin: (a) coincidence eq() compares SIGNED
+  values, so the golden's 3-pair grounded stack (end y ≡ rise ≡ length) collapses to 1 pair
+  under the global swap (Δ −0.0173/−0.0263/−0.0184/−0.0269 on page+1/saturated/loud/champion);
+  (b) `tilt` shifts by π per swap (F_ord/F_ratio are not π-shift invariant; moves reward up to
+  ±0.06 on random figures). Both residuals are exactly what |rise|/|run| and axial tilt
+  eliminate — the fix subsumes the correction; the invariance gate covers the global swap too.
+- fp footnote: pre-existing non-associativity residues ~1e-25…1e-10 observed in global-swap
+  deltas (documenting per design §5). Champion's stored total under today's live config is
+  1.562907 vs the 1.5605257621835127 recorded in its JSON (config drift since the headline run).
+
 ### Concept session — orientation neutrality: the sorted census (2026-07-16, design only)
 DEFECT identified: the score reads stored start/end labels, but the drawn mark is an
 UNORIENTED stroke — relabeling endpoints changes the score while changing zero ink (the
