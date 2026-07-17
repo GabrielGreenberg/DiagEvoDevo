@@ -10,19 +10,25 @@
 // Per item i, each length-class reading's path is a page segment [A, B], derived STRUCTURALLY from
 // the reading's (anchor, part, reading) against the configured geometry (cfg.frame / cfg.page —
 // nothing is hard-coded to the v1 axes, so the map survives the movable frame, M8). With O the
-// frame origin, u the unit frame direction, w = perp(u), and P the item's start/mid/end point
+// frame origin, u the unit frame direction, w = perp(u), and P the item's midpoint
 // (v1 geometry in parentheses: O = (0,0), u = x̂, w = ŷ):
 //   • point projPar  ("x" of P):  A = O + ((P−O)·w)·w,  B = P   (the horizontal ruler at the
 //     point's height, out from the perp axis: A = (0, P_y), B = (P_x, P_y))
 //   • point projPerp ("y" of P):  A = O + ((P−O)·u)·u,  B = P   (the vertical plumb at the
 //     point's x, up from the frame axis: A = (P_x, 0), B = (P_x, P_y))
 //   • point magnitude (fr·dist):  A = O,                B = P   (the radial ruler)
-//   • disp magnitude (length):    A = start,            B = end (the segment's own ink)
-//   • disp projPar   (run):       A = start,            B = C   (the parallel leg of the dogleg)
-//   • disp projPerp  (rise):      A = C,                B = end (the perpendicular leg)
-//     with the dogleg CORNER C = start + ((end−start)·d)·d for the reading's anchor direction d —
-//     the CONVENTION: the parallel leg is walked FIRST, so C = (end_x, start_y) in v1, and a
-//     vertical bar's rise leg IS its ink (legitimately coincident with length, grounded or not).
+//   • disp magnitude (length):    A = start,            B = end (the segment's own ink — the
+//     UNORDERED {A,B}: pathOverlap's crossed pairing neutralizes orientation bit-exactly, so this
+//     stored-order use is exchange-safe and must NOT be sorted)
+//
+// TODO(census-2b): the SORTED-CENSUS paths are regenerated in the next phase — this file is a
+// compile-only, exchange-INVARIANT reduction until then:
+//   • lo/hi cells (left/right x, lower/upper y, near/far dist) → null (weak fallback). Next
+//     phase: the plumb/ruler/radial paths evaluated at the SOFT-SELECTED endpoint blend
+//     P_sel = ((s±t)·P₁ + (s∓t)·P₂)/(2s), t = r(P₁)−r(P₂), s = sabs(t) (symmetric weight form).
+//   • |run|/|rise| → null (weak fallback). Next phase: the displacement's axis shadow through
+//     the midpoint, [M − ½·sabs(p)·u, M + ½·sabs(p)·u] — the start-anchored dogleg convention is
+//     RETIRED (it consumed the stored endpoint order).
 // Readings with NO determinate linear ink-path return null and the strong pair falls back to the
 // weak formula (documented in config.bonuses.coincidence.mode):
 //   • angle readings — a bearing's ink is an ARC; its strong theory awaits arcs;
@@ -52,8 +58,12 @@ import type { Figure } from '../figure';
 import { segBase, SEG } from '../figure';
 import type { Page, PositedFrame } from '../frame';
 import { unit, perp } from '../frame';
-import type { Measurement, Part } from './types';
-import { anchorDir } from './readings';
+import type { Measurement } from './types';
+
+/** Internal point selector — STORAGE vocabulary for path construction. 'start'/'end' appear ONLY
+ *  in the exchange-safe length path (unordered {A,B} — see header); the census parts never name
+ *  them. TODO(census-2b): the soft-selected blend points replace this in the regeneration. */
+type PointSel = 'start' | 'end' | 'midpoint';
 
 // ── path types (page coordinates) ────────────────────────────────────────────────
 
@@ -125,13 +135,6 @@ export function strongOverlapN(
 
 // ── constant-folding helpers (keep the strong tape lean under axis-aligned geometry) ──
 
-/** p + t·d with folding of d ∈ {0, ±1} components (v1 doglegs cost 1 node, not 6). */
-function offsetPointV(p: Pt2V, t: Value, d: readonly [number, number]): Pt2V {
-  const comp = (pc: Value, dc: number): Value =>
-    dc === 0 ? pc : add(pc, dc === 1 ? t : mul(t, val(dc)));
-  return [comp(p[0], d[0]), comp(p[1], d[1])];
-}
-
 /** o + t·d on a CONSTANT origin, folded: a v1 plumb foot is [leaf-projection, val(0)]. */
 function axisPointV(o: readonly [number, number], t: Value, d: readonly [number, number]): Pt2V {
   const comp = (oc: number, dc: number): Value => {
@@ -160,28 +163,27 @@ function subConstV(x: Value, k: number): Value {
 export class MeasurementPathsValue {
   private readonly leaves: Value[];
   private readonly frame: PositedFrame;
-  private readonly page: Page;
   private readonly u: readonly [number, number]; // unit frame direction
   private readonly w: readonly [number, number]; // perp(u)
-  private points = new Map<Part, Pt2V[]>(); // per-item page coords of start/mid/end
-  private rels = new Map<Part, Pt2V[]>(); // P − O components (frame point readings)
-  private projs = new Map<string, Value[]>(); // `${part}|par` / `${part}|per` foot projections
-  private corners = new Map<string, Pt2V[]>(); // dogleg corners per anchor direction
+  private points = new Map<PointSel, Pt2V[]>(); // per-item page coords of start/mid/end
+  private rels = new Map<PointSel, Pt2V[]>(); // P − O components (frame point readings)
+  private projs = new Map<string, Value[]>(); // `${sel}|par` / `${sel}|per` foot projections
   private disps: Pt2V[] | null = null; // end − start components (shared with the ink gate)
   private dispSq: Value[] | null = null; // ‖disp‖² per item
   private gates = new Map<number, Value[]>(); // ink gate per θ_ink
   private byId = new Map<string, readonly PathV[] | null>(); // full per-carrier path arrays
 
-  constructor(leaves: Value[], frame: PositedFrame, page: Page) {
+  // _page: unused until the census-2b path regeneration (the retired dogleg was its only
+  // consumer); kept in the signature so call sites are stable across the phases.
+  constructor(leaves: Value[], frame: PositedFrame, _page: Page) {
     this.leaves = leaves;
     this.frame = frame;
-    this.page = page;
     this.u = unit(frame.direction);
     this.w = perp(this.u);
   }
 
-  private pointsOf(part: Part): Pt2V[] {
-    let pts = this.points.get(part);
+  private pointsOf(sel: PointSel): Pt2V[] {
+    let pts = this.points.get(sel);
     if (pts === undefined) {
       pts = new Array<Pt2V>(N_ITEMS);
       for (let i = 0; i < N_ITEMS; i++) {
@@ -191,34 +193,34 @@ export class MeasurementPathsValue {
         const ex = this.leaves[b + SEG.EX]!;
         const ey = this.leaves[b + SEG.EY]!;
         pts[i] =
-          part === 'start'
+          sel === 'start'
             ? [sx, sy]
-            : part === 'end'
+            : sel === 'end'
               ? [ex, ey]
               : [div(add(sx, ex), val(2)), div(add(sy, ey), val(2))];
       }
-      this.points.set(part, pts);
+      this.points.set(sel, pts);
     }
     return pts;
   }
 
-  private relsOf(part: Part): Pt2V[] {
-    let r = this.rels.get(part);
+  private relsOf(sel: PointSel): Pt2V[] {
+    let r = this.rels.get(sel);
     if (r === undefined) {
       const [ox, oy] = this.frame.origin;
-      r = this.pointsOf(part).map((p): Pt2V => [subConstV(p[0], ox), subConstV(p[1], oy)]);
-      this.rels.set(part, r);
+      r = this.pointsOf(sel).map((p): Pt2V => [subConstV(p[0], ox), subConstV(p[1], oy)]);
+      this.rels.set(sel, r);
     }
     return r;
   }
 
   /** (P−O)·u ('par') or (P−O)·w ('per') per item — a plumb foot's 1-D coordinate. */
-  private projOf(part: Part, which: 'par' | 'per'): Value[] {
-    const key = `${part}|${which}`;
+  private projOf(sel: PointSel, which: 'par' | 'per'): Value[] {
+    const key = `${sel}|${which}`;
     let t = this.projs.get(key);
     if (t === undefined) {
       const d = which === 'par' ? this.u : this.w;
-      t = this.relsOf(part).map((rel) => dotV(rel[0], rel[1], d));
+      t = this.relsOf(sel).map((rel) => dotV(rel[0], rel[1], d));
       this.projs.set(key, t);
     }
     return t;
@@ -245,18 +247,6 @@ export class MeasurementPathsValue {
     return this.dispSq;
   }
 
-  private cornersOf(dir: readonly [number, number]): Pt2V[] {
-    const key = `${dir[0]}|${dir[1]}`;
-    let c = this.corners.get(key);
-    if (c === undefined) {
-      const starts = this.pointsOf('start');
-      const disps = this.dispsOf();
-      c = starts.map((s, i) => offsetPointV(s, dotV(disps[i]![0], disps[i]![1], dir), dir));
-      this.corners.set(key, c);
-    }
-    return c;
-  }
-
   /** The ink gate g_i = ‖disp_i‖²/(‖disp_i‖² + θ_ink²), shared across every pair of the eval. */
   inkGate(thetaInk: number): Value[] {
     let g = this.gates.get(thetaInk);
@@ -280,19 +270,22 @@ export class MeasurementPathsValue {
   private build(m: Measurement): readonly PathV[] | null {
     if (m.reading === 'angle') return null; // an arc, not a segment — strong theory pending
     if (m.part === 'displacement') {
-      const starts = this.pointsOf('start');
-      const ends = this.pointsOf('end');
       if (m.reading === 'magnitude') {
+        // the segment's own ink — UNORDERED {A,B}: pathOverlap neutralizes orientation bit-exactly
+        const starts = this.pointsOf('start');
+        const ends = this.pointsOf('end');
         return starts.map((s, i): PathV => ({ A: s, B: ends[i]! }));
       }
-      const dir = anchorDir(m.anchor, this.page.direction, this.frame.direction);
-      const corners = this.cornersOf(dir);
-      return m.reading === 'projPar'
-        ? starts.map((s, i): PathV => ({ A: s, B: corners[i]! }))
-        : corners.map((c, i): PathV => ({ A: c, B: ends[i]! }));
+      // TODO(census-2b): |run|/|rise| midpoint-cross paths (axis shadow through M) — the
+      // start-anchored dogleg is retired (stored-order consumer). Weak fallback until then.
+      return null;
+    }
+    if (m.part === 'lo' || m.part === 'hi') {
+      // TODO(census-2b): soft-selected endpoint blend paths (header). Weak fallback until then.
+      return null;
     }
     if (m.anchor === 'page') return null; // origin-free position: no ruler zero
-    const pts = this.pointsOf(m.part);
+    const pts = this.pointsOf('midpoint');
     const O = this.frame.origin;
     if (m.reading === 'magnitude') {
       const origin: Pt2V = [val(O[0]), val(O[1])];
@@ -301,7 +294,7 @@ export class MeasurementPathsValue {
     // plumb feet: projPar starts on the PERP axis (A = O + per·w), projPerp on the PAR axis
     const which = m.reading === 'projPar' ? 'per' : 'par';
     const axis = m.reading === 'projPar' ? this.w : this.u;
-    const t = this.projOf(m.part, which);
+    const t = this.projOf('midpoint', which);
     return pts.map((p, i): PathV => ({ A: axisPointV(O, t[i]!, axis), B: p }));
   }
 }
@@ -311,28 +304,27 @@ export class MeasurementPathsValue {
 export class MeasurementPathsExact {
   private readonly figure: Figure;
   private readonly frame: PositedFrame;
-  private readonly page: Page;
   private readonly u: readonly [number, number];
   private readonly w: readonly [number, number];
   private byId = new Map<string, readonly PathN[] | null>();
   private gates = new Map<number, Float64Array>();
 
-  constructor(figure: Figure, frame: PositedFrame, page: Page) {
+  // _page: see the Value twin's constructor note (census-2b).
+  constructor(figure: Figure, frame: PositedFrame, _page: Page) {
     this.figure = figure;
     this.frame = frame;
-    this.page = page;
     this.u = unit(frame.direction);
     this.w = perp(this.u);
   }
 
-  private point(i: number, part: Part): Pt2N {
+  private point(i: number, sel: PointSel): Pt2N {
     const b = segBase(i);
     const sx = this.figure[b + SEG.SX]!;
     const sy = this.figure[b + SEG.SY]!;
     const ex = this.figure[b + SEG.EX]!;
     const ey = this.figure[b + SEG.EY]!;
-    if (part === 'start') return [sx, sy];
-    if (part === 'end') return [ex, ey];
+    if (sel === 'start') return [sx, sy];
+    if (sel === 'end') return [ex, ey];
     return [(sx + ex) / 2, (sy + ey) / 2];
   }
 
@@ -365,24 +357,18 @@ export class MeasurementPathsExact {
     if (m.reading === 'angle') return null;
     const out: PathN[] = new Array<PathN>(N_ITEMS);
     if (m.part === 'displacement') {
-      const dir = anchorDir(m.anchor, this.page.direction, this.frame.direction);
+      if (m.reading !== 'magnitude') return null; // TODO(census-2b): |run|/|rise| midpoint-cross paths
       for (let i = 0; i < N_ITEMS; i++) {
-        const s = this.point(i, 'start');
-        const e = this.point(i, 'end');
-        if (m.reading === 'magnitude') {
-          out[i] = { A: s, B: e };
-          continue;
-        }
-        const t = (e[0] - s[0]) * dir[0] + (e[1] - s[1]) * dir[1];
-        const c: Pt2N = [s[0] + t * dir[0], s[1] + t * dir[1]];
-        out[i] = m.reading === 'projPar' ? { A: s, B: c } : { A: c, B: e };
+        // the segment's own ink — UNORDERED {A,B} (exchange-safe via pathOverlap's crossed pairing)
+        out[i] = { A: this.point(i, 'start'), B: this.point(i, 'end') };
       }
       return out;
     }
+    if (m.part === 'lo' || m.part === 'hi') return null; // TODO(census-2b): soft-selected blends
     if (m.anchor === 'page') return null;
     const O = this.frame.origin;
     for (let i = 0; i < N_ITEMS; i++) {
-      const p = this.point(i, m.part);
+      const p = this.point(i, 'midpoint');
       if (m.reading === 'magnitude') {
         out[i] = { A: [O[0], O[1]], B: p };
         continue;

@@ -31,15 +31,16 @@ export interface CarrierStripCallbacks {
   onToggleCarrier(id: string): void;
 }
 
-/** Display groups, in order. Angles are grouped by unit class; points by their part. */
-const GROUP_ORDER = ['start', 'mid', 'end', 'displacement', 'angles'] as const;
+/** Display groups, in order. Angles are grouped by unit class; points by their part.
+ *  TODO(census-2b): regenerate the grouping/labels properly for the sorted census. */
+const GROUP_ORDER = ['lo', 'mid', 'hi', 'displacement', 'angles'] as const;
 type GroupName = (typeof GROUP_ORDER)[number];
 
 function groupOf(c: Carrier): GroupName {
   if (c.unitClass === 'angle') return 'angles';
   const part = c.measurement.part;
   if (part === 'displacement') return 'displacement';
-  return part === 'midpoint' ? 'mid' : part; // 'start' | 'end'
+  return part === 'midpoint' ? 'mid' : part; // 'lo' | 'hi'
 }
 
 const esc = (s: string): string =>

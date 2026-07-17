@@ -204,8 +204,9 @@ function characterize(figure: Figure, b: Breakdown): Characterization {
     .filter((c) => c.salience >= SALIENT && c.cellF >= RUNG_TARGET)
     .sort((a, b2) => b2.cellF - a.cellF);
   const isLength = (id: string): boolean => id.includes('displacement.magnitude');
+  // TODO(census-2b): re-derive the characterization vocabulary with the acceptance re-certification.
   const isPosition = (id: string): boolean =>
-    id.includes('.start.') || id.includes('.end.') || id.includes('.midpoint.');
+    id.includes('.lo.') || id.includes('.hi.') || id.includes('.midpoint.');
   const lenPosPair =
     salesRedundancy.some((c) => isLength(c.id)) && salesRedundancy.some((c) => isPosition(c.id));
 

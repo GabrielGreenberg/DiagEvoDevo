@@ -31,34 +31,40 @@
 // else the two forms are the same formula (Value vs number), pinned by tests.
 
 import { Value, val, add, sub, mul, div, neg, exp, log, sigmoid, sqrt, maxConst, sin, cos } from '../autograd/engine';
-import { mean, variance, covariance, r2, sum as vsum, wmean, wvariance, wcovariance } from '../autograd/ops';
+import {
+  mean,
+  variance,
+  covariance,
+  r2,
+  sum as vsum,
+  wmean,
+  wvariance,
+  wcovariance,
+  smoothAbsSq,
+  smoothMin,
+  smoothMinN,
+  smoothMax,
+  smoothMaxN,
+} from '../autograd/ops';
 import { meanN, varianceN, wmeanN, wvarianceN, wcovarianceN } from '../statsN';
 
-// ── shared smooth helpers (composed from gradchecked primitives) ────────────────
+// ── shared smooth helpers ────────────────────────────────────────────────────────
+// The smooth-selection family (smoothAbs/smoothMin/smoothMax + exact twins) LIVES in
+// autograd/ops.ts since the sorted census (2026-07-16): the measurement layer consumes it and
+// must not import fidelity/. Re-exported here so the historical call sites (this file's fRatio /
+// tauSym, paths.pathOverlap, tests) are unchanged — same names, same already-squared-ε
+// convention, bit-identical formulas.
 
-/** Smooth |x| = sqrt(x² + ε): differentiable at the fold, → |x| as ε→0. */
-export function smoothAbs(x: Value, eps: number): Value {
-  return sqrt(add(mul(x, x), val(eps)));
-}
+/** Smooth |x| = sqrt(x² + ε): ε ALREADY SQUARED (house convention). Alias of ops.smoothAbsSq. */
+export const smoothAbs = smoothAbsSq;
+
+export { smoothMin, smoothMinN, smoothMax, smoothMaxN };
 
 /** spread(c) = sqrt(Var(c) + ε) — the carrier's scale (ε keeps sqrt' finite on constants).
  *  With per-item visibility weights (W3.2 radius gate) the variance is the WEIGHTED one: items
  *  the reader cannot resolve contribute no scale. */
 export function spreadOf(c: Value[], eps: number, w?: Value[]): Value {
   return sqrt(add(w ? wvariance(c, w) : variance(c), val(eps)));
-}
-
-/** Smooth min(a,b) = (a + b − smoothAbs(a−b, ε))/2: differentiable everywhere (at a = b the
- *  crossing is rounded by ε, biasing DOWN by at most √ε/2 — vanishing as ε→0). Used by the strong
- *  coincidence overlap kernel to pick the closer of the two path-endpoint pairings. */
-export function smoothMin(a: Value, b: Value, eps: number): Value {
-  return div(sub(add(a, b), smoothAbs(sub(a, b), eps)), val(2));
-}
-
-/** Exact twin of smoothMin (same rounded-crossing formula, NOT Math.min — lockstep by design). */
-export function smoothMinN(a: number, b: number, eps: number): number {
-  const d = a - b;
-  return (a + b - Math.sqrt(d * d + eps)) / 2;
 }
 
 /**

@@ -1,7 +1,7 @@
 // src/ui/glossary.ts
 //
 // The GLOSSARY panel: a read-only, newcomer-friendly key to every term the UI puts on screen — the
-// 16 readings, the score terms, the reinforcement controls, and the run vocabulary. It sits between
+// 14 readings, the score terms, the reinforcement controls, and the run vocabulary. It sits between
 // the Reinforcement panel and the Score panel, and reuses the Readings strip's fold mechanism
 // EXACTLY (a <details class="readings"> with the ▸/▾ summary; see carrierStrip.ts / index.html CSS)
 // so it looks and folds like its siblings. Collapsed by default (no `open` attribute).
@@ -36,27 +36,27 @@ export interface GlossaryGroup {
  */
 export const GLOSSARY: readonly GlossaryGroup[] = [
   {
+    // TODO(census-2b): polish these sorted-census glosses in the GUI regeneration pass.
     title: 'Readings',
     entries: [
-      // point positions — page and frame read the same vector here, so they show unprefixed
-      { term: 'start x', def: "How far right the segment's start point sits: its horizontal position, read like a mark on a ruler laid across the page." },
-      { term: 'start y', def: "How far up the segment's start point sits: its vertical position (page and frame agree here)." },
-      { term: 'mid x', def: "Horizontal position of the segment's midpoint along that same page-ruler." },
+      // sorted point positions — the reader sorts what is on the page, never the stored labels;
+      // page and frame read the same vector here, so they show unprefixed
+      { term: 'left x', def: 'The leftmost of the two ends: its horizontal position, read like a mark on a ruler laid across the page.' },
+      { term: 'right x', def: 'The rightmost of the two ends: its horizontal position on that same page-ruler.' },
+      { term: 'lower y', def: 'The lower of the two ends: its vertical position — a grounded bar plants this on the axis.' },
+      { term: 'upper y', def: "The upper of the two ends: its vertical position — an upward bar's tip height." },
+      { term: 'mid x', def: "Horizontal position of the segment's midpoint: the mark's one unambiguous x." },
       { term: 'mid y', def: "Vertical position of the segment's midpoint." },
-      { term: 'end x', def: "Horizontal position of the segment's far end." },
-      { term: 'end y', def: "Vertical position of the segment's far end." },
       // frame-anchored distances — straight-line from the frame's anchor (the origin flagpole)
-      { term: 'fr·start dist', def: "Straight-line distance from the frame's anchor point out to the start: how far the start is planted from the origin flagpole." },
+      { term: 'fr·near dist', def: "Straight-line distance from the frame's anchor point to the NEARER of the segment's two ends." },
       { term: 'fr·mid dist', def: "Straight-line distance from the frame's anchor point to the segment's midpoint." },
-      { term: 'fr·end dist', def: "Straight-line distance from the frame's anchor point to the segment's far end." },
-      // frame-anchored bearings — which way you'd point from the flagpole to face the part
-      { term: 'fr·start angle', def: "The bearing from the frame's anchor to the start point: which way you'd point to face it." },
+      { term: 'fr·far dist', def: "Straight-line distance from the frame's anchor point to the FARTHER end — the value carrier of rays and spokes." },
+      // frame-anchored bearing — which way you'd point from the flagpole to face the midpoint
       { term: 'fr·mid angle', def: "The bearing from the frame's anchor to the segment's midpoint." },
-      { term: 'fr·end angle', def: "The bearing from the frame's anchor to the segment's far end." },
-      // the segment's own displacement readings
-      { term: 'angle', def: "The segment's own tilt: the compass bearing the drawn line points along." },
-      { term: 'run', def: "How far the segment travels sideways from start to end — its horizontal extent." },
-      { term: 'rise', def: "How far the segment travels up or down from start to end — its vertical extent." },
+      // the segment's own displacement readings — unsigned/axial: a drawn stroke has no arrowhead
+      { term: 'tilt', def: "The segment's slant as an AXIS: a line read backwards is the same line, so a tilt and its 180° opposite are one reading." },
+      { term: '|run|', def: 'How far the segment spans sideways — its horizontal extent, unsigned.' },
+      { term: '|rise|', def: 'How far the segment spans up or down — its vertical extent, unsigned.' },
       { term: 'length', def: "The segment's total length: how long the drawn line is, end to end." },
     ],
   },
@@ -71,7 +71,7 @@ export const GLOSSARY: readonly GlossaryGroup[] = [
       { term: 'r² (linear fit)', def: "How close a reading is to a straight-line match with the data — 1 means it rises in perfect lockstep, offset allowed." },
       { term: '∝ (proportionality)', def: "Strict proportionality: the reading is the data times a single scale with no offset — true bar-chart behaviour." },
       { term: 'commensurable', def: "Two readings are commensurable when they are in the same units, so their numbers can be compared or set equal." },
-      { term: 'distinct carriers vs census', def: "The census is all 26 raw measurements; distinct carriers are the ~16 that read genuinely different things once exact duplicates are merged." },
+      { term: 'distinct carriers vs census', def: "The census is all 24 raw measurements; distinct carriers are the ~14 that read genuinely different things once exact duplicates are merged." },
       { term: 'data-ink penalty', def: "A cost for ink that carries no data: extra or wasted marks lower the score, rewarding lean diagrams." },
       { term: 'LSE / smooth-max', def: "A soft maximum: the best reading dominates the score, but extra matches that also agree still nudge it up." },
     ],

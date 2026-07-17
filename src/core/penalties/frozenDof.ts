@@ -16,8 +16,18 @@ import { getMeasurement } from '../measurements/registry';
 import { varianceN, circularVarN } from '../statsN';
 import type { Penalty, PenaltyContext } from './registry';
 
-const BASELINE = 'page.start.projPerp'; // start y-position = baseline height (a frozen DOF)
-const TILT = 'page.displacement.angle'; // segment tilt = orientation (a frozen DOF)
+// Sorted census (2026-07-16): the baseline is the LOWER-Y carrier — the exchange-invariant
+// "where the mark meets the ground" of upward bars (the old 'page.start.projPerp' consulted the
+// stored endpoint order; its raw value is a Breakdown leaf even at weight 0, so it fell under the
+// bit-exact exchange-invariance criterion). MIRROR-SYMMETRY DECISION (recorded, not implicit):
+// Var(lower y) alone is NOT closed under the global mirror c ↦ −c (lower y ↦ −upper y — a
+// set-level symmetry between distinct carriers), so a mirrored golden's frozenDof value differs
+// from the golden's. Accepted for this registered-but-off v1 form; enabling the weight later must
+// re-open the question (e.g. a mirror-symmetric combination of lower/upper y).
+const BASELINE = 'frame.lo.projPerp'; // lower y = baseline height (a frozen DOF)
+// The AXIAL tilt θ_ax (doubled angle): circularVar over θ_ax is automatically invariant under a
+// per-mark tilt ↦ tilt+π relabeling — the standard Mardia axial treatment.
+const TILT = 'page.displacement.angle'; // axial segment tilt = orientation (a frozen DOF)
 
 export const frozenDof: Penalty = {
   name: 'frozenDof',

@@ -76,8 +76,9 @@ describe('score v2 (comprehensive): distinct-carrier matrix', () => {
     expect(len.rungs.map((r) => r.name)).toEqual(['ord', 'int', 'ratio']);
     expect(len.signedTau).toBeGreaterThan(0.9); // lengths INCREASE with sales → ↑ direction
     // order carriers: x positions run ↑ with the labels
-    const startX = rel(golden, 'order').carriers.find((c) => c.label === 'start x')!;
-    expect(startX.signedTau).toBeCloseTo(1, 9);
+    // (sorted census, compile-fix only: 'start x' left the census — 'mid x' is the univocal x)
+    const midX = rel(golden, 'order').carriers.find((c) => c.label === 'mid x')!;
+    expect(midX.signedTau).toBeCloseTo(1, 9);
     // a mirrored encoding shows ↓: bars at DECREASING x
     const mirrored = cloneFigure(golden);
     for (let i = 0; i < 12; i++) {
@@ -85,10 +86,10 @@ describe('score v2 (comprehensive): distinct-carrier matrix', () => {
       mirrored[b] = 120 - golden[b]!;
       mirrored[b + 2] = 120 - golden[b + 2]!;
     }
-    const mStartX = scoreExact(mirrored, data).relations.find((r) => r.key === 'order')!
-      .carriers.find((c) => c.label === 'start x')!;
-    expect(mStartX.signedTau).toBeCloseTo(-1, 9);
-    expect(mStartX.q).toBeGreaterThan(0.85); // and it still EARNS: reversed axes are legible
+    const mMidX = scoreExact(mirrored, data).relations.find((r) => r.key === 'order')!
+      .carriers.find((c) => c.label === 'mid x')!;
+    expect(mMidX.signedTau).toBeCloseTo(-1, 9);
+    expect(mMidX.q).toBeGreaterThan(0.85); // and it still EARNS: reversed axes are legible
   });
 
   it('golden bars make MULTIPLE carriers track sales (length AND rise AND end y)', () => {

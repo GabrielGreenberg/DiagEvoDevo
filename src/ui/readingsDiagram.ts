@@ -15,53 +15,69 @@
 // <details> and attaches ONE delegated hover/focus listener; no store, no per-frame updates.
 
 import { config } from '../config';
+import { smoothMaxN, smoothMinN } from '../core/autograd/ops';
 import { allCarriers, type Carrier } from '../core/measurements/registry';
-import type { Part } from '../core/measurements/types';
 
 // ── the sample scene (world coordinates; frame origin at 0,0; page direction = x) ──
 export const SAMPLE = { sx: 35, sy: 30, ex: 80, ey: 75 } as const;
 
-const pointOf = (part: Part): { x: number; y: number } => {
+// TODO(census-2b): regenerate this catalogue (values, meaning lines, overlays) properly from the
+// sorted carrier set — the edits below are the minimal dispatch for the new Part vocabulary.
+
+const midOf = (): { x: number; y: number } => {
   const { sx, sy, ex, ey } = SAMPLE;
-  if (part === 'start') return { x: sx, y: sy };
-  if (part === 'end') return { x: ex, y: ey };
-  if (part === 'midpoint') return { x: (sx + ex) / 2, y: (sy + ey) / 2 };
-  return { x: ex - sx, y: ey - sy }; // displacement (as a vector)
+  return { x: (sx + ex) / 2, y: (sy + ey) / 2 };
 };
 
 /** The value each reading returns on the sample line — same formulas as readings.ts (v1 geometry:
  *  directions ∥ x, origin 0). Pinned to REGISTRY.extract by test; lengths in pu, angles in rad. */
 export function sampleValue(c: Carrier): number {
   const m = c.measurement;
-  const p = pointOf(m.part);
-  if (m.reading === 'projPar') return p.x;
-  if (m.reading === 'projPerp') return p.y;
-  if (m.reading === 'magnitude') return Math.hypot(p.x, p.y);
-  return Math.atan2(p.y, p.x); // angle: tilt (displacement) or bearing-from-origin (point)
+  const { sx, sy, ex, ey } = SAMPLE;
+  if (m.part === 'displacement') {
+    const dx = ex - sx;
+    const dy = ey - sy;
+    if (m.reading === 'projPar') return Math.sqrt(dx * dx + config.census.epsSort ** 2); // |run|
+    if (m.reading === 'projPerp') return Math.sqrt(dy * dy + config.census.epsSort ** 2); // |rise|
+    if (m.reading === 'magnitude') return Math.hypot(dx, dy);
+    return Math.atan2(2 * dx * dy, dx * dx - dy * dy); // axial tilt θ_ax
+  }
+  if (m.part === 'midpoint') {
+    const p = midOf();
+    if (m.reading === 'projPar') return p.x;
+    if (m.reading === 'projPerp') return p.y;
+    if (m.reading === 'magnitude') return Math.hypot(p.x, p.y);
+    return Math.atan2(p.y, p.x); // bearing-from-origin
+  }
+  // lo/hi: post-projection smooth sort of the two endpoint readings (readings.ts formulas)
+  const epsSq = config.census.epsSort * config.census.epsSort;
+  const pick = (a: number, b: number): number =>
+    m.part === 'lo' ? smoothMinN(a, b, epsSq) : smoothMaxN(a, b, epsSq);
+  if (m.reading === 'projPar') return pick(sx, ex);
+  if (m.reading === 'projPerp') return pick(sy, ey);
+  return pick(Math.hypot(sx, sy), Math.hypot(ex, ey)); // near/far dist
 }
-
-const PART_NAME: Record<Part, string> = {
-  start: 'start point',
-  midpoint: 'midpoint',
-  end: 'end point',
-  displacement: 'displacement',
-};
 
 /** One-line meaning per reading, generic over (anchor, part, reading) — survives new geometries. */
 export function describeReading(c: Carrier): string {
   const m = c.measurement;
-  const part = PART_NAME[m.part];
   const merged = c.aliases.length > 0 ? ' (page ≡ frame here: origin at 0)' : '';
   if (m.part === 'displacement') {
-    if (m.reading === 'projPar') return `run — the segment's horizontal extent, end − start along the page direction; a DIFFERENCE, so it has a true zero even on the bare page${merged}`;
-    if (m.reading === 'projPerp') return `rise — the segment's vertical extent; the plumb leg of the run/rise dogleg${merged}`;
+    if (m.reading === 'projPar') return `|run| — the segment's unsigned horizontal extent along the page direction; a DIFFERENCE, so it has a true zero even on the bare page${merged}`;
+    if (m.reading === 'projPerp') return `|rise| — the segment's unsigned vertical extent${merged}`;
     if (m.reading === 'magnitude') return `length — the segment's own ink, anchor- and direction-free${merged}`;
-    return `angle (tilt) — the segment's own direction against the page direction; readable only if the segment has visible extent (the radius gate)${merged}`;
+    return `tilt — the segment's own AXIS against the page direction (axial: a stroke read backwards is the same stroke); readable only if the segment has visible extent (the radius gate)${merged}`;
   }
-  if (m.reading === 'projPar') return `x-position of the ${part} — read as a ruler from the y-axis at that height${merged}`;
-  if (m.reading === 'projPerp') return `y-position of the ${part} — the plumb dropped to the frame axis; a grounded baseline makes this ≡ rise ≡ length${merged}`;
-  if (m.reading === 'magnitude') return `straight-line distance from the FRAME ORIGIN to the ${part} — the radial ruler; the value carrier of polar/radial encodings (rays, dials), and for a grounded start it coincides with start x (the axis identity)`;
-  return `bearing of the ${part} as SEEN FROM the frame origin — the dial reading (cyclic); unreadable without radial distance (the radius gate)`;
+  if (m.part === 'midpoint') {
+    if (m.reading === 'projPar') return `x-position of the midpoint — read as a ruler from the y-axis at that height${merged}`;
+    if (m.reading === 'projPerp') return `y-position of the midpoint — the plumb dropped to the frame axis${merged}`;
+    if (m.reading === 'magnitude') return `straight-line distance from the FRAME ORIGIN to the midpoint — the radial ruler; the value carrier of polar/radial encodings (rays, dials)`;
+    return `bearing of the midpoint as SEEN FROM the frame origin — the dial reading (cyclic); unreadable without radial distance (the radius gate)`;
+  }
+  // lo/hi sorted selectors (per-channel: which end is selected can differ per reading)
+  if (m.reading === 'projPar') return `the ${m.part === 'lo' ? 'LEFTMOST' : 'RIGHTMOST'} of the two ends' x-positions — label-free: the reader sorts what is on the page${merged}`;
+  if (m.reading === 'projPerp') return `the ${m.part === 'lo' ? 'LOWER' : 'UPPER'} of the two ends' y-positions — a grounded baseline makes lower y ≡ 0${merged}`;
+  return `the ${m.part === 'lo' ? 'NEARER' : 'FARTHER'} of the two ends' distances from the frame origin — the sorted radial ruler`;
 }
 
 // ── world → svg mapping ─────────────────────────────────────────────────────────
@@ -87,17 +103,28 @@ const arc = (cx: number, cy: number, r: number, theta: number, cls: string): str
   return `<path d="M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 0 ${x1.toFixed(1)} ${y1.toFixed(1)}" class="${cls}" fill="none"/>`;
 };
 
-/** The highlight overlay for one carrier (world-geometry → svg markup). */
+/** The highlight overlay for one carrier (world-geometry → svg markup).
+ *  TODO(census-2b): regenerate with the soft-selected/midpoint-cross path geometry. */
 export function overlayFor(c: Carrier): string {
   const m = c.measurement;
   const { sx, sy, ex, ey } = SAMPLE;
-  const p = pointOf(m.part);
+  const mid = midOf();
   if (m.part === 'displacement') {
-    if (m.reading === 'projPar') return line(sx, sy, ex, sy, 'rd-hl') + `<circle cx="${X(ex)}" cy="${Y(sy)}" r="2" class="rd-corner"/>`;
-    if (m.reading === 'projPerp') return line(ex, sy, ex, ey, 'rd-hl') + `<circle cx="${X(ex)}" cy="${Y(sy)}" r="2" class="rd-corner"/>`;
+    // |run|/|rise|: the displacement's axis shadow through the midpoint (the census-2b path form)
+    if (m.reading === 'projPar') return line(Math.min(sx, ex), mid.y, Math.max(sx, ex), mid.y, 'rd-hl');
+    if (m.reading === 'projPerp') return line(mid.x, Math.min(sy, ey), mid.x, Math.max(sy, ey), 'rd-hl');
     if (m.reading === 'magnitude') return line(sx, sy, ex, ey, 'rd-hl rd-ink');
-    // tilt: reference ray + arc at the start point
-    return line(sx, sy, sx + 18, sy, 'rd-ref') + arc(sx, sy, 24, Math.atan2(ey - sy, ex - sx), 'rd-hl');
+    // tilt: reference ray + arc at the midpoint (axial — the arc shows the physical tilt)
+    return line(mid.x, mid.y, mid.x + 18, mid.y, 'rd-ref') + arc(mid.x, mid.y, 24, Math.atan2(ey - sy, ex - sx), 'rd-hl');
+  }
+  // point-class: midpoint, or the sorted (lo/hi) selection per channel — display picks by
+  // comparison (the smooth selection coincides away from ties)
+  let p = mid;
+  if (m.part === 'lo' || m.part === 'hi') {
+    const wantLo = m.part === 'lo';
+    if (m.reading === 'projPar') p = (sx <= ex) === wantLo ? { x: sx, y: sy } : { x: ex, y: ey };
+    else if (m.reading === 'projPerp') p = (sy <= ey) === wantLo ? { x: sx, y: sy } : { x: ex, y: ey };
+    else p = (Math.hypot(sx, sy) <= Math.hypot(ex, ey)) === wantLo ? { x: sx, y: sy } : { x: ex, y: ey };
   }
   if (m.reading === 'projPar') return line(0, p.y, p.x, p.y, 'rd-hl');
   if (m.reading === 'projPerp') return line(p.x, 0, p.x, p.y, 'rd-hl');
