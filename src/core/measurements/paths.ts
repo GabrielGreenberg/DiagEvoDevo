@@ -9,26 +9,37 @@
 //
 // Per item i, each length-class reading's path is a page segment [A, B], derived STRUCTURALLY from
 // the reading's (anchor, part, reading) against the configured geometry (cfg.frame / cfg.page —
-// nothing is hard-coded to the v1 axes, so the map survives the movable frame, M8). With O the
-// frame origin, u the unit frame direction, w = perp(u), and P the item's midpoint
-// (v1 geometry in parentheses: O = (0,0), u = x̂, w = ŷ):
+// nothing is hard-coded to the v1 axes, so the map survives the movable frame, M8). SORTED-CENSUS
+// catalogue (CONCEPT §7, 2026-07-16). With O the frame origin, u the unit frame direction,
+// w = perp(u), M the item's midpoint (v1 geometry in parentheses: O = (0,0), u = x̂, w = ŷ):
 //   • point projPar  ("x" of P):  A = O + ((P−O)·w)·w,  B = P   (the horizontal ruler at the
-//     point's height, out from the perp axis: A = (0, P_y), B = (P_x, P_y))
+//     point's height, out from the perp axis: A = (0, P_y), B = (P_x, P_y)); P = the midpoint,
+//     or the SOFT-SELECTED left/right endpoint by the proj∥ channel (below)
 //   • point projPerp ("y" of P):  A = O + ((P−O)·u)·u,  B = P   (the vertical plumb at the
-//     point's x, up from the frame axis: A = (P_x, 0), B = (P_x, P_y))
-//   • point magnitude (fr·dist):  A = O,                B = P   (the radial ruler)
+//     point's x, up from the frame axis: A = (P_x, 0), B = (P_x, P_y)); P = mid or lower/upper
+//   • point magnitude (fr·dist):  A = O,                B = P   (the radial ruler; P = mid or
+//     the soft near/far endpoint by the distance channel)
 //   • disp magnitude (length):    A = start,            B = end (the segment's own ink — the
 //     UNORDERED {A,B}: pathOverlap's crossed pairing neutralizes orientation bit-exactly, so this
 //     stored-order use is exchange-safe and must NOT be sorted)
+//   • disp projPar/projPerp (|run|/|rise|): the displacement's axis SHADOW through the midpoint —
+//     [M − ½·sabs(p)·d, M + ½·sabs(p)·d], p = disp·d, with d = the anchor direction (|run|) or
+//     its perp (|rise|). In v1 these are the two chords of the midpoint CROSS:
+//     [(left x, mid y), (right x, mid y)] and [(mid x, lower y), (mid x, upper y)] — a vertical
+//     mark's |rise| chord IS its ink, up to ε_sort. (The start-anchored dogleg with its
+//     parallel-leg-first convention was an explicit stored-order consumer — RETIRED 2026-07-16;
+//     the midpoint cross is choice-free and exchange-invariant.)
 //
-// TODO(census-2b): the SORTED-CENSUS paths are regenerated in the next phase — this file is a
-// compile-only, exchange-INVARIANT reduction until then:
-//   • lo/hi cells (left/right x, lower/upper y, near/far dist) → null (weak fallback). Next
-//     phase: the plumb/ruler/radial paths evaluated at the SOFT-SELECTED endpoint blend
-//     P_sel = ((s±t)·P₁ + (s∓t)·P₂)/(2s), t = r(P₁)−r(P₂), s = sabs(t) (symmetric weight form).
-//   • |run|/|rise| → null (weak fallback). Next phase: the displacement's axis shadow through
-//     the midpoint, [M − ½·sabs(p)·u, M + ½·sabs(p)·u] — the start-anchored dogleg convention is
-//     RETIRED (it consumed the stored endpoint order).
+// SOFT-SELECTED endpoint (the sorted lo/hi cells, CONCEPT §7): the path shape is unchanged
+// (ruler / plumb / radial) but is evaluated at the blend point
+//     P_sel = (P₁+P₂)/2 + (P₁−P₂)·h,   h = ±(c₁−c₂) / (2·sabs(c₁−c₂, ε_sort))   (+ hi, − lo),
+// where c_k is the SAME channel coordinate the carrier reads ((P_k−O)·u for x, (P_k−O)·w for y,
+// √(‖P_k−O‖²+ε_len) for dist — the readings.ts floor). Away from ties P_sel coincides with the
+// winning physical endpoint; at a tie it blends to the midpoint — the path degrades exactly as
+// the value does. This midpoint±half-difference form is CANONICAL for bit-exactness: under an
+// exchange (P₁−P₂) and (c₁−c₂) negate exactly and sabs erases the sign, so every coordinate is
+// bit-identical (a λ·P₁+(1−λ)·P₂ form computed asymmetrically is NOT — do not refactor to it).
+//
 // Readings with NO determinate linear ink-path return null and the strong pair falls back to the
 // weak formula (documented in config.bonuses.coincidence.mode):
 //   • angle readings — a bearing's ink is an ARC; its strong theory awaits arcs;
@@ -46,24 +57,29 @@
 // smoothAbs ε-rounding of the min, ≤ e^(√ε/4σ²) − 1 ≈ 1e-8 above 1 on exactly-degenerate paths).
 //
 // TAPE HYGIENE: builders cache every shared subexpression once per eval — the per-item start/mid/
-// end points, the (P−O) components, the plumb feet's projections, the dogleg corners, the ink
-// displacements (d², shared with the gate), and each carrier's full 12-path array. Score-side, the
-// per-PAIR overlap is cached across relations (like eq). None of this is built in weak mode.
+// end points, the (P−O) components, the plumb feet's projections, the per-channel blend weights
+// h₀ (shared by the lo/hi pair of a channel), the soft-selected points, the ink displacements
+// (d², shared with the gate), and each carrier's full 12-path array. Score-side, the per-PAIR
+// overlap is cached across relations (like eq). None of this is built in weak mode.
 
-import { Value, val, add, sub, mul, div, exp, neg } from '../autograd/engine';
-import { mean } from '../autograd/ops';
+import { Value, val, add, sub, mul, div, exp, neg, sqrt } from '../autograd/engine';
+import { mean, sabs, sabsN } from '../autograd/ops';
 import { smoothMin, smoothMinN } from '../fidelity/ladder';
-import { N_ITEMS } from '../../config';
+import { N_ITEMS, config } from '../../config';
 import type { Figure } from '../figure';
 import { segBase, SEG } from '../figure';
 import type { Page, PositedFrame } from '../frame';
 import { unit, perp } from '../frame';
-import type { Measurement } from './types';
+import type { Measurement, Part, Reading } from './types';
 
-/** Internal point selector — STORAGE vocabulary for path construction. 'start'/'end' appear ONLY
- *  in the exchange-safe length path (unordered {A,B} — see header); the census parts never name
- *  them. TODO(census-2b): the soft-selected blend points replace this in the regeneration. */
+/** Internal point selector — STORAGE vocabulary for path construction. 'start'/'end' feed only
+ *  exchange-safe constructions: the unordered length path, the commutative midpoint, and the
+ *  soft-selected blends (whose midpoint±half-difference form erases the order bit-exactly —
+ *  header). The census parts never name them. */
 type PointSel = 'start' | 'end' | 'midpoint';
+
+/** The sorted selectors' channels (lo/hi never carry an angle — those cells are deferred). */
+type SortedPart = Extract<Part, 'lo' | 'hi'>;
 
 // ── path types (page coordinates) ────────────────────────────────────────────────
 
@@ -158,6 +174,13 @@ function subConstV(x: Value, k: number): Value {
   return k === 0 ? x : sub(x, val(k));
 }
 
+/** mc ± half·dc folded (v1 axis shadows: the zero component IS the midpoint node — no new nodes). */
+function shiftV(mc: Value, half: Value, dc: number, sign: 1 | -1): Value {
+  if (dc === 0) return mc;
+  const term = dc === 1 ? half : mul(half, val(dc));
+  return sign === 1 ? add(mc, term) : sub(mc, term);
+}
+
 // ── Value-path builder ───────────────────────────────────────────────────────────
 
 export class MeasurementPathsValue {
@@ -165,21 +188,27 @@ export class MeasurementPathsValue {
   private readonly frame: PositedFrame;
   private readonly u: readonly [number, number]; // unit frame direction
   private readonly w: readonly [number, number]; // perp(u)
+  private readonly pu: readonly [number, number]; // unit PAGE direction (page |run|/|rise| shadows)
+  private readonly pw: readonly [number, number]; // perp(pu)
   private points = new Map<PointSel, Pt2V[]>(); // per-item page coords of start/mid/end
   private rels = new Map<PointSel, Pt2V[]>(); // P − O components (frame point readings)
   private projs = new Map<string, Value[]>(); // `${sel}|par` / `${sel}|per` foot projections
+  private dists = new Map<'start' | 'end', Value[]>(); // frame distance channel (√(‖P−O‖²+ε_len))
+  private halves = new Map<Reading, Value[]>(); // h₀ = (c₁−c₂)/(2·sabs(c₁−c₂, ε_sort)) per channel
+  private diffs: Pt2V[] | null = null; // P₁ − P₂ components (the blends' half-difference)
+  private sels = new Map<string, Pt2V[]>(); // soft-selected blend points per `${part}|${reading}`
   private disps: Pt2V[] | null = null; // end − start components (shared with the ink gate)
   private dispSq: Value[] | null = null; // ‖disp‖² per item
   private gates = new Map<number, Value[]>(); // ink gate per θ_ink
   private byId = new Map<string, readonly PathV[] | null>(); // full per-carrier path arrays
 
-  // _page: unused until the census-2b path regeneration (the retired dogleg was its only
-  // consumer); kept in the signature so call sites are stable across the phases.
-  constructor(leaves: Value[], frame: PositedFrame, _page: Page) {
+  constructor(leaves: Value[], frame: PositedFrame, page: Page) {
     this.leaves = leaves;
     this.frame = frame;
     this.u = unit(frame.direction);
     this.w = perp(this.u);
+    this.pu = unit(page.direction);
+    this.pw = perp(this.pu);
   }
 
   private pointsOf(sel: PointSel): Pt2V[] {
@@ -224,6 +253,69 @@ export class MeasurementPathsValue {
       this.projs.set(key, t);
     }
     return t;
+  }
+
+  /** The channel coordinate c(P) a sorted carrier reads, per stored endpoint — the SAME
+   *  projection/distance formulas readings.ts extracts (incl. the eps.length distance floor). */
+  private channelOf(sel: 'start' | 'end', reading: Reading): Value[] {
+    if (reading !== 'magnitude') {
+      return this.projOf(sel, reading === 'projPar' ? 'par' : 'per');
+    }
+    let d = this.dists.get(sel);
+    if (d === undefined) {
+      d = this.relsOf(sel).map((rel) =>
+        sqrt(add(add(mul(rel[0], rel[0]), mul(rel[1], rel[1])), val(config.eps.length))),
+      );
+      this.dists.set(sel, d);
+    }
+    return d;
+  }
+
+  /** h₀ = (c₁−c₂)/(2·sabs(c₁−c₂, ε_sort)) per item — the blend half-weight of a channel, shared
+   *  by its lo AND hi selectors (hi adds it, lo subtracts). Under exchange c₁−c₂ negates exactly
+   *  and sabs erases the sign, so h₀ negates exactly — the products below are bit-invariant. */
+  private h0Of(reading: Reading): Value[] {
+    let h = this.halves.get(reading);
+    if (h === undefined) {
+      const c1 = this.channelOf('start', reading);
+      const c2 = this.channelOf('end', reading);
+      const eps = config.census.epsSort;
+      h = c1.map((c, i) => {
+        const t = sub(c, c2[i]!);
+        return div(t, mul(val(2), sabs(t, eps)));
+      });
+      this.halves.set(reading, h);
+    }
+    return h;
+  }
+
+  /** P₁ − P₂ page components (the midpoint±half-difference blends' difference term). */
+  private diffsOf(): Pt2V[] {
+    if (this.diffs === null) {
+      const p1 = this.pointsOf('start');
+      const p2 = this.pointsOf('end');
+      this.diffs = p1.map((p, i): Pt2V => [sub(p[0], p2[i]![0]), sub(p[1], p2[i]![1])]);
+    }
+    return this.diffs;
+  }
+
+  /** The soft-selected endpoint blend points of one sorted carrier (header):
+   *  P_sel = (P₁+P₂)/2 + (P₁−P₂)·(±h₀). MANDATORY midpoint±half-difference form — bit-exact
+   *  under exchange; never refactor to λ·P₁+(1−λ)·P₂. */
+  private selPointsOf(part: SortedPart, reading: Reading): Pt2V[] {
+    const key = `${part}|${reading}`;
+    let pts = this.sels.get(key);
+    if (pts === undefined) {
+      const mids = this.pointsOf('midpoint');
+      const diffs = this.diffsOf();
+      const h0 = this.h0Of(reading);
+      pts = mids.map((mp, i): Pt2V => {
+        const h = part === 'hi' ? h0[i]! : neg(h0[i]!);
+        return [add(mp[0], mul(diffs[i]![0], h)), add(mp[1], mul(diffs[i]![1], h))];
+      });
+      this.sels.set(key, pts);
+    }
+    return pts;
   }
 
   private dispsOf(): Pt2V[] {
@@ -276,26 +368,36 @@ export class MeasurementPathsValue {
         const ends = this.pointsOf('end');
         return starts.map((s, i): PathV => ({ A: s, B: ends[i]! }));
       }
-      // TODO(census-2b): |run|/|rise| midpoint-cross paths (axis shadow through M) — the
-      // start-anchored dogleg is retired (stored-order consumer). Weak fallback until then.
-      return null;
-    }
-    if (m.part === 'lo' || m.part === 'hi') {
-      // TODO(census-2b): soft-selected endpoint blend paths (header). Weak fallback until then.
-      return null;
+      // |run|/|rise| — the axis SHADOW through the midpoint (header): [M − ½·sabs(p)·d, M + ½·
+      // sabs(p)·d], p = disp·d. Exchange-safe: disp negates exactly, sabs/M erase the sign.
+      const base = m.anchor === 'page' ? this.pu : this.u;
+      const dir = m.reading === 'projPar' ? base : m.anchor === 'page' ? this.pw : this.w;
+      const mids = this.pointsOf('midpoint');
+      const disps = this.dispsOf();
+      const eps = config.census.epsSort;
+      return mids.map((mp, i): PathV => {
+        const p = dotV(disps[i]![0], disps[i]![1], dir);
+        const half = div(sabs(p, eps), val(2));
+        return {
+          A: [shiftV(mp[0], half, dir[0], -1), shiftV(mp[1], half, dir[1], -1)],
+          B: [shiftV(mp[0], half, dir[0], +1), shiftV(mp[1], half, dir[1], +1)],
+        };
+      });
     }
     if (m.anchor === 'page') return null; // origin-free position: no ruler zero
-    const pts = this.pointsOf('midpoint');
+    // point-class: the midpoint, or the soft-selected endpoint of the carrier's own channel
+    const pts = m.part === 'midpoint' ? this.pointsOf('midpoint') : this.selPointsOf(m.part, m.reading);
     const O = this.frame.origin;
     if (m.reading === 'magnitude') {
       const origin: Pt2V = [val(O[0]), val(O[1])];
       return pts.map((p): PathV => ({ A: origin, B: p }));
     }
     // plumb feet: projPar starts on the PERP axis (A = O + per·w), projPerp on the PAR axis
-    const which = m.reading === 'projPar' ? 'per' : 'par';
     const axis = m.reading === 'projPar' ? this.w : this.u;
-    const t = this.projOf('midpoint', which);
-    return pts.map((p, i): PathV => ({ A: axisPointV(O, t[i]!, axis), B: p }));
+    return pts.map((p): PathV => {
+      const rel: Pt2V = [subConstV(p[0], O[0]), subConstV(p[1], O[1])];
+      return { A: axisPointV(O, dotV(rel[0], rel[1], axis), axis), B: p };
+    });
   }
 }
 
@@ -306,15 +408,18 @@ export class MeasurementPathsExact {
   private readonly frame: PositedFrame;
   private readonly u: readonly [number, number];
   private readonly w: readonly [number, number];
+  private readonly pu: readonly [number, number];
+  private readonly pw: readonly [number, number];
   private byId = new Map<string, readonly PathN[] | null>();
   private gates = new Map<number, Float64Array>();
 
-  // _page: see the Value twin's constructor note (census-2b).
-  constructor(figure: Figure, frame: PositedFrame, _page: Page) {
+  constructor(figure: Figure, frame: PositedFrame, page: Page) {
     this.figure = figure;
     this.frame = frame;
     this.u = unit(frame.direction);
     this.w = perp(this.u);
+    this.pu = unit(page.direction);
+    this.pw = perp(this.pu);
   }
 
   private point(i: number, sel: PointSel): Pt2N {
@@ -326,6 +431,27 @@ export class MeasurementPathsExact {
     if (sel === 'start') return [sx, sy];
     if (sel === 'end') return [ex, ey];
     return [(sx + ex) / 2, (sy + ey) / 2];
+  }
+
+  /** Exact twin of the Value builder's soft-selected blend point (same formula, lockstep). */
+  private selPoint(i: number, part: SortedPart, reading: Reading): Pt2N {
+    const p1 = this.point(i, 'start');
+    const p2 = this.point(i, 'end');
+    const O = this.frame.origin;
+    const chan = (p: Pt2N): number => {
+      const rx = p[0] - O[0];
+      const ry = p[1] - O[1];
+      if (reading === 'projPar') return rx * this.u[0] + ry * this.u[1];
+      if (reading === 'projPerp') return rx * this.w[0] + ry * this.w[1];
+      return Math.sqrt(rx * rx + ry * ry + config.eps.length); // the readings.ts distance floor
+    };
+    const t = chan(p1) - chan(p2);
+    const h0 = t / (2 * sabsN(t, config.census.epsSort));
+    const h = part === 'hi' ? h0 : -h0;
+    return [
+      (p1[0] + p2[0]) / 2 + (p1[0] - p2[0]) * h,
+      (p1[1] + p2[1]) / 2 + (p1[1] - p2[1]) * h,
+    ];
   }
 
   inkGate(thetaInk: number): Float64Array {
@@ -357,18 +483,34 @@ export class MeasurementPathsExact {
     if (m.reading === 'angle') return null;
     const out: PathN[] = new Array<PathN>(N_ITEMS);
     if (m.part === 'displacement') {
-      if (m.reading !== 'magnitude') return null; // TODO(census-2b): |run|/|rise| midpoint-cross paths
+      if (m.reading === 'magnitude') {
+        for (let i = 0; i < N_ITEMS; i++) {
+          // the segment's own ink — UNORDERED {A,B} (exchange-safe via pathOverlap's crossed pairing)
+          out[i] = { A: this.point(i, 'start'), B: this.point(i, 'end') };
+        }
+        return out;
+      }
+      // |run|/|rise| — the axis SHADOW through the midpoint (Value twin, lockstep)
+      const base = m.anchor === 'page' ? this.pu : this.u;
+      const dir = m.reading === 'projPar' ? base : m.anchor === 'page' ? this.pw : this.w;
+      const eps = config.census.epsSort;
       for (let i = 0; i < N_ITEMS; i++) {
-        // the segment's own ink — UNORDERED {A,B} (exchange-safe via pathOverlap's crossed pairing)
-        out[i] = { A: this.point(i, 'start'), B: this.point(i, 'end') };
+        const b = segBase(i);
+        const dx = this.figure[b + SEG.EX]! - this.figure[b + SEG.SX]!;
+        const dy = this.figure[b + SEG.EY]! - this.figure[b + SEG.SY]!;
+        const half = sabsN(dx * dir[0] + dy * dir[1], eps) / 2;
+        const mp = this.point(i, 'midpoint');
+        out[i] = {
+          A: [mp[0] - half * dir[0], mp[1] - half * dir[1]],
+          B: [mp[0] + half * dir[0], mp[1] + half * dir[1]],
+        };
       }
       return out;
     }
-    if (m.part === 'lo' || m.part === 'hi') return null; // TODO(census-2b): soft-selected blends
     if (m.anchor === 'page') return null;
     const O = this.frame.origin;
     for (let i = 0; i < N_ITEMS; i++) {
-      const p = this.point(i, 'midpoint');
+      const p = m.part === 'midpoint' ? this.point(i, 'midpoint') : this.selPoint(i, m.part, m.reading);
       if (m.reading === 'magnitude') {
         out[i] = { A: [O[0], O[1]], B: p };
         continue;

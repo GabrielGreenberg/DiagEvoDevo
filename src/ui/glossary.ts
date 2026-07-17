@@ -36,15 +36,16 @@ export interface GlossaryGroup {
  */
 export const GLOSSARY: readonly GlossaryGroup[] = [
   {
-    // TODO(census-2b): polish these sorted-census glosses in the GUI regeneration pass.
     title: 'Readings',
     entries: [
-      // sorted point positions — the reader sorts what is on the page, never the stored labels;
-      // page and frame read the same vector here, so they show unprefixed
-      { term: 'left x', def: 'The leftmost of the two ends: its horizontal position, read like a mark on a ruler laid across the page.' },
-      { term: 'right x', def: 'The rightmost of the two ends: its horizontal position on that same page-ruler.' },
+      // sorted point positions (the sorted census) — the reader sorts what is on the page, never
+      // the stored labels; when the two ends tie in a channel the mark is unorientable there and
+      // the reading blends to the honest midpoint. Page and frame read the same vector under the
+      // v1 geometry, so these show unprefixed.
+      { term: 'left x', def: 'The leftmost of the two ends: its horizontal position, read like a mark on a ruler laid across the page (at a tie, the midpoint).' },
+      { term: 'right x', def: 'The rightmost of the two ends: its horizontal position on that same page-ruler — for a vertical bar it agrees with left x and mid x.' },
       { term: 'lower y', def: 'The lower of the two ends: its vertical position — a grounded bar plants this on the axis.' },
-      { term: 'upper y', def: "The upper of the two ends: its vertical position — an upward bar's tip height." },
+      { term: 'upper y', def: "The upper of the two ends: its vertical position — an upward bar's tip height, the classic value reading." },
       { term: 'mid x', def: "Horizontal position of the segment's midpoint: the mark's one unambiguous x." },
       { term: 'mid y', def: "Vertical position of the segment's midpoint." },
       // frame-anchored distances — straight-line from the frame's anchor (the origin flagpole)
@@ -52,11 +53,11 @@ export const GLOSSARY: readonly GlossaryGroup[] = [
       { term: 'fr·mid dist', def: "Straight-line distance from the frame's anchor point to the segment's midpoint." },
       { term: 'fr·far dist', def: "Straight-line distance from the frame's anchor point to the FARTHER end — the value carrier of rays and spokes." },
       // frame-anchored bearing — which way you'd point from the flagpole to face the midpoint
-      { term: 'fr·mid angle', def: "The bearing from the frame's anchor to the segment's midpoint." },
+      { term: 'fr·mid angle', def: "The bearing from the frame's anchor to the segment's midpoint — the dial reading." },
       // the segment's own displacement readings — unsigned/axial: a drawn stroke has no arrowhead
-      { term: 'tilt', def: "The segment's slant as an AXIS: a line read backwards is the same line, so a tilt and its 180° opposite are one reading." },
-      { term: '|run|', def: 'How far the segment spans sideways — its horizontal extent, unsigned.' },
-      { term: '|rise|', def: 'How far the segment spans up or down — its vertical extent, unsigned.' },
+      { term: 'tilt', def: "The segment's slant as an AXIS: a line read backwards is the same line, so a tilt and its 180° opposite are one reading (stored as the doubled angle)." },
+      { term: '|run|', def: 'How far the segment spans sideways — its horizontal extent, unsigned: sideways-ness, not direction.' },
+      { term: '|rise|', def: 'How far the segment spans up or down — its vertical extent, unsigned; a grounded vertical bar makes it equal upper y and length.' },
       { term: 'length', def: "The segment's total length: how long the drawn line is, end to end." },
     ],
   },
@@ -71,7 +72,8 @@ export const GLOSSARY: readonly GlossaryGroup[] = [
       { term: 'r² (linear fit)', def: "How close a reading is to a straight-line match with the data — 1 means it rises in perfect lockstep, offset allowed." },
       { term: '∝ (proportionality)', def: "Strict proportionality: the reading is the data times a single scale with no offset — true bar-chart behaviour." },
       { term: 'commensurable', def: "Two readings are commensurable when they are in the same units, so their numbers can be compared or set equal." },
-      { term: 'distinct carriers vs census', def: "The census is all 24 raw measurements; distinct carriers are the ~14 that read genuinely different things once exact duplicates are merged." },
+      { term: 'distinct carriers vs census', def: "The census is all 24 raw measurements; distinct carriers are the 14 that read genuinely different things once exact duplicates are merged." },
+      { term: 'deferred bearings', def: "An explicit census reduction: the two endpoint-bearing cells sit out this census — angles have no smaller/larger (no linear order on the circle), so a sorted 'near/far bearing' has no canonical meaning; only the midpoint keeps its bearing." },
       { term: 'data-ink penalty', def: "A cost for ink that carries no data: extra or wasted marks lower the score, rewarding lean diagrams." },
       { term: 'LSE / smooth-max', def: "A soft maximum: the best reading dominates the score, but extra matches that also agree still nudge it up." },
     ],

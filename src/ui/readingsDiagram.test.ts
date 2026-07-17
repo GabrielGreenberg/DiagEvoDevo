@@ -62,6 +62,28 @@ describe('readings diagram: catalogue completeness + semantics lockstep', () => 
       expect(sampleValue(c), c.id).toBeCloseTo(real, 9);
     }
   });
+
+  it('SWAPPED-ENDPOINT DE-DEGENERACY: the catalogue is exchange-invariant, not stored-order', () => {
+    // The default SAMPLE's stored start happens to be the min in EVERY channel (leftmost, lower,
+    // nearer), so a catalogue that wrongly read the STORED start would pass the lockstep above.
+    // Feed the same ink stored BACKWARDS: every value must still agree with the (exchange-
+    // invariant) registry, and every overlay must render the identical geometry.
+    const swapped: typeof SAMPLE = { sx: SAMPLE.ex, sy: SAMPLE.ey, ex: SAMPLE.sx, ey: SAMPLE.sy };
+    const f = new Float64Array(N_ITEMS * 4);
+    for (let i = 0; i < N_ITEMS; i++) {
+      const b = segBase(i);
+      f[b] = swapped.sx;
+      f[b + 1] = swapped.sy;
+      f[b + 2] = swapped.ex;
+      f[b + 3] = swapped.ey;
+    }
+    for (const c of allCarriers(config)) {
+      const real = c.measurement.extract(f)[0]!;
+      expect(sampleValue(c, swapped), c.id).toBeCloseTo(real, 9);
+      // same ink ⇒ same markup, verbatim (the sorted census's exchange symmetry, in the GUI)
+      expect(overlayFor(c, swapped), c.id).toBe(overlayFor(c, SAMPLE));
+    }
+  });
 });
 
 describe('readings diagram: interaction', () => {
@@ -72,20 +94,20 @@ describe('readings diagram: interaction', () => {
 
   it('hovering a chip shows THAT overlay (and only it) with a value+description caption', () => {
     const root = mountBoth();
-    const target = allCarriers(config).find((c) => c.label === 'fr·start dist')!;
+    const target = allCarriers(config).find((c) => c.label === 'fr·near dist')!;
     hover(root, target.id);
     const visible = Array.from(root.querySelectorAll('[data-oid]')).filter((g) => !g.hasAttribute('hidden'));
     expect(visible.length).toBe(1);
     expect((visible[0] as HTMLElement).dataset.oid).toBe(target.id);
     const caption = root.querySelector('[data-r="dcaption"]')!.textContent!;
-    expect(caption).toContain('fr·start dist');
+    expect(caption).toContain('fr·near dist');
     expect(caption).toContain('pu');
     expect(caption).toContain('FRAME ORIGIN'); // the answer to "measured from the origin?"
   });
 
   it('mouseout restores the hint; angle captions carry radians', () => {
     const root = mountBoth();
-    const tilt = allCarriers(config).find((c) => c.label === 'angle')!;
+    const tilt = allCarriers(config).find((c) => c.label === 'tilt')!;
     hover(root, tilt.id);
     expect(root.querySelector('[data-r="dcaption"]')!.textContent).toContain('rad');
     root.querySelector(`.chip[data-cid="${tilt.id}"]`)!.dispatchEvent(
