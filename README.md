@@ -77,24 +77,25 @@ outside the quality score so legibility comparisons stay interpretable.
   coincidence is earned.
 
 **Strong coincidence at weight 0.2 is the certified default.** Full `npm run accept` under the
-strong default: **49/49 checks, division of labour 6/6, legible 6/6**, full-depth per-seed quality
-0.799–0.807. Weak mode remains selectable in the UI and config, and builds a bit-identical tape to
-the pre-strong scorer when its weight is 0.
+strong default (sorted census, 2026-07-17; log `scratch/accept_full_sorted_census.log`): **49/49
+checks, division of labour 6/6, legible 6/6**, full-depth per-seed quality 0.782–0.795. Weak mode
+remains selectable in the UI and config; under the oriented census it built a bit-identical tape
+to the pre-strong scorer at weight 0 — a historical certification pin, retired at the sorted
+census, which necessarily changes the tape.
 
 ### Kinds discovered so far
 
 Running the real optimizer to convergence on different seeds (nothing hard-coded) yields distinct
-diagram kinds as optima. From the acceptance sessions (data seed 1, seeds 1–6; recorded under the
-oriented census, 2026-07 — carrier names predate the sorted census and will be re-derived at the
-next certification):
+diagram kinds as optima. From the acceptance sessions (figure seeds 1–6, data seed 1; sorted-census
+certification, 2026-07-17 — characterizations from `scratch/accept_full_sorted_census.log`):
 
 | Seed(s) | Emergent kind | How it encodes |
 |---|---|---|
-| 1, 3, 5 | spoke / comet plot | order = start-distance-from-frame-origin, value = end-distance |
-| 2 | horizontal ticks | order = end-x, value = end-y |
-| 4 | grounded near-vertical bars | order = rise, value = start-distance |
-| — | grounded parallel bars / ticks | the checkable golden target (quality ≈ 0.796) |
-| — | axis-grounded chart (strong mode) | starts grounded on the y-axis to arrange `end-x ≡ run` and `start-y ≡ fr·start-dist`, `eq = 1` |
+| 1, 6 | centered horizontal bars | ungrounded, mirror-symmetric about the frame; order = length (τ = 1.00), value = mid-y position (ratio = 0.99) |
+| 2, 3 | axis-grounded horizontal bars | grounded at left x ≈ 0; order = right x, value = frame distance (fr·near dist) |
+| 4 | grounded near-vertical bars | grounded at lower y ≈ 0; order = upper y, value = fr·near dist |
+| 5 | centered vertical bars | ungrounded; order = length, value = mid-x position |
+| — | grounded parallel bars / ticks | the checkable golden target (quality 0.760 on the same data seed) |
 
 Several of these *beat* the golden bar chart on the score — the mission's intended "discover kinds
 as optima" behaviour, not a bug.
@@ -142,17 +143,19 @@ move) on the left, panels on the right, and a trajectory gallery below.
 
 | Command | Verifies | Rough runtime |
 |---|---|---|
-| `npm run check` | typecheck + lint + full Vitest suite (390 tests) | ~1–2 min |
+| `npm run check` | typecheck + lint + full Vitest suite (497 tests, 39 files) | ~1–2 min |
 | `npm run gradcheck` | autograd gradients match finite differences on every primitive **and** the full score | seconds |
 | `npm run bench` | headless convergence/speed over a batch of seeds | ~1 min |
-| `npm run accept` | the 6 adversarial acceptance gates (gate 5 runs the full optimizer; `--quick`/`--seeds=` only for debugging — final acceptance runs unflagged) | ≈ 40 min (weak) / ~2 h (strong default, ~20 min/seed × 6) |
+| `npm run accept` | gates 1–5 of the 7 adversarial acceptance gates (gate 5 runs the full optimizer; `--quick`/`--seeds=` only for debugging — final acceptance runs unflagged) | ≈ 40 min (weak) / ~2 h (strong default, ~20 min/seed × 6) |
 | `npm run build` | `tsc -b` + `vite build` production bundle | seconds |
 
 `npm run accept` **is** the certificate: gates 1–4 rank the golden bar chart above the audit's
 winning degenerates, check smooth-max monotonicity, the salience floor, and signed-ratio behaviour;
 gate 5 runs the real optimizer on seeds 1–6 and asserts a division of labour (some salient carrier
 reaches τ_sym ≥ 0.9 for order **and** some reaches ratio ≥ 0.9 for value) with legible dumps;
-gate 6 is `npm run check` + `gradcheck` green.
+gate 6 is `npm run check` + `gradcheck` green; gate 7 — exchange symmetry (bit-exact
+endpoint-swap invariance of the total, every breakdown leaf, and the permuted ∇S) — is enforced
+via the Vitest suite inside gate 6 (`src/core/exchangeInvariance.test.ts`).
 
 ---
 
@@ -187,7 +190,7 @@ structural carrier dedup (14 distinct under the sorted census — CONCEPT §5); 
 played-out-trajectory optimizer; circular rungs restored
 (dials/gauges score interval via a wrap- and rotation-invariant Mardia circular–linear R²); the
 coincidence bonus; and **strong (same-ink-path) coincidence certified as the default** (strong/0.2:
-49/49 accept, 6/6 division of labour, 6/6 legible). 390 tests green.
+49/49 accept, 6/6 division of labour, 6/6 legible). 497 tests green.
 
 **Open (milestones):**
 

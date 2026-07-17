@@ -7,9 +7,9 @@
 // removed at the source). The data-ink penalty (and any other registered penalty with weight > 0)
 // gets its own row; the COINCIDENCE BONUS (config.bonuses.coincidence) gets a matching row (mode
 // + value + weight, e.g. "coincidence bonus (strong) · w 0.2 · +0.21") when the term is active,
-// and each relation lists its top coincident pairs ("end y ≡ length 1.00" — arranged equality,
+// and each relation lists its top coincident pairs ("upper y ≡ length 1.00" — arranged equality,
 // Breakdown.bonuses.pairs; in STRONG mode path-bearing pairs append their ink-path overlap:
-// "end y ≡ length 1.00 · ink 0.98"). Reads ONLY the v2
+// "upper y ≡ length 1.00 · ink 0.98"). Reads ONLY the v2
 // Breakdown fields — no deprecated v1 aliases. Stale persisted breakdowns (saved before the bonus
 // existed) may lack `bonuses`; every access is defensive so Load never breaks the panel.
 
@@ -71,7 +71,7 @@ function carrierRow(m: CarrierScore): string {
 /** A relation's "coincident:" line — its top pairs (Breakdown.bonuses.pairs, already truncated
  *  and sorted by the core) as "aLabel ≡ bLabel eq". A pair carrying a STRONG-mode ink-path
  *  overlap (CoincidencePair.overlap — present exactly on strong path-bearing pairs) appends it:
- *  "end y ≡ length 1.00 · ink 0.98". Empty string when the relation has none. */
+ *  "upper y ≡ length 1.00 · ink 0.98". Empty string when the relation has none. */
 function coincidentLine(
   pairs: readonly { aLabel: string; bLabel: string; eq: number; overlap?: number }[],
 ): string {

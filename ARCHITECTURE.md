@@ -74,6 +74,9 @@ src/
     measurements/
       types.ts               Measurement = { id, label (plain English), anchor, part, reading,
                                              stamp: ScaleType, unitClass: 'length'|'angle',
+                                             angleKind: 'bearing'|'axial' (angle cells only —
+                                             routes the doubled axial reader scales and gates
+                                             coincidence eq-pairs, CONCEPT §6/§7),
                                              extract / extractValue → 12-vector }.
       registry.ts            Builds the 2×4×4 sorted-census stock (parts lo/hi/midpoint/
                              displacement); marks the 6 undefined and the 2 DEFERRED endpoint
@@ -96,8 +99,9 @@ src/
                              plus lseMean/smoothAbs helpers (composed from gradchecked primitives):
                              (c, v) → [0,1]. Exact + differentiable forms.
       rungs.ts               Registered rungs with weights; height-cap by data ScaleType; threads
-                             the carrier's unit class to the unit-bearing knobs (legibility spread
-                             floor, salience θ).
+                             the carrier's unit class AND angleKind to the unit-bearing knobs
+                             (legibility spread floor, salience θ) — axial carriers take the
+                             doubled θ/floor, since a physical δ reads as 2δ in θ_ax.
     assignment.ts            Assignment policy interface; FixedAssignment; BestAssignment(argmax).
     penalties/
       registry.ts            Registered penalty terms, configurable weights; defines PenaltyContext
@@ -307,9 +311,13 @@ never verify by eyeballing. Add to this list as the system grows.
   (IEEE + and × commute; (a−b) = −(b−a) exactly) — and smooth (gradcheck through the sort);
   as a channel ties, the sorted pair blends continuously to the midpoint reading
   (left x, right x → mid x) — no new cliffs; ε_sort lives in config with its rationale.
-- Axial tilt: exchange sends tilt ↦ tilt + π; θ_ax = atan2(2·Δx·Δy, Δx² − Δy²) is
+- Axial tilt: exchange sends tilt ↦ tilt + π; θ_ax = atan2(2·Δx·Δy + 0, Δx² − Δy²) is
   bit-exactly invariant (second-moment components — NOT 2·atan2, which differs by ±2π
-  across relabelings).
+  across relabelings). The `+ 0` is load-bearing: exchange maps an exactly-zero component
+  to +0 (not −0), so on exactly-vertical/horizontal marks (the goldens) the numerator's
+  zero can flip its SIGN through the other component and atan2(±0, negative) = ±π; the
+  `+ 0` (IEEE identity except −0 ↦ +0) canonicalizes the signed zero and pins the
+  branch-cut representative to +π.
 - Soft-selected measurement paths coincide with the hard endpoint's path away from ties,
   blend to the midpoint's at a tie, and are exchange-invariant bit-exactly (the symmetric
   weight form `(s±t)/(2s)`, CONCEPT §7).
@@ -392,13 +400,14 @@ never verify by eyeballing. Add to this list as the system grows.
   selection cannot pick the grounded end by height and read its x) — it survives in value,
   not in ink; golden's order coincidence now rides the verticality cluster.
 - Trap regression (executed 2026-07-03 under the then-oriented census — carrier names as
-  then; re-run at the sorted-census re-certification;
-  `scratch/verify_strong_trap_regression.out.txt`): at the weight
+  then; sorted-census coverage is via the strongCoincidence.test.ts repins plus accept
+  gate 1's degenerate rankings): at the weight
   that trapped weak mode (0.3), the traps' weak bonuses ≈ golden's (dot 0.201 / mid-anchor
   0.201 vs golden 0.226); under strong the traps collapse (dot 0.0008, mid-anchor 0.031 —
   the residue is the LEGITIMATE rise ≡ length) while golden keeps 0.088 and outranks both.
-- Loophole hunt (executed 2026-07-03 under the then-oriented census; re-run at the
-  sorted-census re-certification; `scratch/verify_strong_loopholes.out.txt`): figures that farm
+- Loophole hunt (executed 2026-07-03 under the then-oriented census; sorted-census coverage
+  is via the strongCoincidence.test.ts repins plus accept gate 1's degenerate rankings):
+  figures that farm
   REAL strong overlap (y-axis pileup, single origin ray) buy their eq = 1 / ink ≈ 1 pairs by
   surrendering the order relation entirely — reward 0.80–0.92 vs golden 1.49 buries them at
   any weight in [0, 0.3]; strong pairs are parasitic on already-earned q, so no degenerate
@@ -419,15 +428,17 @@ never verify by eyeballing. Add to this list as the system grows.
   (exclusive chips, pending/live semantics as the carrier strip); legacy boolean prefs migrate
   'true' → 'weak', 'false' → 'off', garbage → config default; the score panel's bonus row
   names the mode it was scored under and path-bearing pairs display their ink factor.
-- PROMOTED to the config default (2026-07-03): the acceptance certificate of record now refers
-  to **strong/0.2** — full `npm run accept` under the strong default: 49/49 checks, division of
-  labor 6/6, LEGIBLE 6/6, full-depth quality 0.799–0.807 (~20 min/seed at the ~2× strong tape).
-  The weak v2.2 numbers stay pinned in tests under an explicit `mode: 'weak'` override (the
-  bit-exactness invariant is unchanged; only the plumbing names the mode), and weak remains
-  selectable via the UI selector or config. That certificate certifies the ORIENTED census;
-  the sorted census (2026-07-16) changes the certified objective and requires a fresh full
-  `npm run accept` certificate before it ships as the default — the promotion protocol,
-  exactly as with the strong-coincidence and offPageInk promotions.
+- PROMOTED to the config default (2026-07-03): the certificate of record refers to
+  **strong/0.2**. The weak v2.2 numbers stay pinned in tests under an explicit `mode: 'weak'`
+  override (the bit-exactness invariant is unchanged; only the plumbing names the mode), and
+  weak remains selectable via the UI selector or config. The original strong/0.2 certificate
+  (2026-07-03) certified the ORIENTED census; the sorted
+  census (2026-07-16) changed the certified objective and — per the promotion protocol,
+  exactly as with the strong-coincidence and offPageInk promotions — was RE-CERTIFIED in
+  full on 2026-07-17: `npm run check` 497/497, gradcheck 44/44, full `npm run accept` 49/49
+  with division of labor 6/6 and LEGIBLE 6/6 (full-depth, ~20 min/seed at the ~2× strong
+  tape; per-seed quality 0.782–0.795; log `scratch/accept_full_sorted_census.log`). That
+  sorted-census run is the acceptance certificate of record.
 
 **Optimizer (v2 — played-out trajectories)**
 - Every trajectory is independent: its own Adam state, anneal clock, plateau detector; no
@@ -456,7 +467,7 @@ never verify by eyeballing. Add to this list as the system grows.
    anywhere (degeneracy suite preserved).
 5. **Sessions on seeds 1..6:** some salient carrier reaches τ_sym ≥ 0.9 for order AND some
    salient carrier reaches ratio ≥ 0.9 for sales (division of labor), and segment dumps look
-   legible. (Runs the real optimizer; `npm run accept -- --sessions`.)
+   legible. (Runs the real optimizer; gate 5 always runs in `npm run accept` and hard-fails.)
 6. **`npm run check` fully green; gradcheck passes** (LSE & smooth-abs built from existing
    gradchecked primitives).
 7. **Exchange invariance (sorted census, 2026-07-16):** swapping the stored endpoints of
@@ -478,8 +489,9 @@ Define these as scripts/tasks so neither building nor verifying costs context:
 - `bench` — steps/second and convergence-rate report from a batch of seeds (headless).
 - `gradcheck` — autograd-vs-finite-difference report over the primitives and the full score;
   verifies the AD engine.
-- `accept` — the scoring-v2 adversarial acceptance gates (§Verification above); gates 1–4
-  always hard-fail, gate 5 (sessions) runs with `-- --sessions`.
+- `accept` — the scoring-v2 adversarial acceptance gates (§Verification above); gates 1–5
+  all run unflagged and hard-fail (`--quick`/`--seeds=` exist for debugging only; final
+  acceptance runs the full script).
 
 Prefer invoking these over re-deriving. If a construction step repeats, make it a workflow
 before doing it twice.

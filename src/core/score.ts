@@ -51,7 +51,7 @@ import { pageFromConfig, frameFromConfig } from './frame';
 import { commensurability } from './scale';
 import type { ScaleType } from './scale';
 import { REGISTRY, carriers, carrierFor, type Carrier } from './measurements/registry';
-import type { UnitClass } from './measurements/types';
+import type { UnitClass, AngleKind } from './measurements/types';
 import {
   rewardValue,
   rewardExact,
@@ -154,9 +154,16 @@ function aggregateExact(qs: ArrayLike<number>, cfg: Config): number {
 
 // ── coincidence bonus (config.bonuses.coincidence — see the file header) ───────
 
-/** σ_eq for a unit class: ABSOLUTE page units for lengths/positions, radians for bearings. */
-function sigmaEqFor(unit: UnitClass, cfg: Config): number {
-  return unit === 'angle' ? cfg.bonuses.coincidence.sigmaEqAngle : cfg.bonuses.coincidence.sigmaEqLen;
+/** σ_eq for a unit class: ABSOLUTE page units for lengths/positions, radians for angles.
+ *  Angle pairs route by angleKind — the pair gate guarantees both members share it, so the
+ *  pair's kind is well-defined. AXIAL carriers live on the doubled circle (a physical
+ *  difference δ reads as 2δ in θ_ax), so they take the doubled σ (sigmaEqAngleAxial =
+ *  2·sigmaEqAngle), mirroring thetaFor/spreadFloorFor in fidelity/rungs.ts. */
+function sigmaEqFor(unit: UnitClass, angleKind: AngleKind | undefined, cfg: Config): number {
+  if (unit !== 'angle') return cfg.bonuses.coincidence.sigmaEqLen;
+  return angleKind === 'axial'
+    ? cfg.bonuses.coincidence.sigmaEqAngleAxial
+    : cfg.bonuses.coincidence.sigmaEqAngle;
 }
 
 /** Unordered-pair cache key: eq(c1,c2) depends only on the carrier pair, never on the relation
@@ -265,8 +272,10 @@ export function scoreValue(
           const a = cands[i]!;
           const b = cands[j]!;
           // eq needs SHARED units: same unit class AND (sorted census) same angleKind — axial
-          // half-turn radians and bearing radians are incommensurable numbers. With one carrier
-          // of each kind this census, angle eq-pairs are structurally empty; machinery kept.
+          // half-turn radians and bearing radians are incommensurable numbers. Structural
+          // emptiness of angle eq-pairs holds only for AXIS-PARALLEL geometries (one carrier of
+          // each kind); a rotated config.frame.direction keeps two distinct axial carriers and
+          // engages this machinery — routed to the axial σ_eq by sigmaEqFor.
           if (a.unitClass !== b.unitClass) continue;
           if (a.measurement.angleKind !== b.measurement.angleKind) continue;
           const key = pairKey(a, b);
@@ -278,7 +287,7 @@ export function scoreValue(
             // visible (pair weight wa·wb); length pairs are ungated (both w undefined).
             const pairW =
               ca.w && cb.w ? ca.w.map((x, k) => mul(x, cb.w![k]!)) : undefined;
-            eq = eqGauss(ca.c, cb.c, sigmaEqFor(a.unitClass, cfg), pairW);
+            eq = eqGauss(ca.c, cb.c, sigmaEqFor(a.unitClass, a.measurement.angleKind, cfg), pairW);
             eqCache.set(key, eq);
           }
           const qa = cells.get(a.id)!.q.get(rel.key)!;
@@ -482,7 +491,7 @@ export function scoreExact(
             // W3.2: angle-pair items count only as far as BOTH bearings are visible.
             const pairW =
               ca.w && cb.w ? Float64Array.from(ca.w, (x, k) => x * cb.w![k]!) : undefined;
-            eq = eqGaussN(ca.c, cb.c, sigmaEqFor(a.unitClass, cfg), pairW);
+            eq = eqGaussN(ca.c, cb.c, sigmaEqFor(a.unitClass, a.measurement.angleKind, cfg), pairW);
             eqCache.set(key, eq);
           }
           const qa = cells.get(a.id)!.q.get(rel.key)!;

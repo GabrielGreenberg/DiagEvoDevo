@@ -3,7 +3,8 @@
 // THE ADVERSARIAL ACCEPTANCE WORKFLOW for the scoring-v2 redesign
 // (handoffs/2026-07-01-scoring-v2-design.md §Acceptance gates). Run: npm run accept
 //
-// Gates (all hard-fail — the script exits 1 if any gate fails):
+// Gates 1–5 of the 7 (all hard-fail — the script exits 1 if any gate fails; no flag gates any
+// of them):
 //   1. Fixture-family ranking: the LEGIBLE fixtures (golden label-ordered bars, mirrored bars) beat
 //      every audit-winning degenerate (value-sorted bars, nested ray, collinear pileup, value
 //      spiral) AND 50 random figures; label-ordered beats value-sorted. The automatic legibility
@@ -18,6 +19,11 @@
 //      characterize as LEGIBLE (division of labor + grounded/parallel structure, not mush).
 //      Per seed we report quality, best order/sales carriers, data-ink penalty, a rounded
 //      coordinate dump, and a one-line visual characterization.
+//
+// Gates 6–7 of the certification run OUTSIDE this script (ARCHITECTURE §Verification):
+//   6. `npm run check` fully green + gradcheck.
+//   7. Exchange symmetry (bit-exact endpoint-swap invariance) — enforced by the vitest suite
+//      inside gate 6 (src/core/exchangeInvariance.test.ts, src/optim/relabelMonitor.test.ts).
 //
 // Flags:
 //   --quick       reduced per-run step cap (config-tuning rounds only; final acceptance runs full)

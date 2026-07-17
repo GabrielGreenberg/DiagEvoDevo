@@ -124,12 +124,12 @@ describe('the floating fold under the sorted census (real objective, re-derived 
   // a strictly better basin. That carrier left the census: upper y = smax(h, k·v) no longer
   // tracks v through zero and |rise| = sabs(k·v − h) is incoherent on the fold, so the fold's
   // flip-advantage DIED. Measured at maxIter 150 (stable at 600): quench-alone 1.0508331215040378,
-  // flip+quench 0.93833699557227179 — the flip now lands in a strictly WORSE basin. No threshold
-  // could honestly keep the old direction; what the regression still owes the suite is pinned
-  // below: flipSegment is a GENUINE INK MOVE (it changes the objective materially and moves the
-  // quench to a different basin — contrast relabelSegment, the Δ=0 no-op monitored in
+  // flip+quench 0.93833699557227179 — the flip now lands strictly lower after the quench. No
+  // threshold could honestly keep the old direction; what the regression still owes the suite is
+  // pinned below: flipSegment is a GENUINE INK MOVE (it materially changes the objective and the
+  // short-quench outcome — contrast relabelSegment, the Δ=0 no-op monitored in
   // relabelMonitor.test.ts).
-  it('flip-the-down-bars is real ink: it changes the objective and the quench basin materially', () => {
+  it('flip-the-down-bars is real ink: it materially changes the objective and the short-quench outcome', () => {
     const data = seedToDataSet(1, config);
     const smooth = scoreSmoothFn(data, config);
     const grad = scoreGradFn(data, config);
@@ -160,11 +160,15 @@ describe('the floating fold under the sorted census (real objective, re-derived 
     // (a) the move changes the smooth objective immediately (real ink, not a relabel):
     //     measured 1.05083 → 0.93834 pre-quench
     expect(Math.abs(smooth(flipped) - smooth(fold))).toBeGreaterThan(0.05);
-    // (b) the two starts quench into DIFFERENT basins (measured 1.05083 vs 0.93834 post-quench —
-    //     the flip permanently changes where gradient flow lands). BUDGET 40, not the old 150:
-    //     the basin separation |Δ| = 0.1125 is IDENTICAL at maxIter 40/60/75/150/600
-    //     (scratch/probe_fold_budget.ts, 2026-07-17), and the sorted-census tape makes each
-    //     quench ≈ 0.4 s/iteration here (150 iters × 2 ≈ 117 s blew the 120 s timeout).
+    // (b) the gap SURVIVES a short L-BFGS quench (measured 1.05083 vs 0.93834 post-quench).
+    //     What this pins is the real-ink contrast with relabelSegment — whose Δ is 0 before AND
+    //     after any quench — NOT basin separation: at every tested budget the quench is
+    //     plateau-stuck (it moves the stay score by ~4e-14 over 40 iterations, gradients far from
+    //     converged), so the post-quench Δ is implied by the pre-quench Δ in (a) and adds no
+    //     information about where converged gradient flow would land. BUDGET 40, not the old 150:
+    //     |Δ| = 0.1125 is IDENTICAL at maxIter 40/60/75/150/600 (scratch/probe_fold_budget.ts,
+    //     2026-07-17) precisely because neither quench moves, and the sorted-census tape makes
+    //     each quench ≈ 0.4 s/iteration here (150 iters × 2 ≈ 117 s blew the 120 s timeout).
     const budget = { maxIter: 40 };
     const stay = lbfgsMaximize(smooth, grad, fold, budget);
     const moved = lbfgsMaximize(smooth, grad, flipped, budget);

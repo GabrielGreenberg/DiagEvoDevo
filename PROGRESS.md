@@ -63,9 +63,26 @@ doubling — pinned as a design consequence); the fRatio ±π cut relocated to p
 verticality with measured whole-figure jump 0.0022 (pinned bounded). Strong evals cost 1.87×
 nodes (within the 2.2× budget); optimizer test budgets recalibrated, config untouched.
 
+**Adversarial post-certification review (2026-07-17, 6 dimensions → 2-refuter verification
+per finding):** 15 confirmed findings, all fixed, all docs/comments/test-honesty except one
+score-neutral code fix; `npm run check` 497/497 and the invariance gates 23/23 after fixes.
+Headliners: the canonical θ_ax formula in CONCEPT/ARCHITECTURE was missing the load-bearing
+`+ 0` signed-zero canonicalization (docs now state atan2(2·Δx·Δy + 0, Δx² − Δy²) with the
+corrected bit-identity argument); `sigmaEqFor` now routes by angleKind to new
+`sigmaEqAngleAxial = 0.2` (+ GNC `sigmaEqAngleAxialStart = 1.2`) — score-neutral under the
+default axis-parallel frame (angle eq-pairs structurally empty; pinned suites bit-unchanged)
+but correct for future rotated-frame censuses; ARCHITECTURE/README now record the 2026-07-17
+certificate as the certificate of record (quality range 0.782–0.795 from the gate-5 log) and
+the kinds table is re-derived from the new certification. Review also independently
+re-executed the Step-0 probe at commit 2021d37 (reproduces every recorded number) and the
+probe-after (zero spread confirmed), recomputed 30+ pins bit-exactly, and verified the gate
+files byte-identical to their introduction commit.
+
 **Deferred, unchanged (registered 2026-07-16, do not re-derive):** (1) effective
 multiplicity / the same-ink double-count; (2) Option C visible orientation rules
 (cross-channel demonstratives); (3) witnessed-equality refinement of strong coincidence.
+(4, new 2026-07-17) eqGauss weighted-guard fork between twins (Σw+ε vs max(Σw,ε)) —
+pre-existing, unreachable this census, registered as a spun-off follow-up task.
 
 ---
 

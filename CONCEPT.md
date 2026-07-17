@@ -130,11 +130,18 @@ defined only mod π — via the standard axial-data treatment (Mardia), the doub
 computed *directly from second-moment components*:
 
 ```
-θ_ax = atan2( 2·Δx·Δy, Δx² − Δy² )
+θ_ax = atan2( 2·Δx·Δy + 0, Δx² − Δy² )
 ```
 
 Exchange sends tilt ↦ tilt + π, which the doubled angle erases; under
-(Δx, Δy) ↦ (−Δx, −Δy) every product above is bit-identical. (Not `2·atan2(Δy, Δx)`: that
+(Δx, Δy) ↦ (−Δx, −Δy) every *nonzero* product above is bit-identical. The `+ 0` is
+load-bearing, not decoration: exchange maps an exactly-zero component to +0 (NOT −0 —
+IEEE subtraction of equal operands yields +0 in both storage orders), so on an
+exactly-vertical/horizontal mark the numerator `2·Δx·Δy` keeps its zero *value* but can
+flip its zero's *sign* through the other component, and atan2(±0, negative) = ±π. Adding
+`+ 0` — the IEEE identity except −0 ↦ +0 — canonicalizes the signed zero and pins the
+branch-cut representative to +π; this is what makes the bit-exact exchange invariant hold
+on the goldens, which are exactly vertical. (Not `2·atan2(Δy, Δx)`: that
 differs by ±2π across relabelings and breaks bit-exactness at the wrap.)
 
 **Tie behavior is the point.** As the two ends approach a tie in a channel, smin/smax
@@ -343,6 +350,14 @@ decodability differences between readings (position > length > angle > …) just
 differences in reader resolution, so calibration means measuring θ per reading class
 instead of hand-tuning weights.
 
+Angle carriers additionally carry an **angleKind** stamp (`bearing` | `axial`). An axial
+carrier — the tilt, §3 — is read on the *doubled* circle, so a physical angular difference
+δ appears as 2δ in θ_ax; its angular reader scales double to keep the same physical
+meaning (salience θ_angle 0.35 → 0.7 axial; legibility spread floor 0.05 → 0.1). The
+stamp routes those knobs, and it also gates the coincidence pair domain (§7): axial
+half-turn radians and bearing radians are not the same number in the same units, so
+eq-pairs require equal angle kind.
+
 ### Ladder height is set by the DATA, never the figure
 The number of rungs equals the **data relation's** own scale type, not the measurement's.
 - **Sales → 3 rungs** (ordinal ⊂ interval ⊂ ratio); max `w_ord + w_int + w_ratio`.
@@ -415,7 +430,7 @@ commensurable with it (cells q from §6):
 
 ```
 cell         q_m(R) = s(c_m) · Σ_rungs w_r · F_r(c_m, v_R) / maxRung(R)    ∈ [0,1]
-relation(R)         = (1/β) · log( mean_m exp(β · q_m(R)) )                 ∈ [0,1]   (LSE, β ≈ 10)
+relation(R)         = (1/β) · log( mean_m exp(β · q_m(R)) )                 ∈ [0,1]   (LSE, β = 8)
 reward              = Σ_R relation(R)          quality = reward / #relations
 ```
 
@@ -467,7 +482,10 @@ baselines are the same species: classic chart virtues are heaps of enacted equat
 
 Two formulas are implemented, selected by `bonuses.coincidence.mode` (and the GUI's
 off/weak/strong selector). The **weak (same-magnitude) version**; per relation R, over
-unordered same-unit-class pairs of its commensurable distinct carriers:
+unordered same-unit-class, same-angle-kind pairs of its commensurable distinct carriers
+(§6: axial half-turn radians and bearing radians are not the same number in the same
+units, so they never pair — and with one carrier of each angle kind this census, its
+angle eq-pairs are structurally empty):
 
 ```
 pair(m₁,m₂) = eq(c₁,c₂) · q₁ᵖ · q₂ᵖ        eq = exp( −mean_i (c₁ᵢ−c₂ᵢ)² / 2σ_eq² )

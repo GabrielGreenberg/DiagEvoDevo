@@ -54,6 +54,15 @@ export function annealedConfig(cfg: Config = config, k = 0): Config {
           k,
           a.tau,
         ),
+        // Axial twin at the DOUBLED scale (a physical tilt difference δ reads as 2δ in θ_ax):
+        // anneals from 2× the bearing start to the 2× certified final so annealed sessions keep
+        // the sigmaEqAngleAxial = 2·sigmaEqAngle doubling consistent along the continuation path.
+        sigmaEqAngleAxial: annealValue(
+          cfg.bonuses.coincidence.sigmaEqAngleAxial,
+          g.sigmaEqAngleAxialStart,
+          k,
+          a.tau,
+        ),
       },
     },
   };
