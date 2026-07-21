@@ -93,7 +93,9 @@ src/
                              (anchor, part, reading) against cfg.frame/cfg.page; sorted parts
                              read at the soft-selected endpoint (CONCEPT §7); the smooth
                              orientation-symmetric overlap kernel + ink gate. Value + exact
-                             twins; shared subexpressions cached per eval.
+                             twins; shared subexpressions cached per eval. ONE per-eval
+                             instance + overlap cache serves strong coincidence, the looks
+                             weights, and the inked-fraction term alike (CONCEPT §7).
     fidelity/
       ladder.ts              τ_sym (fOrd + smooth fold), fInt = r², signed-safe fRatio (base·coh),
                              plus lseMean/smoothAbs helpers (composed from gradchecked primitives):
@@ -113,7 +115,9 @@ src/
                              bound by exchange symmetry like every registered term).
       economy.ts             Frame/measurement count (weight 0, fully wired).
     score.ts                 v2: q_m(R) = salience·(rung reward)/maxRung per distinct carrier;
-                             relation(R) = LSE_m(q); S = Σ_R relation(R) − Σ penalties.
+                             relation(R) = LSE_m(q) — the `carriers` unit; `aggregation.unit:
+                             'looks'` reweights by effective look multiplicity (CONCEPT §7).
+                             S = Σ_R relation(R) − Σ penalties.
                              Returns {total, Breakdown v2} (interfaces below).
     gradient.ts              Runs the score forward on Value-leaves, calls backward(), collects
                              the 48 leaf grads into ∇S for the optimizer. (Engine: core/autograd.)
@@ -188,6 +192,34 @@ scripts/
 - `fidelity/`, `penalties/`, and `score.ts` are written against the autograd `Value` type, so
   differentiation flows end-to-end from the 48 leaves. A plain-number path exists only for
   displaying exact metrics; the optimized path is always the differentiable one.
+
+### Look-based scoring variants — config keys (2026-07-20, docs-first; defaults change nothing)
+
+The look-based build (CONCEPT §7: the look, the aggregation family, the inked-fraction
+bonus) installs as selectable variants per the optionality mandate. Every key defaults to
+the certified objective; flipping any of them is an objective change and waits for the
+promotion protocol.
+
+| key | default | meaning |
+|---|---|---|
+| `aggregation.unit` | `'carriers'` | `'carriers'` = the certified v2 LSE via the structural dispatch (the literal pre-existing lseMean call path — bit-exact by construction); `'looks'` = effective-multiplicity weights c_i = 1/Σ_j ov_ij with **ov_ii = 1 by fiat** — equivalently c_i = 1/(1 + Σ_{j≠i} ov_ij), off-diagonal ov from pairwise strongOverlap. The fiat is load-bearing: achieved self-overlap is ≈ 0.773, and reading the row without it shifts weights by up to 0.126 |
+| `aggregation.looks.residue` | `1` | r ∈ (0, 1], the cross-look duplication residue: relation = r·L(β) + (1−r)·L(β_hi); r = 1 keeps the current increment ≈ 0.087 |
+| `aggregation.looks.betaHi` | `64` | sharpness of the best-look component; sets the residue floor log 2/β_hi ≈ 0.011; exactly inert at r = 1 |
+| `bonuses.inkedFraction.weight` | `0` | the self-demonstration bonus (CONCEPT §7); registered, UI-toggleable, weight 0 until certified |
+| `bonuses.inkedFraction.inkWidth` | *(impl.)* | width of the per-sample ink-presence kernel, read at the legibility resolution scale |
+| `bonuses.inkedFraction.samples` | *(impl.)* | sample count along each measurement path (the offPageInk grid precedent) |
+| `bonuses.inkedFraction.gateP` | *(impl.)* | fidelity-gate exponent p in F·qᵖ (the coincidence gate precedent) |
+
+*(impl.)* = numeric default set at implementation, in `config.ts` with a rationale
+comment — no tunable constant outside `config.ts`, as everywhere.
+
+Shared-plumbing contract: the looks weights, strong coincidence, and the inked-fraction
+term consume **one `MeasurementPaths` instance and one overlap cache per eval** (the
+per-unordered-pair cache shared across relations, exactly as eq) — a second construction
+would break the tape-size pin and the single-computation contract. At defaults none of it
+is constructed beyond what strong coincidence already builds: the weight-0/`'carriers'`
+path adds zero tape nodes (the coincidence weight-0 precedent, NOT the penalty-registry
+always-compute pattern).
 
 ---
 
@@ -439,6 +471,93 @@ never verify by eyeballing. Add to this list as the system grows.
   with division of labor 6/6 and LEGIBLE 6/6 (full-depth, ~20 min/seed at the ~2× strong
   tape; per-seed quality 0.782–0.795; log `scratch/accept_full_sorted_census.log`). That
   sorted-census run is the acceptance certificate of record.
+
+**Look-based aggregation & inked-fraction (docs-first contract, 2026-07-20 — defaults unchanged)**
+
+Tests land with the implementation (design memo
+`handoffs/2026-07-20-look-based-score-design.md` §6; measured anchors from
+`scratch/probe_look_baseline.ts` and `scratch/probe_look_formulas.ts`).
+
+- **Off-switch bit-exactness (the non-negotiable gate):** with every new knob at its
+  default (`aggregation.unit: 'carriers'`, `looks.residue` 1, `looks.betaHi` inert,
+  `bonuses.inkedFraction.weight` 0), the scorer reproduces the certified objective
+  BIT-EXACTLY — totals, every Breakdown leaf, all 48 gradients, and the tape node count
+  (the coincidence weight-0 precedent). The mechanism is STRUCTURAL, not arithmetic:
+  `'carriers'` dispatches to the literal pre-existing lseMean call path (zero new tape
+  nodes — `score.ts` aggregateValue/aggregateExact), and that dispatch is what the §6.1
+  gate certifies. The formula-level reduction is honest only at its ε tail: ov ≡ I makes
+  every c_i = 1.0 exactly and the GUARD-FREE accumulation is bit-identical to lseMean
+  (1000/1000 random draws, `scratch/probe_look_formulas.ts`), but the shipped lseMeanW
+  carries wmean's shared Σw+ε guard — measured max diff 1.25e-13, 0/1000 bit-exact
+  (`scratch/verify_look_formula.ts` §e). r = 1 kills the β_hi term by an explicit
+  branch (`looksAggregate` returns lseMeanW at r === 1, building no β_hi nodes); the
+  association identity `1·L + 0·L_hi = L` was verified on 500 non-identity ov draws of
+  the probe's math — no shipped-code gate asserts branch-vs-association equivalence
+  (the branch makes the association moot at r = 1).
+- **Residue bounds:** under `'looks'`, adding a second path-distinct perfect carrier to
+  a relation raises it by > 0 and ≤ the r = 1 anchor log 2/β ≈ 0.0866 (+1e-12
+  tolerance), shrinking
+  monotonically as r falls (gated: `lookAggregation.test.ts` §6.2; measured golden
+  increment 0.0625 at r = 1). The log 2/β_hi floor (0.0108 at 64) has no dedicated
+  gate; it is measured to hold on the real golden's (q, c) vectors at every legal r
+  probed — increments 0.0122–0.0625, all ≥ 0.010830 (probe provenance
+  `scratch/verify_docs_consistency.ts` P3). Fused-cluster calibration: the
+  "+0.0015 vs +0.114 (effective multiplicity 3/2.96)" figures are the SYNTHETIC
+  formula-calibration scenario (three q = 1 carriers, ov = 0.98 by construction —
+  `scratch/probe_look_formulas.ts` S1); the REAL golden's grounded triple is pinned at
+  Σc = 1.048 (≈ one slot) with an isolated collapse saving of 0.0920 vs the measured
+  +0.0933 double-count (`lookAggregation.test.ts` §6.2 / `scratch/repin_look.ts`).
+- **Monotonicity / no dilution:** the `'looks'` aggregation is strictly increasing in
+  every q at every r > 0 (FD-partial floor scales as r × the β = 8 partial; measured min
+  +7.7e-5 at r = 0.5) — the matchBonus-off dilution defect must not return through the
+  looks door; r = 0 exactly stays outside the config range (FD-flat on far-behind
+  coordinates).
+- **Never-punished:** adding a redundant channel (the x-AND-y-order figure) never lowers
+  the total vs the single-channel figure with identical remaining geometry, and a perfect
+  redundant pair never falls below its singleton at any ov (both gated:
+  `lookAggregation.test.ts` §6.4, which asserts ≥ only). Full collapse (ov → 1) landing
+  bit-exactly on the dropped-member baseline is measured, not gated: diff = 0 exactly at
+  r = 1 and r = 0.5 on shipped math, even through the wmean Σw+ε guard (probe provenance
+  `scratch/verify_docs_consistency.ts` P4; the guard-free record is
+  `scratch/probe_look_formulas.ts`).
+- **Calibration table (CONCEPT §7), honest per row:** grounded triple = one look +
+  fusion (pinned: triple Σc = 1.048, effectiveLooks 7.59, coincidence bit-equal across
+  units); floating tip-y/length = two looks, no fusion (pinned lookWeights); the
+  mid-anchor pun stays path-killed (pinned); spokes at the origin fuse (pinned). Dot
+  collapse: the ink gate zeroes every OVERLAP, so nothing merges — pinned
+  effectiveLooks = 14 with every c = 1 — while the q/salience gates zero what those
+  slots EARN ("no looks delivered" is about earnings, not multiplicity). x/y-order is
+  gated as never-punished with margin > 0.17 (§6.4); the stronger "two looks, residue
+  only" reading (per-channel lookWeights, a residue-only cap on the increment) is a
+  documented contract with no dedicated gate yet. The verticality boundary case is
+  documented, never asserted as fusion.
+- **Inked-fraction reach + exchange:** the term's pull toward the axis is felt at long
+  range (profile vs baseline height b, growing continuously as the gap closes — contrast
+  the measured contact range of the eq/path kernels: pull at 1.7% of peak by b = 8, dead
+  from b ≈ 9 ≈ 1.5–2σ at σ_path = θ_ink = 5), and is zero-cost for grounded figures.
+  The exchange battery exercises the term at a LOUD weight (0.7 — the cfgAllPen
+  precedent): forward totals and every Breakdown leaf are exchange-invariant bit-exactly
+  with the term active. At weight 0 the term builds ZERO tape nodes, so there is
+  nothing to be invariant — the weight-0 gate asserts structural absence instead — and
+  it vanishes from the tape per the coincidence precedent, NOT the penalty-registry
+  always-compute pattern. With looks/ink ACTIVE, forward exchange stays bit-exact but
+  reverse-mode gradients drift by ≤ 12 ulp (~2.7e-15 relative), confined to the swapped
+  segment's own coordinates — gated at that documented bound (the active-terms gradient
+  exchange gate), per the house rule that fp non-associativity is bounded and
+  documented, never silently tolerated.
+- **Shared plumbing:** looks weights, strong coincidence, and inked-fraction consume ONE
+  `MeasurementPaths` instance + overlap cache per eval; overlaps stay computed once per
+  unordered pair across relations (the tape-size pin extends; never a second build).
+- `matchBonus = false` × `unit: 'looks'` is a documented no-op (the looks weighting
+  applies to the LSE branch only; `looksW` is never built) pending its own design — a
+  documented contract with no dedicated gate yet (measured bit-exact no-op on three
+  figures incl. the full breakdown walk, probe provenance
+  `scratch/verify_look_exchange.ts` phase 5).
+- **Ranking under the residue knob (gated):** a ranking pin asserts the golden-vs-trap
+  ordering at r = 1 and the measured ordering at r = 0.5, so the knob's margin
+  compressions and crossovers are pinned rather than discovered (static-sweep
+  provenance `scratch/verify_look_ranking.ts` / `_rsweep.ts`; the measured
+  consequences are recorded in CONCEPT §7's variant-family section).
 
 **Optimizer (v2 — played-out trajectories)**
 - Every trajectory is independent: its own Adam state, anneal clock, plateau detector; no

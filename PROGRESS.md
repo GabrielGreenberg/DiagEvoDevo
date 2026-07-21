@@ -10,6 +10,173 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ Look-based scoring CORE SHIPPED — L1 'looks' unit + L2 inked-fraction, both default-off bit-exact (2026-07-20, worktree `look-based-scoring`)
+The memo's §4-L1/L2 workstreams under the §5 optionality mandate: every piece is a registered,
+toggleable variant; NO default changed. Full check green (`npm run check` 533/533, EXIT 0;
+`npm run gradcheck` 47/47 incl. the two new full-tape gates). Pin workflow:
+`scratch/repin_look.ts` (§1 pre-build gate pins captured on 6b8149a BEFORE the code landed,
+re-runs bit-identical after; §2 recomputes every look-mode literal — never guess a pin).
+- **L1 — `aggregation.unit: 'carriers' | 'looks'` (default 'carriers'):** the probe-decided
+  candidate B, rel = r·L(β) + (1−r)·L(β_hi), L(b) = (1/b)·log(Σc·e^{bq}/Σc),
+  c_i = 1/(1 + Σ_{j≠i} ov) with ov = the SAME cached strongOverlap the strong bonus reads
+  (one overlap per unordered pair per eval — the paths/ovCache machinery is hoisted to one
+  lazily-constructed shared instance; at defaults it is built at the historical point inside
+  the coincidence block, so the tape is literally unchanged). Knobs `looks.residue: 1`
+  (r=1 branch builds ZERO β_hi nodes; r<1 needs the promotion protocol — level shift) and
+  `looks.betaHi: 64` (floor log2/64 ≈ 0.011; GNC-anneal interaction registered open).
+  'looks' is scoped to the matchBonus=true branch (softmax collapse = open question, no-op
+  documented). New forms `lseMeanW`/`looksAggregate` (+N twins) compose from wmean/wmeanN —
+  the shared Σw+ε guard by construction (the eqGaussN house rule). Breakdown gains OPTIONAL
+  `lookWeight`/`effectiveLooks` (absent at defaults — walked by the exchange gates when on).
+- **L2 — `bonuses.inkedFraction` (registered, weight 0):** the self-demonstration term:
+  F = fraction of a reading's measurement path covered by ink (presence = 1−Π(1−g·prox),
+  prox = w²/(w²+d²), d² by the canonical midpoint±half-difference point-to-segment form with
+  an sabs-based bitwise-ODD smooth clamp; sampling = the offPageInk barycentric mirror-pair
+  grid, RELOCATED `sampleGrid` to paths.ts — Principle I, two consumers); per relation
+  LSE over F·q^gateP of path-bearing candidates; total extends the pinned association
+  base+coin+ink with weight-0 skip guards. Ink gate SHARED with the strong bonus (same
+  cached vector).
+- **§6.1 gate evidence (lookAggregation.test.ts):** at defaults, totals Object.is the
+  pre-build pins on 7 figures × both paths (e.g. pageGolden exact 1.4630419862420092),
+  tape node count EQUAL (65965), pageGolden's 48 gradients Object.is the pre-build vector,
+  Breakdown leaf walk zero diffs vs explicit-default knobs, no new leaves.
+- **Measured (repin §2):** pageGolden sales flat agg 0.7250402079275642 = the probe's number
+  bit-for-bit; under 'looks' the grounded triple's Σc = 1.048 (ONE slot) and the
+  triple-isolated collapse recovers 0.09203 of the probe's +0.09331 double-count (98.6%);
+  fusion bonus bit-UNCHANGED across the unit toggle (the equality earns once); verticality
+  x-cluster c = 0.336 each (one ruler); floating keeps tip-plumb its own look (c 0.799),
+  effectiveLooks 9.65 vs golden 7.59 — grounding IS the look-merging event; dotCollapse
+  effectiveLooks exactly 14 + bonus 0 (ink gate); residue increment 0.0625 ≤ log2/β;
+  monotonicity FD > 0 on the real golden + 200 adversarial draws at r ∈ {1,.5,.1};
+  xyOrderBars ≥ control by +0.176 (never punished; new fixtures + decorrelating perm);
+  looks tape ×1.0034 of strong (shared cache). Inked fractions: grounded tip-plumb 0.7916
+  (= the k=0.1 gate ceiling; tall golden 0.9803 ≈ 1), floating 0.4080, dot 0 exactly; the
+  pull persists at b=20/40/60 (2.8e-4/6.7e-5/2.9e-5, weight 0.5) where the Step 0 probe
+  measured the coincidence contact force DEAD — the missing long-range axis guidance exists.
+- **Exchange invariance extended:** battery variant unit='looks' r=0.5 zero-diff; the
+  inked-fraction battery at weight 0.7 zero-diff (mirror-pair sampling + midpoint-form d²
+  proved bitwise). Fixtures dotCollapse/midAnchor/spoke/floating PROMOTED to fixtures.ts.
+- **Carried/open:** UI surfacing of the two toggles (owner: UI workstream; core reads cfg
+  strictly — stale persisted snapshots lacking the new fields need the defensive-reader
+  treatment at the UI layer). Arcs (L2 remainder) and L3 search untouched. r<1 / weight>0
+  defaults await `npm run accept` certification.
+
+### ✅ LOOK-BASED SCORING L1+L2 SHIPPED under the optionality mandate (2026-07-20/21, worktree `look-based-scoring`)
+The memo's L1 (values inversion) + L2 (inked-fraction) are INSTALLED as selectable variants;
+**every default unchanged, certified objective reproduced bit-exactly** — independently
+confirmed (below). Gates: `npm run check` **561/561 (41 files), EXIT=0** · `npm run
+gradcheck` **47/47, EXIT=0** (three new full-tape gradcheck gates). Arcs (memo §8.5) and L3
+search remain open by design; no `accept` run (nothing certified changed).
+- **L1 — `aggregation.unit: 'carriers' | 'looks'`** (default 'carriers'): under 'looks',
+  relation multiplicity counts looks — effective-multiplicity weights cᵢ = 1/(1+Σ_{j≠i} ov_ij)
+  (ov = strongOverlap per unordered pair, **ov_ii = 1 by fiat**; null-path carriers — all
+  angle readings — get ov 0, never collapse), aggregated as **rel = r·L(β) + (1−r)·L(β_hi)**,
+  L(b) = (1/b)·log(Σc·e^{bq}/(Σc+ε_w)) composed from wmean/wmeanN (shared-guard house rule).
+  `aggregation.looks = {residue: 1, betaHi: 64}`; the r===1 branch builds zero β_hi nodes.
+  Formula chosen BY MEASUREMENT (scratch/probe_look_formulas.ts): D=n rejected (fails
+  never-punished −0.087), one-knob L(β/r) rejected (dilution door reopens numerically).
+  Implementation: ONE MeasurementPaths + ovCache per eval shared by looks weights, strong
+  bonus, and inked fraction; 'carriers' dispatches to the literal pre-existing lseMean path
+  (the STRUCTURAL bit-exactness mechanism — the formula-level reduction is honest at its
+  ε_w tail, 1.25e-13). Breakdown gains optional lookWeight/effectiveLooks (absent at defaults).
+- **L2 — `bonuses.inkedFraction`** (weight **0**, registered; inkWidth 2, samples 9, gateP 2):
+  self-demonstration — per relation, lseMean over candidates of Fᵢ·qᵢ^p where Fᵢ = fraction
+  of the reading's measurement path that is inked (mirror-pair barycentric sampling, presence
+  = 1−Π(1−gate_j·prox_j), midpoint±half-difference point-to-segment d², exchange-bit-exact
+  forward). LONG-RANGE as designed: pull alive at b=20/40/60 (2.8e-4/6.7e-5/2.9e-5 at w 0.5)
+  where the coincidence pull is measured dead (0.000000 from b=15); grounded tip-plumb F
+  0.79 (gate ceiling; 0.98 tall), floating 0.41, dotCollapse exactly 0. ACTIVE tape is
+  ~×10.2 (672,759 nodes) — registered pre-promotion perf item; weight 0 builds ZERO nodes.
+- **UI (reinforcement-panel pattern):** COUNTS carriers|looks + INKED FRACTION off|on chip
+  groups, persist-immediately/pending/bite-at-Reset; prefs with garbage→default; defensive
+  readers for stale snapshots (pre-look configSnapshots load as carriers/weight 0); score
+  panel names the live mode ("(looks)" + effective looks; "inked-fraction bonus" row only at
+  weight>0) and NEVER claims looks when matchBonus=false makes it a no-op (unitOf strict-
+  mirrors the core's read — a verified lie-seam, fixed); matchBonus=false tooltip now names
+  the best-only form. Glossary +3 entries. Verified live in the browser (chips → Reset →
+  both relations "(looks)", reference cell rescored under the same objective 1.481→1.394).
+- **Docs:** CONCEPT §7 gains "The look — the unit of reading", "Aggregation as a variant
+  family", "The inked-fraction bonus" (the §2 worked-case table included; v1→v2→looks
+  history; all numbers probe-cited); ARCHITECTURE gains the config-key table + verification
+  block. Docs audited against code by an independent refuter and corrected (see below).
+- **Adversarial verification (6 independent refuters, 2026-07-21, all findings fixed):**
+  (1) §6.1 bit-exactness independently CONFIRMED — refuter built its own baseline worktree
+  at pre-build 6b8149a, own fingerprint probe: baseline-default vs build-default
+  **byte-identical (SHA-1 92ad56b5… both)** over 10 figures × both paths × 480 gradients ×
+  tape censuses (65,965 nodes everywhere), explicit-defaults identical, negative control
+  proves the probe bites. (2) Formula: monotonicity 109k FD partials 0 violations;
+  never-punished exact-0 worst margin over 200k sweep points; smoothness at analytic bound;
+  registered structural note: the weights are RELATIVE (uniform ov cancels — a 2-carrier
+  same-look relation is bit-flat in ov; safe direction, documented in ladder/config).
+  (3) Exchange: forward bit-exact under a harder battery (5544 comparisons, 0 diffs) incl.
+  zero-length ink and on-path figures; **gradients with looks/ink ACTIVE drift ≤12 ulp
+  (~2.7e-15 rel), confined to the swapped segment's own 4 coords** — new permanent gate
+  asserts 1e-14 rel on own coords + Object.is on remote; default config re-verified ZERO
+  tolerance 0/261. (4) Ranking sweep (static, NOT an accept run): at the shipped r=1 every
+  golden still outranks every trap and never-punished holds in all 4 configs, BUT
+  **residue is a proven basin-selection dial: r ≲ 0.55 flips midAnchorTrap above
+  saturatedGolden** (+0.0321 → −0.0007 at r=0.5 → −0.0216 at r=0.1) — defect-history in
+  config + documentation-by-test pins at r=1/0.5/0.1; margins compress 51–97% under looks
+  at r=1 (the collapse taxes exactly the figures that arrange coincident ink; goldens 7.6
+  effective looks vs midAnchor 8.65 vs dotCollapse 14/14) and the grounding margin shrinks
+  0.1434→0.1354 (restored to 0.1629 by ink 0.25) — the memo's anticipated counterweights
+  (fusion-weight promotion, inkedFraction) are future certification decisions. (5) Docs
+  audit (θ_ax precedent): carriers-reduction claim corrected to the structural mechanism;
+  ov_ii=1 fiat stated; synthetic-vs-real numbers re-attributed; untested verification
+  claims reworded to honest status. (6) UI honesty: 8/9 attacks survived; the one lie-seam
+  (missing-matchBonus snapshot rendering "(looks)") fixed + gated.
+- **Registered open items:** GNC × looks knobs; 'looks' × matchBonus=false collapse form
+  (documented no-op); inked-fraction active-tape cost before any promotion; residue
+  magnitude + fusion-weight promotion = certification decisions (memo §8.2/§8.3);
+  arcs (memo §8.5 — dial identity remains structurally unpayable, probe-confirmed).
+
+### Look-based scoring — Step 0 probes DONE (2026-07-20, implementation session, worktree `look-based-scoring`)
+Probe-before-code per the memo §9; probes are repeatable workflows: `scratch/probe_look_baseline.ts`,
+`scratch/probe_look_formulas.ts` (run with `npx vite-node`). Baseline = certified defaults
+(strong/0.2, offPageInk 0.5), pageGolden(wellSeparatedData) total 1.4630 (reward 1.5073,
+penalty 0.1340, bonus 0.0897, 14 distinct carriers).
+- **Double-count MEASURED (memo §3.1 confirmed):** the golden's grounded value cluster
+  (upper y ≡ |rise| ≡ length; qs 0.908/0.898/0.914; pairwise strongOverlap ≈ 0.765 — the
+  path machinery itself detects the cluster) pays TWICE: the two duplicate members add
+  **+0.0933** to the sales LSE (drop-n convention; +0.1126 fixed-n) AND the same identity
+  is paid again as **+0.0333** weighted coincidence — the 3 cluster pairs ARE the entire
+  sales coincidence payment (without them the sales pair-LSE collapses to 5.2e-8). The same
+  3 pairs *dilute* the order relation's pair-LSE by −0.0010 (mean-form n-growth).
+- **Grounding pull profile (memo §3.2 confirmed, the two-force picture is measured):**
+  static margin b=0→40 is 0.143, but the bonus-side pull dies by b≈8–12 (pull.bonus
+  0.0053 at b=2 → 0.00009 at b=8 → 0.000005 at b=12 → 0.000000 at b≥15), leaving only a
+  ~0.002 long-range reward/penalty residual — the axis is a contact force with ~10–15 pu
+  reach, exactly the predicted lined-up-but-floating equilibrium. (One FD-stencil artifact
+  at b=15 from an exact-path Kendall-τ step of +0.0002 — documented in the probe.)
+- **Champion census:** headline champion is GROUNDED and VERTICAL (mean |start-y| 0.075 pu,
+  max 0.42; mean |run| 0.22 pu) — it lives in the value cluster's coincidence basin. Its
+  stored exact does not reproduce headlessly (JSON records no dataset/config snapshot);
+  geometry census stands. GUI sessions/memos not headlessly accessible.
+- **Dial baseline (the arcs before/after anchor):** angle-angle pairs are structurally
+  EMPTY (confirmed from full pair enumeration, all hubs: the only candidate pair is
+  tilt(axial) × fr·angle(bearing), killed by the angleKind gate) — the dial identity
+  cannot earn strong OR weak credit today; dial coincidence ≤ 2e-5 at any hub vs golden's
+  0.0897. The radial cluster (fr·mid dist, length) earns exactly 0 on a pure dial hub-on
+  AND hub-off (both readings constant ⇒ salience 0 ⇒ q^p annihilates). Hub at origin still
+  beats hub-off by +0.21 total (0.418 vs 0.207) — flowing entirely through reward.
+- **★ Collapse-formula DECISION (memo §8.1, decided by measurement):** adopt
+  **rel = r·L(β) + (1−r)·L(β_hi)**, L(b) = (1/b)·log(Σᵢ cᵢ·e^{b·qᵢ} / Σᵢ cᵢ), with
+  effective-multiplicity weights **cᵢ = 1/Σⱼ ov_ij** (ov = strongOverlap per unordered
+  pair, q-independent; null-path carriers get ov=0 to all, never collapse). Defaults
+  r=1, β_hi=64; unit='carriers' ⇒ ov≡I ⇒ **bit-exact === lseMean on 1000/1000 random
+  draws** (c=1.0 multiplications are IEEE no-ops). Evidence: golden-triple increment
+  +0.0015 vs +0.114 flat (the collapse works); mixed x-AND-y scenario pays 1.01× one
+  residue vs 1.87× flat; graded ov sweep falls smoothly 0.0753→0; never-punished sweep
+  margin exactly 0 (200 sweeps). REJECTED with numbers: D=n denominator (fails
+  never-punished, −0.087, and punishes the collapsed triple −0.021); one-knob L(β/r)
+  (residue exactly r·log2/β but weak-coordinate partials collapse to FD-0 by r=0.1 —
+  the dilution door reopens numerically; overflow below r≈0.011). Residue knob spans
+  0.0861 (r=1, current increment preserved) → 0.0108 floor (β_hi=64). Carried notes: any
+  r<1 shifts absolute relation levels (recertification before a non-1 default); inverse-
+  row-sum weights are not exactly idempotent under partial third-party overlap (Δ within
+  ±0.07, same order as current dilution — adversarial test target); same-look unequal-q
+  pair collapses to β-softmean not max (identical to current n=2 behavior, no regression).
+
 ### Concept session: LOOK-BASED SCORING — vision ratified, design memo written (2026-07-20)
 No code. Full spec: `handoffs/2026-07-20-look-based-score-design.md` (read it before
 implementing; it is the record — this entry is the pointer). Decisions:

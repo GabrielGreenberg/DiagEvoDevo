@@ -43,7 +43,15 @@ import {
 } from './measurements/paths';
 import { frameFromConfig, pageFromConfig } from './frame';
 import { ScaleType } from './scale';
-import { goldenBarChart, wellSeparatedData, valueScale } from './fixtures';
+import {
+  goldenBarChart,
+  wellSeparatedData,
+  valueScale,
+  dotCollapseChart,
+  midAnchorTrap,
+  spokeChart,
+  floatingGoldenBarChart,
+} from './fixtures';
 import { mulberry32, uniform } from './rng';
 
 const data = wellSeparatedData();
@@ -68,14 +76,14 @@ const FR_FAR_DIST = 'frame.hi.magnitude';
 
 const strongCfg = (over: Partial<Config['bonuses']['coincidence']> = {}): Config => ({
   ...config,
-  bonuses: { coincidence: { ...config.bonuses.coincidence, mode: 'strong', ...over } },
+  bonuses: { ...config.bonuses, coincidence: { ...config.bonuses.coincidence, mode: 'strong', ...over } },
 });
 const STRONG = strongCfg();
 // 'strong' is the config DEFAULT since the 2026-07-03 promotion; every weak-vs-strong contrast
 // below names BOTH modes explicitly so no assertion leans on the default.
 const WEAK: Config = {
   ...config,
-  bonuses: { coincidence: { ...config.bonuses.coincidence, mode: 'weak' } },
+  bonuses: { ...config.bonuses, coincidence: { ...config.bonuses.coincidence, mode: 'weak' } },
   // The weak-mode pins document the weak objective under the SORTED census (see the pin block's
   // provenance chain). offPageInk was promoted to 0.5 on 2026-07-13; the pins opt out explicitly
   // so their meaning survives default changes.
@@ -122,33 +130,14 @@ function build(fill: (i: number) => [number, number, number, number]): Figure {
   return f;
 }
 
-// ── the trap geometries (reconstructed from the full-depth findings, CONCEPT §7 caveats) ──
+// ── the trap geometries (CONCEPT §7 caveats) — PROMOTED to fixtures.ts (2026-07-20, the
+// audit-degenerates porting precedent): byte-identical geometry, shared with the look-based
+// scoring gates (lookAggregation.test.ts / inkedFraction.test.ts). ──
 
-/** DOT-PLOT COLLAPSE (seed-5 trap): every segment shrunk to a point at (ordered x, value-∝ y) —
- *  the sorted point readings agree up to the ε_sort tie split "for free". */
-const dotCollapse = build((i) => {
-  const x = 5 + 10 * i;
-  const y = K * data.values[i]!;
-  return [x, y, x, y];
-});
-
-/** MID-ANCHOR TRAP (seed-1 trap): vertical bars floating at half height so the lone pair
- *  mid-y ≡ length holds (mid_y = L for a bar spanning [L/2, 3L/2]). */
-const midAnchor = build((i) => {
-  const x = 5 + 10 * i;
-  const L = K * data.values[i]!;
-  return [x, L / 2, x, (3 * L) / 2];
-});
-
-/** SPOKE PLOT: needles from the frame origin, length ∝ value, bearing monotone in the label —
- *  fr·far dist ≡ length is an ARRANGED identity whose ink paths coincide. */
-const spoke = build((i) => {
-  const th = 0.1 + 0.12 * i;
-  const r = K * data.values[i]!;
-  return [0, 0, r * Math.cos(th), r * Math.sin(th)];
-});
-
-const floating = goldenBarChart(data, { k: K, spacing: 10, x0: 5, baseline: 40 });
+const dotCollapse = dotCollapseChart(data, K);
+const midAnchor = midAnchorTrap(data, K);
+const spoke = spokeChart(data, K);
+const floating = floatingGoldenBarChart(data, K, 40);
 
 // ── measurement paths: the sorted design table, structurally derived ─────────────
 
@@ -593,7 +582,7 @@ describe('strong coincidence: mode "weak" (explicit) and weight 0 are bit-exact'
     const sOff = scoreValue(leavesOf(golden), data, strongCfg({ weight: 0 }));
     const wOff = scoreValue(leavesOf(golden), data, {
       ...config,
-      bonuses: { coincidence: { ...config.bonuses.coincidence, mode: 'weak', weight: 0 } },
+      bonuses: { ...config.bonuses, coincidence: { ...config.bonuses.coincidence, mode: 'weak', weight: 0 } },
     });
     expect(sOff.total._op).toBe('-');
     expect(sOff.total.data === sOff.reward.data - sOff.penalty.data).toBe(true);

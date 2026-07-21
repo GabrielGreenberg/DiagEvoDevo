@@ -63,7 +63,7 @@
 // overlap is cached across relations (like eq). None of this is built in weak mode.
 
 import { Value, val, add, sub, mul, div, exp, neg, sqrt } from '../autograd/engine';
-import { mean, sabs, sabsN } from '../autograd/ops';
+import { mean, sum, sabs, sabsN, smoothAbsSq, smoothAbsSqN } from '../autograd/ops';
 import { smoothMin, smoothMinN } from '../fidelity/ladder';
 import { N_ITEMS, config } from '../../config';
 import type { Figure } from '../figure';
@@ -93,6 +93,21 @@ export type Pt2N = readonly [number, number];
 export interface PathN {
   readonly A: Pt2N;
   readonly B: Pt2N;
+}
+
+// ── barycentric sample grid (shared ink-sampling primitive) ──────────────────────
+
+/** The barycentric sample grid t_0..t_{S−1} (endpoints included). The mirrored weight of sample s
+ *  is ts[S−1−s], INDEXED — never recomputed as 1−t: p = u·A + t·B with u = ts[S−1−s] makes the
+ *  sample set map onto itself BIT-EXACTLY under an endpoint swap A↔B (u·B + t·A vs t·A + u·B —
+ *  IEEE add is commutative), which mirror-pair accumulation turns into whole-term invariance.
+ *  RELOCATED here from penalties/offPageInk.ts (2026-07-20, Principle I): the inked-fraction
+ *  machinery below is a second consumer and the ink/geometry layer is the primitive's home;
+ *  offPageInk imports it from here (penalties → measurements is the established direction). */
+export function sampleGrid(samples: number): number[] {
+  const ts = new Array<number>(samples);
+  for (let s = 0; s < samples; s++) ts[s] = samples === 1 ? 0.5 : s / (samples - 1);
+  return ts;
 }
 
 // ── overlap kernel + ink gate (Value and exact twins, same formula) ──────────────
@@ -201,6 +216,9 @@ export class MeasurementPathsValue {
   private dispSq: Value[] | null = null; // ‖disp‖² per item
   private gates = new Map<number, Value[]>(); // ink gate per θ_ink
   private byId = new Map<string, readonly PathV[] | null>(); // full per-carrier path arrays
+  private inkHalves: Pt2V[] | null = null; // h_j = disp_j/2 (the ink segments' half-differences)
+  private inkHSq = new Map<number, Value[]>(); // ‖h_j‖² + ε per τ-guard ε (shared across carriers)
+  private inkFracs = new Map<string, Value | null>(); // inkedFraction per carrier (per-eval, one cfg)
 
   constructor(leaves: Value[], frame: PositedFrame, page: Page) {
     this.leaves = leaves;
@@ -359,6 +377,119 @@ export class MeasurementPathsValue {
     return paths;
   }
 
+  /** The ink segments' half-differences h_j = disp_j/2 (midpoint±half-difference vocabulary:
+   *  ink segment j is M_j ± h_j). Under an endpoint exchange disp negates EXACTLY, so h does —
+   *  every consumer below pairs h with an odd factor so the products are bit-invariant. */
+  private inkHalvesOf(): Pt2V[] {
+    if (this.inkHalves === null) {
+      this.inkHalves = this.dispsOf().map(([dx, dy]): Pt2V => [div(dx, val(2)), div(dy, val(2))]);
+    }
+    return this.inkHalves;
+  }
+
+  /** ‖h_j‖² + ε = ‖disp_j‖²/4 + ε, the guarded τ denominator (ε = config.eps.length, threaded by
+   *  the caller: a zero-length ink segment yields τ = 0 ⇒ closest point = its midpoint, smoothly). */
+  private inkHSqOf(tauEps: number): Value[] {
+    let h = this.inkHSq.get(tauEps);
+    if (h === undefined) {
+      h = this.dispSqOf().map((d2) => add(div(d2, val(4)), val(tauEps)));
+      this.inkHSq.set(tauEps, h);
+    }
+    return h;
+  }
+
+  /**
+   * INKED FRACTION (self-demonstration term, config.bonuses.inkedFraction; 2026-07-20 memo §3.4):
+   * the fraction of the carrier's measurement path that is covered by the figure's own ink —
+   * 1 for a grounded bar's tip-plumb (the figure exhibits its own ruler), partial for a floating
+   * bar (the plumb crosses empty page), 0 for a dot collapse (the ink gate refuses zero-extent
+   * marks). Returns null when the carrier has no linear ink-path (angle readings — the same
+   * classes that return null from pathsFor).
+   *
+   *   F = (1/(12·S)) Σ_items Σ_samples [ 1 − Π_{j=0..11} (1 − g_j·prox_j(p)) ]        ∈ [0,1]
+   *   prox_j(p) = w²/(w² + d²_j(p)),  d²_j = smooth squared distance from p to ink segment j,
+   *   g_j = the shared inkGate(θ_ink) (the strong bonus's cached vector — one gate per eval).
+   *
+   * EXCHANGE BIT-EXACTNESS (two independent swaps, both must vanish — proven by the
+   * inkedFraction.test.ts battery):
+   *   • sampling along the path uses the offPageInk barycentric MIRROR-PAIR pattern (p = u·A+t·B,
+   *     u = ts[S−1−s] INDEXED, one commutative add per mirror pair): the displacement.magnitude
+   *     path's endpoints SWAP under exchange and the pair-sums absorb it bit-exactly;
+   *   • d²_j uses the canonical midpoint±half-difference form (this file's header rule):
+   *     τ = (p−M_j)·h_j/(‖h_j‖²+ε), τ_c = the sabs-based smooth clamp (|τ+1|−|τ−1|)/2 — the
+   *     smooth-selection identity smax(τ,−1)+smin(τ,1)−τ; sabs is EVEN bitwise so τ_c is ODD
+   *     bitwise EXCEPT at signed zero and denormal underflow (measured, verification pass
+   *     2026-07-21, scratch/verify_look_exchange.ts phase 4: Object.is(τ_c(−τ), −τ_c(τ)) fails
+   *     for τ ∈ {±0, ~1e-300, 5e-324}, where τ_c(−τ) = +0 but −τ_c(τ) = −0 — 4 of 10009 probed
+   *     τ, with ZERO score consequence: τ_c's BITS are identical (+0) under both orientations and
+   *     the sign dies in the d² squaring; the machinery-level probe d²(p,{A,B}) === d²(p,{B,A})
+   *     passed 10000/10000 bit-exact) — and d² = ‖p − (M_j + τ_c·h_j)‖². Under an ink-segment
+   *     swap h → −h and τ → −τ exactly, so the product τ_c·h_j is bit-invariant.
+   * The Π_j runs in FIXED j order (never reordered), so subset swaps stay bit-exact.
+   *
+   * Cached per carrier id: the per-eval instance sees ONE config, so the id is the whole key
+   * (the byId/gates caching stance).
+   */
+  inkedFraction(
+    m: Measurement,
+    inkWidth: number,
+    samples: number,
+    thetaInk: number,
+    tauEps: number,
+    clampEpsSq: number,
+  ): Value | null {
+    let frac = this.inkFracs.get(m.id);
+    if (frac !== undefined) return frac;
+    const paths = this.pathsFor(m);
+    if (paths === null) {
+      this.inkFracs.set(m.id, null);
+      return null;
+    }
+    const gate = this.inkGate(thetaInk);
+    const mids = this.pointsOf('midpoint');
+    const halves = this.inkHalvesOf();
+    const hSq = this.inkHSqOf(tauEps);
+    const w2 = inkWidth * inkWidth;
+    const presenceAt = (px: Value, py: Value): Value => {
+      let miss: Value | null = null;
+      for (let j = 0; j < N_ITEMS; j++) {
+        const [hx, hy] = halves[j]!;
+        const rx = sub(px, mids[j]![0]);
+        const ry = sub(py, mids[j]![1]);
+        const tau = div(add(mul(rx, hx), mul(ry, hy)), hSq[j]!);
+        // smooth clamp to [−1,1]: (sabs(τ+1) − sabs(τ−1))/2, bitwise ODD up to the signed-zero/
+        // denormal corners (score-neutral — see doc block)
+        const tauC = mul(
+          val(0.5),
+          sub(smoothAbsSq(add(tau, val(1)), clampEpsSq), smoothAbsSq(sub(tau, val(1)), clampEpsSq)),
+        );
+        const ddx = sub(px, add(mids[j]![0], mul(tauC, hx)));
+        const ddy = sub(py, add(mids[j]![1], mul(tauC, hy)));
+        const d2 = add(mul(ddx, ddx), mul(ddy, ddy));
+        const term = sub(val(1), mul(gate[j]!, div(val(w2), add(val(w2), d2))));
+        miss = miss === null ? term : mul(miss, term); // fixed j order
+      }
+      return sub(val(1), miss!);
+    };
+    const ts = sampleGrid(samples);
+    const half = Math.floor(samples / 2);
+    const nodes: Value[] = [];
+    for (let i = 0; i < N_ITEMS; i++) {
+      const { A, B } = paths[i]!;
+      const at = (u: number, t: number): Value =>
+        presenceAt(add(mul(val(u), A[0]), mul(val(t), B[0])), add(mul(val(u), A[1]), mul(val(t), B[1])));
+      for (let k = 0; k < half; k++) {
+        const mIdx = samples - 1 - k;
+        // ONE commutative add per mirror pair (the offPageInk accumulation, verbatim pattern)
+        nodes.push(add(at(ts[mIdx]!, ts[k]!), at(ts[k]!, ts[mIdx]!)));
+      }
+      if (samples % 2 === 1) nodes.push(at(ts[half]!, ts[half]!));
+    }
+    frac = div(sum(nodes), val(N_ITEMS * samples));
+    this.inkFracs.set(m.id, frac);
+    return frac;
+  }
+
   private build(m: Measurement): readonly PathV[] | null {
     if (m.reading === 'angle') return null; // an arc, not a segment — strong theory pending
     if (m.part === 'displacement') {
@@ -412,6 +543,7 @@ export class MeasurementPathsExact {
   private readonly pw: readonly [number, number];
   private byId = new Map<string, readonly PathN[] | null>();
   private gates = new Map<number, Float64Array>();
+  private inkFracs = new Map<string, number | null>(); // inkedFraction per carrier (per-eval, one cfg)
 
   constructor(figure: Figure, frame: PositedFrame, page: Page) {
     this.figure = figure;
@@ -477,6 +609,76 @@ export class MeasurementPathsExact {
       this.byId.set(m.id, paths);
     }
     return paths;
+  }
+
+  /** Exact twin of MeasurementPathsValue.inkedFraction — same formulas, same mirror-pair
+   *  accumulation, same fixed j order, plain numbers (lockstep by design; see the Value doc). */
+  inkedFraction(
+    m: Measurement,
+    inkWidth: number,
+    samples: number,
+    thetaInk: number,
+    tauEps: number,
+    clampEpsSq: number,
+  ): number | null {
+    let frac = this.inkFracs.get(m.id);
+    if (frac !== undefined) return frac;
+    const paths = this.pathsFor(m);
+    if (paths === null) {
+      this.inkFracs.set(m.id, null);
+      return null;
+    }
+    const gate = this.inkGate(thetaInk);
+    const mx = new Float64Array(N_ITEMS);
+    const my = new Float64Array(N_ITEMS);
+    const hx = new Float64Array(N_ITEMS);
+    const hy = new Float64Array(N_ITEMS);
+    const hSq = new Float64Array(N_ITEMS);
+    for (let j = 0; j < N_ITEMS; j++) {
+      const b = segBase(j);
+      const sx = this.figure[b + SEG.SX]!;
+      const sy = this.figure[b + SEG.SY]!;
+      const ex = this.figure[b + SEG.EX]!;
+      const ey = this.figure[b + SEG.EY]!;
+      mx[j] = (sx + ex) / 2; // commutative add — bit-invariant under exchange
+      my[j] = (sy + ey) / 2;
+      const dx = ex - sx; // negates EXACTLY under exchange
+      const dy = ey - sy;
+      hx[j] = dx / 2;
+      hy[j] = dy / 2;
+      hSq[j] = (dx * dx + dy * dy) / 4 + tauEps;
+    }
+    const w2 = inkWidth * inkWidth;
+    const presenceAt = (px: number, py: number): number => {
+      let miss = 1;
+      for (let j = 0; j < N_ITEMS; j++) {
+        const tau = ((px - mx[j]!) * hx[j]! + (py - my[j]!) * hy[j]!) / hSq[j]!;
+        const tauC =
+          0.5 * (smoothAbsSqN(tau + 1, clampEpsSq) - smoothAbsSqN(tau - 1, clampEpsSq));
+        const ddx = px - (mx[j]! + tauC * hx[j]!);
+        const ddy = py - (my[j]! + tauC * hy[j]!);
+        const d2 = ddx * ddx + ddy * ddy;
+        miss *= 1 - gate[j]! * (w2 / (w2 + d2)); // fixed j order
+      }
+      return 1 - miss;
+    };
+    const ts = sampleGrid(samples);
+    const half = Math.floor(samples / 2);
+    let total = 0;
+    for (let i = 0; i < N_ITEMS; i++) {
+      const { A, B } = paths[i]!;
+      const at = (u: number, t: number): number =>
+        presenceAt(u * A[0] + t * B[0], u * A[1] + t * B[1]);
+      for (let k = 0; k < half; k++) {
+        const mIdx = samples - 1 - k;
+        const pair = at(ts[mIdx]!, ts[k]!) + at(ts[k]!, ts[mIdx]!); // ONE commutative add per pair
+        total += pair;
+      }
+      if (samples % 2 === 1) total += at(ts[half]!, ts[half]!);
+    }
+    frac = total / (N_ITEMS * samples);
+    this.inkFracs.set(m.id, frac);
+    return frac;
   }
 
   private build(m: Measurement): readonly PathN[] | null {

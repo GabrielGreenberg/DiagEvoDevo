@@ -76,6 +76,9 @@ export const GLOSSARY: readonly GlossaryGroup[] = [
       { term: 'deferred bearings', def: "An explicit census reduction: the two endpoint-bearing cells sit out this census — angles have no smaller/larger (no linear order on the circle), so a sorted 'near/far bearing' has no canonical meaning; only the midpoint keeps its bearing." },
       { term: 'data-ink penalty', def: "A cost for ink that carries no data: extra or wasted marks lower the score, rewarding lean diagrams." },
       { term: 'LSE / smooth-max', def: "A soft maximum: the best reading dominates the score, but extra matches that also agree still nudge it up." },
+      { term: 'look', def: "The path the eye travels to perform one reading — its measurement path. Two readings whose paths lie on the same ink are one look: one act of reading, however many numbers it happens to deliver." },
+      { term: 'aggregation unit (carriers | looks)', def: "What a relation's multiplicity counts. carriers — every distinct reading is its own slot (more matches wins, the certified default); looks — readings sharing one look collapse toward a single slot. At the default residue r = 1, repeating the data another way still earns the full carriers-style increment; lowering r shrinks that payment toward a small residue." },
+      { term: 'inked-fraction bonus', def: "A self-demonstration credit, off by default: each reading earns the fraction of its measurement path that is actually inked — a grounded bar traces its own tip-height plumb — gated by the fidelity the reading has already earned." },
     ],
   },
   {

@@ -16,6 +16,8 @@ const initial = (): AppState => ({
   disabledCarriers: config.carriers.disabled,
   matchBonus: config.aggregation.matchBonus,
   coincidence: config.bonuses.coincidence.weight !== 0 ? config.bonuses.coincidence.mode : 'off',
+  aggregationUnit: config.aggregation.unit,
+  inkedFraction: config.bonuses.inkedFraction.weight !== 0 ? 'on' : 'off',
   optimizer: config.optimizer,
   selectedId: 0,
   loaded: null,

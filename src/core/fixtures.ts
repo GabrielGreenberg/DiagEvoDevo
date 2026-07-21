@@ -201,6 +201,76 @@ export function dialChart(data: DataSet, opts: DialOptions = {}): Figure {
   });
 }
 
+// ── look-based scoring fixtures (2026-07-20) ─────────────────────────────────────
+// The strong-coincidence trap geometries, PROMOTED here from strongCoincidence.test.ts locals
+// (the audit-degenerates porting precedent above: shared fixtures live here) — byte-identical
+// geometry, now consumed by strongCoincidence.test.ts, lookAggregation.test.ts and
+// inkedFraction.test.ts. Plus the design memo §2 duplication figure (xyOrderBars).
+
+/** DOT-PLOT COLLAPSE (seed-5 trap): every segment shrunk to a point at (ordered x, value-∝ y) —
+ *  the sorted point readings agree up to the ε_sort tie split "for free". */
+export function dotCollapseChart(data: DataSet, k = valueScale(data)): Figure {
+  return buildFigure((i) => {
+    const x = 5 + 10 * i;
+    const y = k * data.values[i]!;
+    return [x, y, x, y];
+  });
+}
+
+/** MID-ANCHOR TRAP (seed-1 trap): vertical bars floating at half height so the lone pair
+ *  mid-y ≡ length holds (mid_y = L for a bar spanning [L/2, 3L/2]). */
+export function midAnchorTrap(data: DataSet, k = valueScale(data)): Figure {
+  return buildFigure((i) => {
+    const x = 5 + 10 * i;
+    const L = k * data.values[i]!;
+    return [x, L / 2, x, (3 * L) / 2];
+  });
+}
+
+/** SPOKE PLOT: needles from the frame origin, length ∝ value, bearing monotone in the label —
+ *  fr·far dist ≡ length is an ARRANGED identity whose ink paths coincide. */
+export function spokeChart(data: DataSet, k = valueScale(data)): Figure {
+  return buildFigure((i) => {
+    const th = 0.1 + 0.12 * i;
+    const r = k * data.values[i]!;
+    return [0, 0, r * Math.cos(th), r * Math.sin(th)];
+  });
+}
+
+/** FLOATING golden bars (baseline 40): proportional vertical bars lifted off the frame axis —
+ *  the tip-plumb runs from the axis through empty page (two looks; no grounding fusion). */
+export function floatingGoldenBarChart(data: DataSet, k = valueScale(data), baseline = 40): Figure {
+  return goldenBarChart(data, { k, spacing: 10, x0: 5, baseline });
+}
+
+/** The control permutation for xyOrderBarsControl: Kendall τ vs the identity EXACTLY 0 (the
+ *  y-order channel is destroyed) while τ vs wellSeparatedData's values (−0.061) stays close to
+ *  the identity's (−0.091), so the SALES-side fidelity of the heights is matched between the
+ *  duplication figure and its control — the totals comparison isolates the ORDER channel.
+ *  Derived by deterministic search (scratch/repin_look.ts provenance block). */
+const XY_CONTROL_PERM = [8, 3, 1, 5, 7, 6, 4, 11, 10, 9, 0, 2] as const;
+
+/** The DUPLICATION figure (design memo §2 row 1): grounded vertical bars whose x-position AND
+ *  y-extent BOTH encode the label order — two path-distinct looks (horizontal vs vertical
+ *  routes) delivering ONE content. The never-punished gate (§6.4) compares it against its
+ *  single-channel control below. */
+export function xyOrderBars(spacing = 10, x0 = 5, h = 8): Figure {
+  return buildFigure((i) => {
+    const x = x0 + i * spacing;
+    return [x, 0, x, h * (i + 1)];
+  });
+}
+
+/** The single-channel control: identical geometry except the y-extents are permuted by
+ *  XY_CONTROL_PERM — same height MULTISET (same salience / data-ink profile), order readable
+ *  from x only. */
+export function xyOrderBarsControl(spacing = 10, x0 = 5, h = 8): Figure {
+  return buildFigure((i) => {
+    const x = x0 + i * spacing;
+    return [x, 0, x, h * (XY_CONTROL_PERM[i]! + 1)];
+  });
+}
+
 /** The named degenerate line-up for ranking gates (golden must beat every one of them). */
 export function auditDegenerates(data: DataSet): { name: string; figure: Figure }[] {
   return [

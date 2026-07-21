@@ -131,12 +131,13 @@
       .chip.off { background: transparent; border-color: var(--line); color: var(--muted); text-decoration: line-through; opacity: 0.6; }
       .chip.pending { box-shadow: 0 0 0 1px var(--ord); }
 
-      /* REINFORCEMENT mini-panel (matches toggle / coincidence 3-state selector): reuses the
-         readings chip semantics (.off = off next session, .pending = differs from the LIVE
-         objective). Coincidence mode chips are EXCLUSIVE alternatives — an unselected mode is
+      /* REINFORCEMENT mini-panel (matches toggle / coincidence 3-state selector / aggregation-unit
+         selector / inked-fraction pair): reuses the readings chip semantics (.off = off next
+         session, .pending = differs from the LIVE objective). Selector chips (coincidence modes,
+         aggregation units, inked off/on) are EXCLUSIVE alternatives — an unselected alternative is
          not an "excluded" thing, so no strike-through on those. */
       .reinforce .rgname { flex-basis: 40px; }
-      .reinforce .cmode.off { text-decoration: none; }
+      .reinforce .cmode.off, .reinforce .aunit.off, .reinforce .imode.off { text-decoration: none; }
 
       /* READINGS DIAGRAM (interactive key, 2026-07-13): a sample line + the hovered reading's
          measurement geometry. Lives inside the Readings pod, below the chips. */
@@ -163,9 +164,11 @@
       .glossary .gterm { font-size: 11px; font-weight: 600; color: var(--ink); }
       .glossary .gdef { font-size: 10px; line-height: 1.35; }
 
-      /* coincidence bonus row (mirrors .penrow) + per-relation "coincident:" pair lines */
+      /* coincidence bonus row (mirrors .penrow) + per-relation "coincident:" pair lines; the
+         inked-fraction bonus row reuses .bonusrow and its "inked:" carrier line mirrors .coinline */
       .bonusrow .bval { margin-left: auto; font-family: ui-monospace, monospace; color: var(--int); }
       .coinline { font-size: 10px; margin-top: 4px; }
+      .inkline { font-size: 10px; margin-top: 4px; }
 
       .scoretop { display: flex; gap: 20px; margin-bottom: 8px; }
       .bignum { display: flex; flex-direction: column; }

@@ -14,7 +14,7 @@ import { mulberry32, uniform } from '../src/core/rng';
 
 const modeCfg = (mode: 'weak' | 'strong'): Config => ({
   ...config,
-  bonuses: { coincidence: { ...config.bonuses.coincidence, mode } },
+  bonuses: { ...config.bonuses, coincidence: { ...config.bonuses.coincidence, mode } },
 });
 const WEAK = modeCfg('weak');
 const STRONG = modeCfg('strong');

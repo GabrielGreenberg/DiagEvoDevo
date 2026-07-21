@@ -87,6 +87,64 @@ export const config = {
     //           coincidence bonus's pair aggregation stay mean-form LSE (they are max-flavored
     //           already and their invariants depend on LSE bounds).
     matchBonus: true,
+    // unit (look-based scoring L1, 2026-07-20 design memo): WHAT a relation's multiplicity counts.
+    //   'carriers' — the certified v2 objective above: every distinct carrier is one slot of the
+    //                mean-form LSE ("more matches wins"). THE DEFAULT; with unit='carriers' the
+    //                scorer is the literal pre-look code path, bit-exact (tape, totals, gradients —
+    //                pinned by lookAggregation.test.ts §6.1).
+    //   'looks'   — multiplicity counts LOOKS (the 2026-07-20 values inversion): readings whose
+    //                MEASUREMENT PATHS coincide (the eye travels the same ink — strongOverlap,
+    //                measurements/paths.ts) collapse toward ONE slot. Formula (candidate B of
+    //                scratch/probe_look_formulas.ts, the only probed form passing smooth +
+    //                strictly-monotone + never-punished together):
+    //                  rel = r·L(β) + (1−r)·L(β_hi),  L(b) = (1/b)·log( Σᵢ cᵢ·e^{b·qᵢ} / Σᵢ cᵢ ),
+    //                  cᵢ = 1/(1 + Σ_{j≠i} ov(i,j)) — inverse look-multiplicity weights, ov the
+    //                q-INDEPENDENT pairwise strongOverlap shared bit-for-bit with the strong
+    //                coincidence bonus (one overlap per unordered pair per eval — "the equality
+    //                earns once" made literal in the plumbing). Null-ink-path carriers (angle
+    //                readings — arcs await their strong theory) take ov = 0: they never collapse.
+    //                NOTE the weights are RELATIVE (they enter L only through the weighted mean):
+    //                a UNIFORM ov across ALL of a relation's candidates cancels exactly — a
+    //                2-carrier same-look relation is bit-flat in ov at r=1, and the collapse bites
+    //                only through weight contrasts, which the census's 14-candidate relations
+    //                supply in practice (measured, scratch/verify_look_formula.ts §b; see the
+    //                looksAggregate doc block for the safe direction).
+    //                Measured on the golden (probe §1): the grounded triple's +0.0933 double-count
+    //                collapses to ≈ one slot while the fusion bonus is untouched.
+    //   SCOPE: 'looks' is meaningful only on the matchBonus=true LSE branch. With matchBonus=false
+    //   the unit is IGNORED (documented no-op): c-weighting the best-only softmax mean does not
+    //   repair its documented non-monotonicity, and the collapse form for that branch is an OPEN
+    //   design question (probe open issue 1) — we do not silently expose an unprobed combination.
+    unit: 'carriers' as 'carriers' | 'looks',
+    // Knobs of the 'looks' collapse (inert at unit='carriers'; certified defaults r=1, β_hi=64):
+    looks: {
+      // residue r ∈ (0,1]: the CROSS-look duplication increment (memo ruling 1 "tiny residue,
+      // not zero" — redundancy is insurance, Cleveland–McGill). r=1 keeps the current mean-form
+      // LSE increment for a second path-distinct perfect carrier (measured 0.086087 ≈ (1/β)·log 2
+      // in the embedded anchor, probe_look_formulas S2); smaller r pays best-look-only down to
+      // the (1/β_hi)·log 2 floor (0.0108 at β_hi=64). At r=1 the β_hi term is EXACTLY inert
+      // (1·L + 0·L_hi = L, 500-draw bit-check) and the implementation branches at r===1 so the
+      // default builds NO β_hi nodes (value-continuous, tape-size steps — the weight-0-skip
+      // stance). DEFECT HISTORY: r < 1 shifts absolute relation levels (0.713 → 0.839 at r=0.5,
+      // probe LEVEL SHIFT) — accept-gate margins are calibrated at β=8, so a non-1 DEFAULT
+      // requires the full `npm run accept` promotion protocol. Moreover the knob is a PROVEN
+      // BASIN-SELECTION DIAL (verification pass 2026-07-21, scratch/verify_look_ranking_rsweep.ts):
+      // r ≲ 0.55 flips midAnchorTrap ABOVE saturatedGolden in the static ranking (satG−mid margin
+      // +0.0321 under carriers → −0.00072 at r=0.5 → −0.0216 at r=0.1, monotone in r; NO inversion
+      // at the default r=1, where every golden still outranks every trap) — pinned as a documented
+      // hazard by lookAggregation.test.ts. ANY non-1 default goes through the full promotion
+      // protocol, exactly like the w=0.3 coincidence-trap history above. Keep r > 0: at r=0
+      // exactly the far-behind-coordinate FD partials underflow double precision (probe (ii)
+      // caveat) — the monotonicity floor scales linearly in r.
+      residue: 1,
+      // β_hi ≥ β: sharpness of the best-look component L(β_hi). 64 puts the best-look floor at
+      // (1/64)·log 2 ≈ 0.011 (32 would give 0.022 and keeps FD-positive partials at r=0 where 64
+      // underflows — moot at r ∈ (0,1]). REPRESENTABILITY: β_hi·max q must stay < 709 (e^x
+      // overflow) — the probed range is safe for q ∈ [0,1]. NOTE the GNC anneal
+      // (anneal.gnc) does NOT touch the looks knobs — a registered open item: if 'looks' is ever
+      // annealed, betaHi needs its own entry on the shared continuation clock.
+      betaHi: 64,
+    },
   },
 
   // ── Coincidence bonus (2026-07-02, user-agreed brief): rewarding ARRANGED equality ────────────
@@ -185,6 +243,49 @@ export const config = {
       // Scaled like the reader-resolution θ_len (salience) but deliberately at the sharper
       // σ-scale: ink smaller than the equality tolerance itself proves nothing.
       thetaInk: 5,
+    },
+    // ── Inked-fraction (SELF-DEMONSTRATION) bonus (look-based scoring L2, 2026-07-20 memo §3.4) ──
+    // A reading whose measurement path is fully INKED demonstrates its own measurement: the
+    // grounded bar's tip-plumb is 100% ink (the figure exhibits the ruler the reader would lay);
+    // a floating bar's plumb crosses empty page; a spoke from the origin inks its own radial
+    // ruler. Per relation R, over R's candidate carriers m that HAVE a measurement path:
+    //   F_m       = mean over path samples p of [ 1 − Π_j (1 − g_j·prox_j(p)) ]   ∈ [0,1]
+    //               (g_j the coincidence ink gate ‖disp_j‖²/(‖disp_j‖²+θ_ink²) — SHARED with the
+    //               strong bonus, same cached vector; prox_j = w²/(w²+d²_j), d_j the smooth
+    //               point-to-ink-segment distance — measurements/paths.ts inkedFraction)
+    //   relInk(R) = mean-form LSE over [ F_m · q_m^gateP ]  (same aggregation.beta)
+    //   bonus     = weight · Σ_R relInk(R)
+    // GRADED and LONG-RANGE by construction: the Step 0 probe (scratch/probe_look_results.json)
+    // measured the contact-force coincidence pull dead by b ≈ 9 pu of baseline lift; this term's
+    // pull persists as long as the plumb's un-inked gap keeps closing — it is the missing
+    // long-range guidance toward the axis. Never a punishment: F ≥ 0 and the bonus only adds.
+    inkedFraction: {
+      // REGISTERED, OFF (the frozenDof/economy precedent): enabling a weight is a certified-
+      // dynamics change and goes through the full `npm run accept` promotion protocol (the
+      // strong-coincidence / offPageInk history). weight 0 builds ZERO tape nodes and leaves the
+      // total's float association untouched (the coincidence weight-0-skip pattern, NOT the
+      // penalty-registry always-evaluate pattern) — pinned bit-exact by inkedFraction.test.ts.
+      weight: 0,
+      // Transverse felt half-width of a stroke (page units) for the presence kernel prox =
+      // w²/(w²+d²): ink within ~w of the sample point reads as "the path is inked here".
+      // Deliberately at the legibility spreadFloorLen = 2 scale — the reader cannot resolve
+      // sub-resolution gaps, so ink that close IS on the path perceptually.
+      inkWidth: 2,
+      // Sample points per path item along the path (endpoints included) — the pageBounds.samples
+      // precedent (offPageInk's barycentric mirror-pair grid, reused for exchange bit-exactness).
+      samples: 9,
+      // The q-gate exponent: contributions are F·q^gateP, parasitic on ALREADY-EARNED fidelity —
+      // the bonuses.coincidence.fidelityGateP design (it survived that feature's loophole hunt):
+      // a fully-inked path whose reading carries no relation earns ~0 (a scribble demonstrates
+      // nothing). Keep ≥ 1: the pow gradient must stay finite at q = 0.
+      gateP: 2,
+      // ε NOTES (no new knobs): the point-to-segment parameter τ = (p−M)·h/(‖h‖²+ε) reuses
+      // eps.length (the documented squared-segment-length floor — zero-length ink still yields a
+      // finite τ = 0, closest point = the midpoint); the smooth clamp of τ to [−1,1] uses the
+      // sabs-based odd form (|τ+1|−|τ−1|)/2 smoothed by eps.absSmooth (the |·| house guard; odd
+      // ANALYTICALLY — bitwise-odd except at signed zero / denormal underflow, with zero score
+      // consequence: see the paths.ts inkedFraction doc block for the measured corners). The
+      // ink gate reuses coincidence.thetaInk (the SAME cached gate vector as the strong bonus).
     },
   },
 

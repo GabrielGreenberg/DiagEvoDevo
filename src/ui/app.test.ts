@@ -21,7 +21,7 @@ import { scoreExact } from '../core/score';
 import { allCarriers } from '../core/measurements/registry';
 import { REFERENCE_ID } from './reference';
 import { makeFakeSession, type FakeSession, type FakeSessionOptions } from './fixtures';
-import { clearResults } from '../persistence/store';
+import { clearResults, saveResult } from '../persistence/store';
 import {
   clearMaxSteps,
   clearPlateauRelEps,
@@ -29,9 +29,13 @@ import {
   loadDisabledCarriers,
   clearMatchBonus,
   clearCoincidence,
+  clearAggregationUnit,
+  clearInkedFraction,
   clearOptimizer,
   loadMatchBonus,
   loadCoincidence,
+  loadAggregationUnit,
+  loadInkedFraction,
 } from '../persistence/prefs';
 
 // jsdom's localStorage lacks the Storage methods in this environment (no URL origin); persistence
@@ -57,6 +61,8 @@ beforeEach(() => {
   clearDisabledCarriers(); // …and every reading on
   clearMatchBonus(); // …and both reinforcement toggles at their config defaults (on)
   clearCoincidence();
+  clearAggregationUnit(); // …and the look-based controls at their config defaults
+  clearInkedFraction();
   clearOptimizer();
   clearResults();
 });
@@ -554,6 +560,329 @@ describe('app: reinforcement controls (matches chip / coincidence 3-state select
     expect(b.sessions[0]!.cfg.bonuses.coincidence.mode).toBe('weak');
     expect(selectedModes(b.root)).toEqual(['weak']);
     b.root.remove();
+  });
+});
+
+describe('app: look-based controls (aggregation-unit selector / inked-fraction toggle)', () => {
+  const uchip = (root: HTMLElement, u: string): HTMLButtonElement =>
+    q<HTMLButtonElement>(root, `#reinforcepanel .chip[data-au="${u}"]`);
+  const ichip = (root: HTMLElement, s: string): HTMLButtonElement =>
+    q<HTMLButtonElement>(root, `#reinforcepanel .chip[data-ink="${s}"]`);
+  const rpend = (root: HTMLElement): HTMLElement =>
+    q<HTMLElement>(root, '#reinforcepanel [data-r="pending"]');
+  /** The unit selector's SELECTED (not .off) settings — must always be exactly one. */
+  const selectedUnits = (root: HTMLElement): string[] =>
+    [...root.querySelectorAll<HTMLElement>('#reinforcepanel .chip[data-au]')]
+      .filter((c) => !c.classList.contains('off'))
+      .map((c) => c.dataset.au!);
+  /** The inked toggle's SELECTED settings — must always be exactly one. */
+  const selectedInk = (root: HTMLElement): string[] =>
+    [...root.querySelectorAll<HTMLElement>('#reinforcepanel .chip[data-ink]')]
+      .filter((c) => !c.classList.contains('off'))
+      .map((c) => c.dataset.ink!);
+  const panelHtml = (root: HTMLElement): string => q<HTMLElement>(root, '.scorepanel').innerHTML;
+
+  it('renders defaults: counts on CARRIERS, inked fraction OFF, nothing pending, certified cfg', () => {
+    const { root, sessions } = mount();
+    expect(selectedUnits(root)).toEqual(['carriers']);
+    expect(selectedInk(root)).toEqual(['off']);
+    for (const u of ['carriers', 'looks']) expect(uchip(root, u).classList.contains('pending')).toBe(false);
+    for (const s of ['off', 'on']) expect(ichip(root, s).classList.contains('pending')).toBe(false);
+    expect(rpend(root).hidden).toBe(true);
+    // the initial session runs the certified defaults (unit 'carriers'; weight 0 is the
+    // REGISTERED default — a flip goes through the promotion protocol, never a UI change)
+    expect(sessions[0]!.cfg.aggregation.unit).toBe('carriers');
+    expect(sessions[0]!.cfg.bonuses.inkedFraction.weight).toBe(0);
+    // …and the certified-default panel carries NO look vocabulary and NO inked row
+    expect(panelHtml(root)).not.toContain('(looks)');
+    expect(panelHtml(root)).not.toContain('effective looks');
+    expect(root.querySelector('.inkrow')).toBeNull();
+    root.remove();
+  });
+
+  it('selecting looks changes the PENDING set only: persisted at once, live session untouched', () => {
+    const { root, sessions } = mount();
+    const before = displayedTotal(root);
+    uchip(root, 'looks').click();
+    // persisted immediately (survives reloads)…
+    expect(loadAggregationUnit()).toBe('looks');
+    // …the selector moved (exclusive) and marks looks pending; the hint shows
+    expect(selectedUnits(root)).toEqual(['looks']);
+    expect(uchip(root, 'looks').classList.contains('pending')).toBe(true);
+    expect(uchip(root, 'carriers').classList.contains('pending')).toBe(false);
+    expect(rpend(root).hidden).toBe(false);
+    // ADVERSARIAL: the LIVE session keeps its objective — cfg snapshot unchanged, display unchanged
+    expect(sessions.length).toBe(1); // no new session was created
+    expect(sessions[0]!.cfg.aggregation.unit).toBe('carriers');
+    step(root);
+    expect(displayedTotal(root)).toBe(before);
+    // …and the panel keeps naming the RUNNING objective: no look vocabulary before the bite
+    expect(panelHtml(root)).not.toContain('(looks)');
+    root.remove();
+  });
+
+  it('applies on Reset: the NEXT session scores look-collapsed and the panel names it; carriers restores the certified objective bit-exactly', () => {
+    const { root, sessions } = mount();
+    const certified = sessions[0]!.detail(sessions[0]!.trajectories()[0]!.id)!.breakdown.total;
+    uchip(root, 'looks').click();
+    q<HTMLButtonElement>(root, '[data-a="reset"]').click();
+    expect(sessions.length).toBe(2);
+    expect(sessions[1]!.cfg.aggregation.unit).toBe('looks'); // the selection BIT here
+    // the fake session scores under ITS cfg: the breakdown really is the look-collapsed scoring
+    const b = sessions[1]!.detail(sessions[1]!.trajectories()[0]!.id)!.breakdown;
+    const want = scoreExact(
+      seedToFigure(sessions[1]!.figureSeed),
+      seedToDataSet(sessions[1]!.dataSeed),
+      sessions[1]!.cfg,
+    );
+    expect(b.total).toBe(want.total);
+    expect(b.total).not.toBe(certified); // the collapse genuinely changed the objective
+    // the LOOKS breakdown fields are present and sane: c ∈ (0,1], Σc ∈ (0, n]
+    for (const rel of b.relations) {
+      expect(rel.effectiveLooks).toBeDefined();
+      expect(rel.effectiveLooks!).toBeGreaterThan(0);
+      expect(rel.effectiveLooks!).toBeLessThanOrEqual(rel.carriers.length);
+      for (const m of rel.carriers) {
+        expect(m.lookWeight).toBeDefined();
+        expect(m.lookWeight!).toBeGreaterThan(0);
+        expect(m.lookWeight!).toBeLessThanOrEqual(1);
+      }
+    }
+    // the panel names the objective actually running: every aggregate is labelled, the
+    // relation lines show the effective look counts
+    const rewards = [...root.querySelectorAll('.areward')];
+    expect(rewards.length).toBeGreaterThan(0);
+    for (const r of rewards) expect(r.textContent).toContain('(looks)');
+    expect(q<HTMLElement>(root, '.matchline').textContent).toContain('effective looks');
+    // pending == live again: hint gone, looks selected without a pending mark
+    expect(uchip(root, 'looks').classList.contains('pending')).toBe(false);
+    expect(rpend(root).hidden).toBe(true);
+    // …and BACK: re-selecting carriers restores the certified objective bit-exactly
+    uchip(root, 'carriers').click();
+    expect(uchip(root, 'carriers').classList.contains('pending')).toBe(true); // live is looks
+    q<HTMLButtonElement>(root, '[data-a="reset"]').click();
+    expect(sessions.length).toBe(3);
+    expect(sessions[2]!.cfg.aggregation.unit).toBe('carriers');
+    expect(sessions[2]!.detail(sessions[2]!.trajectories()[0]!.id)!.breakdown.total).toBe(certified);
+    expect(panelHtml(root)).not.toContain('(looks)');
+    root.remove();
+  });
+
+  it('looks under matches-off is the documented no-op: the cfg carries it, the score and panel do not', () => {
+    const { root, sessions } = mount();
+    q<HTMLButtonElement>(root, '#reinforcepanel .chip[data-rk="matchBonus"]').click();
+    uchip(root, 'looks').click();
+    q<HTMLButtonElement>(root, '[data-a="reset"]').click();
+    expect(sessions[1]!.cfg.aggregation.matchBonus).toBe(false);
+    expect(sessions[1]!.cfg.aggregation.unit).toBe('looks');
+    // the core's scope rule: bit-identical to the same cfg at unit 'carriers'
+    const b = sessions[1]!.detail(sessions[1]!.trajectories()[0]!.id)!.breakdown;
+    const carriersCfg: Config = {
+      ...sessions[1]!.cfg,
+      aggregation: { ...sessions[1]!.cfg.aggregation, unit: 'carriers' },
+    };
+    const want = scoreExact(
+      seedToFigure(sessions[1]!.figureSeed),
+      seedToDataSet(sessions[1]!.dataSeed),
+      carriersCfg,
+    );
+    expect(b.total).toBe(want.total);
+    // the panel must NOT claim looks ran (the honesty rule) while the selector rests on looks
+    expect(panelHtml(root)).not.toContain('(looks)');
+    expect(selectedUnits(root)).toEqual(['looks']);
+    expect(uchip(root, 'looks').classList.contains('pending')).toBe(false);
+    expect(rpend(root).hidden).toBe(true);
+    root.remove();
+  });
+
+  it('inked fraction at the REGISTERED weight 0: both settings are the certified objective — no pending lie', () => {
+    const { root, sessions } = mount();
+    const before = sessions[0]!.detail(sessions[0]!.trajectories()[0]!.id)!.breakdown.total;
+    ichip(root, 'on').click();
+    // persisted immediately and the selector moved…
+    expect(loadInkedFraction()).toBe('on');
+    expect(selectedInk(root)).toEqual(['on']);
+    // ADVERSARIAL honesty: 'on' applies the config weight VERBATIM — 0 — so the next-session
+    // objective does NOT differ from the live one and NOTHING may claim to be pending
+    expect(ichip(root, 'on').classList.contains('pending')).toBe(false);
+    expect(rpend(root).hidden).toBe(true);
+    q<HTMLButtonElement>(root, '[data-a="reset"]').click();
+    expect(sessions[1]!.cfg.bonuses.inkedFraction.weight).toBe(0); // the config weight, verbatim
+    const after = sessions[1]!.detail(sessions[1]!.trajectories()[0]!.id)!.breakdown;
+    expect(after.total).toBe(before); // BIT-identical: the certified objective either way
+    expect(after.bonuses.inkedFraction).toBeUndefined();
+    expect(root.querySelector('.inkrow')).toBeNull();
+    root.remove();
+  });
+
+  it('with the weight ARMED in config the toggle is live: off removes exactly the term, on restores it', () => {
+    const prev = config.bonuses.inkedFraction.weight;
+    config.bonuses.inkedFraction.weight = 0.25; // "the user edits the math in config"
+    try {
+      const { root, sessions } = mount();
+      // no stored pref ⇒ the config's own weight read as a setting (the coinSettingOf
+      // precedent): the initial session runs 'on' at the armed weight
+      expect(sessions[0]!.cfg.bonuses.inkedFraction.weight).toBe(0.25);
+      expect(selectedInk(root)).toEqual(['on']);
+      expect(rpend(root).hidden).toBe(true);
+      const withTerm = sessions[0]!.detail(sessions[0]!.trajectories()[0]!.id)!.breakdown;
+      expect(withTerm.bonuses.inkedFraction).toBeDefined();
+      // the reference cell (grounded golden bars ink their own plumbs) shows the row + fractions
+      q<HTMLElement>(root, '.refcell').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      const d = seedToDataSet(config.seeds.data);
+      const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg);
+      expect(want.bonuses.inkedFraction!.total).toBeGreaterThan(0);
+      const row = root.querySelector('.inkrow')!;
+      expect(row).not.toBeNull();
+      expect(row.textContent).toContain('inked-fraction bonus');
+      expect(row.textContent).toContain('w 0.25');
+      expect(row.textContent).toContain(`+${want.bonuses.inkedFraction!.total.toFixed(3)}`);
+      expect(root.querySelector('.inkline')!.textContent).toContain('inked:');
+      // OFF is now a REAL change: pending mark + hint, live session untouched
+      ichip(root, 'off').click();
+      expect(ichip(root, 'off').classList.contains('pending')).toBe(true);
+      expect(rpend(root).hidden).toBe(false);
+      expect(sessions.length).toBe(1); // pending only — the live session is untouched
+      q<HTMLButtonElement>(root, '[data-a="reset"]').click();
+      expect(sessions[1]!.cfg.bonuses.inkedFraction.weight).toBe(0); // 'off' forces 0
+      const base = sessions[1]!.detail(sessions[1]!.trajectories()[0]!.id)!.breakdown;
+      expect(base.bonuses.inkedFraction).toBeUndefined();
+      // reward and penalty are untouched — the total lost exactly the weighted term
+      expect(base.reward).toBe(withTerm.reward);
+      expect(base.penalty).toBe(withTerm.penalty);
+      expect(withTerm.total).toBeCloseTo(base.total + withTerm.bonuses.inkedFraction!.total, 12);
+      expect(root.querySelector('.inkrow')).toBeNull();
+      // pending == live again on the off chip
+      expect(ichip(root, 'off').classList.contains('pending')).toBe(false);
+      expect(rpend(root).hidden).toBe(true);
+      // …and ON again returns the term bit-exactly
+      ichip(root, 'on').click();
+      expect(ichip(root, 'on').classList.contains('pending')).toBe(true);
+      q<HTMLButtonElement>(root, '[data-a="reset"]').click();
+      expect(sessions[2]!.cfg.bonuses.inkedFraction.weight).toBe(0.25);
+      expect(sessions[2]!.detail(sessions[2]!.trajectories()[0]!.id)!.breakdown.total).toBe(withTerm.total);
+      root.remove();
+    } finally {
+      config.bonuses.inkedFraction.weight = prev;
+    }
+  });
+
+  it('round-trips a "reload": a fresh startApp restores both look controls into the INITIAL session', () => {
+    const a = mount();
+    uchip(a.root, 'looks').click();
+    ichip(a.root, 'on').click();
+    a.root.remove();
+    // simulate a page reload: a brand-new app instance over the same localStorage
+    const b = mount();
+    expect(b.sessions[0]!.cfg.aggregation.unit).toBe('looks');
+    expect(b.sessions[0]!.cfg.bonuses.inkedFraction.weight).toBe(0); // 'on' at the registered 0
+    expect(selectedUnits(b.root)).toEqual(['looks']);
+    expect(selectedInk(b.root)).toEqual(['on']);
+    expect(rpend(b.root).hidden).toBe(true); // pending == live: restored, not "pending"
+    b.root.remove();
+  });
+
+  it('garbage stored prefs fall back to the config defaults (no phantom looks, no pending)', () => {
+    localStorage.setItem('diagram-evolver:prefs:aggregationUnit', 'sorta');
+    localStorage.setItem('diagram-evolver:prefs:inkedFraction', 'TRUE');
+    const { root, sessions } = mount();
+    expect(sessions[0]!.cfg.aggregation.unit).toBe('carriers');
+    expect(sessions[0]!.cfg.bonuses.inkedFraction.weight).toBe(0);
+    expect(selectedUnits(root)).toEqual(['carriers']);
+    expect(selectedInk(root)).toEqual(['off']);
+    expect(rpend(root).hidden).toBe(true);
+    root.remove();
+  });
+
+  it('LOADS a STALE persisted result (pre-look configSnapshot) without throwing: certified defaults', () => {
+    // a memo saved BEFORE this build: its snapshot lacks aggregation.unit, aggregation.looks,
+    // and bonuses.inkedFraction entirely — the defensive readers must serve 'carriers' / 0
+    const staleCfg = JSON.parse(JSON.stringify(config)) as {
+      aggregation: Record<string, unknown>;
+      bonuses: Record<string, unknown>;
+    };
+    delete staleCfg.aggregation.unit;
+    delete staleCfg.aggregation.looks;
+    delete staleCfg.bonuses.inkedFraction;
+    const data = seedToDataSet(1);
+    const figure = seedToFigure(1);
+    const score = scoreExact(figure, data); // certified-default breakdown (no look fields)
+    saveResult({
+      figureSeed: 1,
+      dataSeed: 1,
+      figure,
+      data,
+      topCarriers: {},
+      score,
+      converged: true,
+      convergedByCap: false,
+      steps: 7,
+      configSnapshot: staleCfg as unknown as Config,
+    });
+    const { root } = mount();
+    q<HTMLButtonElement>(root, '[data-a="load"]').click(); // must not throw
+    expect(q<HTMLElement>(root, '#figcaption').textContent).toContain('Loaded');
+    expect(displayedTotal(root)).toBe(score.total.toFixed(3));
+    // the stale snapshot reads as the certified defaults: no look naming, no inked row
+    expect(panelHtml(root)).not.toContain('(looks)');
+    expect(panelHtml(root)).not.toContain('effective looks');
+    expect(root.querySelector('.inkrow')).toBeNull();
+    root.remove();
+  });
+
+  it('LIE-SEAM regression: a snapshot {unit:looks, NO matchBonus key} renders as CARRIERS — unitOf strict-mirrors the core', () => {
+    // Verification pass 2026-07-21 (scratch/verify_look_ui.test.ts spec (9)): unitOf used to
+    // default a MISSING matchBonus to true, but the core's branch read (score.ts:
+    // `cfg.aggregation.unit === 'looks' && cfg.aggregation.matchBonus`) treats it as FALSY — the
+    // documented no-op, carriers. A hand-edited/partial memo snapshot (reachable via "Load
+    // file…": parseImport accepts configSnapshot as any truthy object) therefore rendered
+    // "(looks)" around certified-carriers numbers. unitOf now mirrors the core exactly; this
+    // gate pins the honest rendering for all three key populations.
+    const data = seedToDataSet(1);
+    const figure = seedToFigure(1);
+    const score = scoreExact(figure, data); // certified-default numbers: NOT look-collapsed
+    expect(score.relations.every((r) => r.effectiveLooks === undefined)).toBe(true);
+    const memo = (snap: unknown) => ({
+      figureSeed: 1,
+      dataSeed: 1,
+      figure,
+      data,
+      topCarriers: {},
+      score,
+      converged: true,
+      convergedByCap: false,
+      steps: 3,
+      configSnapshot: snap as Config,
+    });
+    const craft = (mutate: (agg: Record<string, unknown>) => void): Config => {
+      const c = JSON.parse(JSON.stringify(config)) as Record<string, unknown>;
+      const agg = c.aggregation as Record<string, unknown>;
+      agg.unit = 'looks';
+      mutate(agg);
+      return c as unknown as Config;
+    };
+    const load = (snap: Config): { root: HTMLElement; html: string } => {
+      clearResults();
+      saveResult(memo(snap));
+      const { root } = mount();
+      q<HTMLButtonElement>(root, '[data-a="load"]').click();
+      expect(displayedTotal(root)).toBe(score.total.toFixed(3));
+      return { root, html: panelHtml(root) };
+    };
+    // (1) THE SEAM: missing matchBonus key ⇒ the core's no-op branch ⇒ the panel says carriers
+    const missing = load(craft((agg) => void delete agg.matchBonus));
+    expect(missing.html).not.toContain('(looks)');
+    expect(missing.html).not.toContain('effective looks');
+    missing.root.remove();
+    // (2) explicit matchBonus:false ⇒ the documented no-op ⇒ carriers (unchanged behavior)
+    const explicitOff = load(craft((agg) => void (agg.matchBonus = false)));
+    expect(explicitOff.html).not.toContain('(looks)');
+    explicitOff.root.remove();
+    // (3) NON-VACUITY control: explicit matchBonus:true ⇒ the looks branch DID run per the cfg,
+    // and the panel says so — proving this gate discriminates on exactly the matchBonus read
+    const explicitOn = load(craft((agg) => void (agg.matchBonus = true)));
+    expect(explicitOn.html).toContain('(looks)');
+    explicitOn.root.remove();
   });
 });
 

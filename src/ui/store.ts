@@ -5,7 +5,12 @@
 // the heavy optimizer state. Panels subscribe and re-render on notify; the rAF loop bumps `tick`.
 
 import type { SessionResult } from '../optim/session';
-import type { CoincidenceSetting, OptimizerSetting } from '../persistence/prefs';
+import type {
+  AggregationUnitSetting,
+  CoincidenceSetting,
+  InkedFractionSetting,
+  OptimizerSetting,
+} from '../persistence/prefs';
 import type { SessionApi } from './sessionApi';
 
 export type RunMode = 'idle' | 'running' | 'paused' | 'done';
@@ -38,6 +43,13 @@ export interface AppState {
    *  'weak'/'strong' ⇒ the config default weight with that mode (arranged equality, CONCEPT §7). */
   matchBonus: boolean;
   coincidence: CoincidenceSetting;
+  /** PENDING look-based scoring controls (prefs-backed, next-session, same pattern):
+   *  aggregationUnit → cfg.aggregation.unit (what a relation's multiplicity counts — 'carriers'
+   *  is the certified v2 objective, 'looks' the look collapse, CONCEPT §7); inkedFraction →
+   *  cfg.bonuses.inkedFraction.weight: 'on' ⇒ the config weight verbatim (registered default 0),
+   *  'off' ⇒ weight 0 (the self-demonstration term vanishes). */
+  aggregationUnit: AggregationUnitSetting;
+  inkedFraction: InkedFractionSetting;
   /** PENDING optimizer layer (prefs-backed, next-session, same pattern): which SessionFactory
    *  the next Reset / new seed constructs — 'multistart' (certified session.ts) or 'basinhop'
    *  (hopSession.ts chains). The LIVE layer is read off the session instance itself. */
