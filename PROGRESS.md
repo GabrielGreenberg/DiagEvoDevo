@@ -10,6 +10,40 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### Concept session: LOOK-BASED SCORING — vision ratified, design memo written (2026-07-20)
+No code. Full spec: `handoffs/2026-07-20-look-based-score-design.md` (read it before
+implementing; it is the record — this entry is the pointer). Decisions:
+- **Vision (user-ratified):** reward what a single LOOK delivers, not how many ways the
+  figure repeats itself. Duplication (many looks, one content — x AND y both encoding
+  order) earns the best encoding + a TINY RESIDUE (ruling: residue not zero, and never
+  punished). Fusion (one look, many contents — the grounded bar's tip ≡ rise ≡ length)
+  becomes the big prize. This REVISES the v2 "more matches wins" directive; the v2
+  behavior stays selectable (see mandate below), recorded as a revision, not a bug-fix.
+- **A look is defined** as a reading's measurement path (paths.ts); two readings are one
+  look iff their paths coincide (graded via strongOverlap — achieved, not structural).
+  Calibration table of worked cases is in the memo §2; boundary case registered:
+  verticality = crispness, not fusion.
+- **Diagnoses:** (i) the double-count — arranged-equal clusters are paid as both LSE
+  multiplicity AND coincidence; (ii) the fusion prize is a garnish (0.2) with contact
+  range (~2–3σ ≈ 10–15 pu) — the two-force picture predicts exactly the observed GUI
+  population (lined-up-but-floating bars, hubs off origin); (iii) strong coincidence has
+  definitional gaps: no arc paths (angle charts ineligible for strong credit — dials
+  can't earn the origin) and the single-reading "inked-fraction" form (the figure
+  demonstrates its own measurement — graded, long-range) is hidden inside the pair form.
+- **Three workstreams**, in order: L1 values inversion (multiplicity counts looks;
+  same-look clusters collapse to ~one slot; fusion promoted), L2 definitional repairs
+  (arcs; inked-fraction as a registered toggleable term), L3 search (GNC certification;
+  translate-to-axis/origin basin-hop move) — values before search.
+- **★ OPTIONALITY MANDATE (user directive, governs the build):** for academic purposes,
+  score aspects must be EXPLICIT, MODIFIABLE, and TOGGLEABLE in the UI — every installed
+  piece ships as a selectable variant (e.g. `aggregation.unit: 'carriers' | 'looks'`),
+  defaults unchanged, bit-exact off-switches, reinforcement-panel UI pattern. A complete
+  implementation is beyond the current mandate; whatever lands must toggle.
+- Sequencing: sorted census (2026-07-16 spec) recommended FIRST (shared path/carrier
+  infrastructure); separate certifications, never bundled. Next action = Step-0 probe
+  (`scratch/probe_look_baseline.ts` — measure the double-count, the grounding margin and
+  reach, the floating/off-origin population, the dial baseline) per the memo §9.
+
 ### ✅ Orientation neutrality SHIPPED & CERTIFIED — the sorted census (2026-07-16/17)
 Implemented `handoffs/2026-07-16-orientation-neutral-census-design.md` in worktree
 `orientation-neutral-census` (baseline = main checkout state incl. the uncommitted basin-hop
