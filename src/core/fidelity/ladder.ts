@@ -121,6 +121,88 @@ export function softmaxMeanN(qs: ArrayLike<number>, beta: number): number {
   return num / den;
 }
 
+// ── look-based aggregation (config.aggregation.unit = 'looks'; 2026-07-20 design memo §4-L1) ──
+
+/**
+ * WEIGHTED mean-form LSE: L(q, w; β) = (1/β)·log( wmean(e^{β·q}, w) ) = (1/β)·log( Σwᵢe^{β·qᵢ} /
+ * (Σw + ε) ). COMPOSED from the SHARED wmean (the eqGaussN house rule, see its doc block): the
+ * Σw+ε guard is wmean's own, never re-implemented — so the twins are LOCKSTEP BY DESIGN up to
+ * summation order (the smoothMaxN stance; never a bit-identity claim): wmean's denominator
+ * associates (Σw)+ε while wmeanN accumulates ε+w₀+w₁+… — a different float association, measured
+ * ≤ 2 ulp apart over 2000 random (q, c, r, β_hi) draws (verification pass 2026-07-21,
+ * scratch/verify_look_formula.ts §d). With
+ * strictly positive weights this is strictly increasing in every qᵢ (mean-form; ∂L/∂qᵢ =
+ * wᵢe^{β·qᵢ}/Σwe^{β·q} > 0), the property that keeps the matchBonus-off dilution defect out of
+ * the looks door (probed: scratch/probe_look_formulas.ts constraint (ii), 0/2436 FD violations).
+ * Empty ⇒ 0, preserving lseMean's load-bearing empty-relation semantics.
+ */
+export function lseMeanW(qs: Value[], ws: Value[], beta: number): Value {
+  if (qs.length === 0) return val(0);
+  const m = wmean(qs.map((q) => exp(mul(val(beta), q))), ws);
+  return div(log(m), val(beta));
+}
+
+/** Exact twin of lseMeanW — composes from wmeanN, sharing wmean's Σw+ε guard by construction. */
+export function lseMeanWN(qs: ArrayLike<number>, ws: ArrayLike<number>, beta: number): number {
+  const n = qs.length;
+  if (n === 0) return 0;
+  const ex = new Float64Array(n);
+  for (let i = 0; i < n; i++) ex[i] = Math.exp(beta * qs[i]!);
+  return Math.log(wmeanN(ex, ws)) / beta;
+}
+
+/**
+ * The 'looks' relation aggregate (candidate B of scratch/probe_look_formulas.ts — the only probed
+ * form passing smooth + strictly-monotone + never-punished together):
+ *   rel = r·L(β) + (1−r)·L(β_hi),   L(b) = lseMeanW(q, c; b),   cᵢ = the caller's look weights
+ *   (score.ts: cᵢ = 1/(1 + Σ_{j≠i} ov(i,j)) — a same-look cluster's total weight ≈ 1: ONE slot).
+ * Written in THIS association (r·L first) so r=1 gives 1·L + 0·L_hi = L bit-exactly in IEEE
+ * double (probed: 500 non-identity-ov draws, max |B(r=1) − L| = 0). BRANCH AT r===1: the default
+ * residue builds NO β_hi nodes at all — value-continuous (the r→1 limit IS the branch value),
+ * tape-size steps only, the same stance as the weight-0 term skip.
+ * Strict monotonicity in every q holds at every r ∈ (0,1] by construction (both L's are, and the
+ * combination is a positive mixture); the residue knob's semantics live in config.aggregation.looks.
+ *
+ * THE WEIGHTS ARE RELATIVE (structural property, verification pass 2026-07-21): the cᵢ enter L(b)
+ * only through the weighted mean, so a UNIFORM overlap across ALL candidates cancels exactly —
+ * any all-equal-c configuration (e.g. a 2-carrier same-look relation, where c₀ = c₁ = 1/(1+ov)
+ * always) is bit-flat in ov at r=1, up to the εW guard tail. The collapse bites only through
+ * weight CONTRASTS — in practice the census's 14-candidate relations supply them, which is where
+ * the memo's "same-look clusters collapse toward ONE slot" operates. Direction is safe either
+ * way: the aggregate never EXCEEDS the one-slot ideal (mean-form dilution, the documented q₂<q₁
+ * semantics — measured, scratch/verify_look_formula.ts §b).
+ *
+ * SINGLETON NOTE (honesty): under looks a one-candidate relation reads q − log1p(εW/w)/β ≈
+ * q − 1.25e-13 at w=1 (the shared Σw+ε guard tail), whereas the 'carriers' lseMean returns q
+ * bit-exactly — switching unit shifts even overlap-free relations by the guard tail
+ * (measured across q and r, scratch/verify_look_formula.ts §e).
+ */
+export function looksAggregate(
+  qs: Value[],
+  cs: Value[],
+  beta: number,
+  residue: number,
+  betaHi: number,
+): Value {
+  if (residue === 1) return lseMeanW(qs, cs, beta);
+  const lo = lseMeanW(qs, cs, beta);
+  const hi = lseMeanW(qs, cs, betaHi);
+  return add(mul(val(residue), lo), mul(val(1 - residue), hi));
+}
+
+/** Exact twin of looksAggregate (same r===1 branch, same association — lockstep by design up to
+ *  the wmean/wmeanN summation order, measured ≤ 2 ulp; see the lseMeanW doc block). */
+export function looksAggregateN(
+  qs: ArrayLike<number>,
+  cs: ArrayLike<number>,
+  beta: number,
+  residue: number,
+  betaHi: number,
+): number {
+  if (residue === 1) return lseMeanWN(qs, cs, beta);
+  return residue * lseMeanWN(qs, cs, beta) + (1 - residue) * lseMeanWN(qs, cs, betaHi);
+}
+
 /**
  * Coincidence equality kernel (config.bonuses.coincidence): eq = exp(−mean_i (aᵢ−bᵢ)² / (2σ²)).
  * = 1 iff the two 12-vectors return the SAME number per item in shared units; a proportional-but-

@@ -24,6 +24,12 @@
 //     pattern: persisted immediately (prefs, with legacy-boolean migration), composed into the
 //     NEXT session's cfg, live values read back from session.cfg (pending chips + hint while
 //     they differ).
+//   • LOOK-BASED CONTROLS (same panel, same pattern — the 2026-07-20 optionality mandate):
+//     the aggregation-unit selector carriers|looks (aggregation.unit — what a relation's
+//     multiplicity counts) and the inked-fraction off/on pair ('on' ⇒ the config weight
+//     verbatim, registered default 0; 'off' ⇒ weight 0). The score panel names the objective a
+//     breakdown actually ran ("(looks)" + effective looks; the inked-fraction bonus row) through
+//     defensive readers that let STALE persisted snapshots read as the certified defaults.
 //   • REFERENCE CELL (config.ui.showReferenceBars) — a permanent benchmark FIRST in the gallery:
 //     the golden bars of the session's dataset, scored ONCE per session under the SESSION's
 //     snapshotted cfg (so toggles/knobs apply) and rebuilt on Reset / new seeds. Selectable via
@@ -49,9 +55,15 @@ import {
   saveMatchBonus,
   loadCoincidence,
   saveCoincidence,
+  loadAggregationUnit,
+  saveAggregationUnit,
+  loadInkedFraction,
+  saveInkedFraction,
   loadOptimizer,
   saveOptimizer,
+  type AggregationUnitSetting,
   type CoincidenceSetting,
+  type InkedFractionSetting,
   type OptimizerSetting,
 } from '../persistence/prefs';
 import { createStore, type AppState } from './store';
@@ -80,23 +92,37 @@ interface PendingToggles {
   disabledCarriers: readonly string[];
   matchBonus: boolean;
   coincidence: CoincidenceSetting;
+  aggregationUnit: AggregationUnitSetting;
+  inkedFraction: InkedFractionSetting;
 }
+
+/** The weight the inked-fraction setting composes into a session cfg: 'on' applies the config
+ *  weight VERBATIM ('the user edits the math in config' — 0 while the term is registered-off),
+ *  'off' forces 0 (the coincidence off-chip precedent; the core skips the term entirely). */
+const inkWeightFor = (s: InkedFractionSetting): number =>
+  s === 'off' ? 0 : config.bonuses.inkedFraction.weight;
 
 /** The per-session config: base config plus the pending carrier + reinforcement toggles
  *  (sessions snapshot it at construction). The coincidence setting maps to {weight, mode}:
  *  'off' ⇒ weight 0 (the core skips the term entirely; the mode is then irrelevant and keeps the
- *  config default), 'weak'/'strong' ⇒ the config default weight with that mode (CONCEPT §7). */
+ *  config default), 'weak'/'strong' ⇒ the config default weight with that mode (CONCEPT §7).
+ *  The look-based controls map likewise: aggregationUnit → aggregation.unit verbatim, and the
+ *  inked-fraction setting → bonuses.inkedFraction.weight via inkWeightFor. */
 function sessionCfg(t: PendingToggles): Config {
   return {
     ...config,
     carriers: { disabled: [...t.disabledCarriers] },
-    aggregation: { ...config.aggregation, matchBonus: t.matchBonus },
+    aggregation: { ...config.aggregation, matchBonus: t.matchBonus, unit: t.aggregationUnit },
     bonuses: {
       ...config.bonuses,
       coincidence: {
         ...config.bonuses.coincidence,
         weight: t.coincidence === 'off' ? 0 : config.bonuses.coincidence.weight,
         mode: t.coincidence === 'off' ? config.bonuses.coincidence.mode : t.coincidence,
+      },
+      inkedFraction: {
+        ...config.bonuses.inkedFraction,
+        weight: inkWeightFor(t.inkedFraction),
       },
     },
   };
@@ -118,6 +144,63 @@ function coinModeOf(cfg: Config | undefined): 'weak' | 'strong' {
  *  objective): weight 0 ⇒ 'off' — whatever the mode says — else the snapshotted mode. */
 function coinSettingOf(cfg: Config | undefined): CoincidenceSetting {
   return coinWeightOf(cfg) === 0 ? 'off' : coinModeOf(cfg);
+}
+
+/** The aggregation unit a cfg CARRIES, as a selector setting (the selector's live readback).
+ *  Defensive: stale persisted configSnapshots predate the unit knob and read as 'carriers' — the
+ *  certified objective they actually ran. */
+function unitSettingOf(cfg: Config | undefined): AggregationUnitSetting {
+  return cfg?.aggregation?.unit === 'looks' ? 'looks' : 'carriers';
+}
+
+/** The aggregation unit a breakdown was EFFECTIVELY scored under (display: the score panel's
+ *  "(looks)" naming). STRICT MIRROR of the core's branch read (score.ts:
+ *  `cfg.aggregation.unit === 'looks' && cfg.aggregation.matchBonus` — a MISSING matchBonus is
+ *  falsy there, i.e. the documented no-op branch ⇒ carriers), deliberately NOT a `?? true`
+ *  repaired default: the panel names what the CORE computes from this cfg, never a guess. A
+ *  defaulted-true read rendered "(looks)" around certified-carriers numbers for a hand-edited/
+ *  partial snapshot {aggregation:{unit:'looks'}} with no matchBonus key, reachable via the
+ *  "Load file…" import (lie-seam, verification pass 2026-07-21, scratch/verify_look_ui.test.ts
+ *  spec (9)). Mirroring is honest for EVERY population: app-generated saves always write
+ *  matchBonus, and genuinely stale (pre-look) snapshots lack `unit` and read 'carriers' either
+ *  way (the unitSettingOf defense). */
+function unitOf(cfg: Config | undefined): AggregationUnitSetting {
+  return unitSettingOf(cfg) === 'looks' && cfg?.aggregation?.matchBonus ? 'looks' : 'carriers';
+}
+
+/** The matchBonus a breakdown was scored under (display: the carriers-branch aggregate tooltip
+ *  names the running FORM — mean-form LSE vs the best-only softmax mean; the default rendering is
+ *  byte-identical). Defensive: snapshots persisted before the matchBonus knob read as true — the
+ *  mean-form LSE was the ONLY aggregation then (the coinModeOf 'weak' precedent). NOTE this is a
+ *  different question from unitOf's strict core-mirror above: unitOf decides whether the LOOKS
+ *  branch ran (where a missing key must read as the core's falsy no-op), while this reader names
+ *  the carriers-branch formula a HISTORICAL breakdown was produced by. */
+function matchBonusOf(cfg: Config | undefined): boolean {
+  return cfg?.aggregation?.matchBonus ?? true;
+}
+
+/** The looks residue a breakdown was scored under (display: the looks-mode aggregate tooltip).
+ *  Defensive: stale snapshots predate aggregation.looks and read as 1 — the identity residue of
+ *  the certified default (r = 1 keeps the plain mean-form LSE). */
+function looksResidueOf(cfg: Config | undefined): number {
+  return cfg?.aggregation?.looks?.residue ?? 1;
+}
+
+/** The inked-fraction weight a breakdown was scored under (display: the bonus row's "w").
+ *  Defensive: stale snapshots predate bonuses.inkedFraction and read as 0 — no term. */
+function inkWeightOf(cfg: Config | undefined): number {
+  return cfg?.bonuses?.inkedFraction?.weight ?? 0;
+}
+
+/** The LIVE session cfg read back as an inked-fraction selector setting (the panel never lies
+ *  about the running objective). The live setting is whichever selector position produces the
+ *  session's actual weight — while the term is registered at config weight 0 BOTH positions do
+ *  ('on' applies the 0 verbatim), so the pending setting reads as live and no vacuous "pending —
+ *  applies on Reset" mark can show (nothing would apply). */
+function inkSettingOf(cfg: Config | undefined, pending: InkedFractionSetting): InkedFractionSetting {
+  const w = inkWeightOf(cfg);
+  if (inkWeightFor(pending) === w) return pending;
+  return w === 0 ? 'off' : 'on';
 }
 
 export function startApp(
@@ -181,6 +264,11 @@ export function startApp(
   // coincidence default = the config's own {weight, mode} read as a setting (weight 0 ⇒ 'off');
   // stored legacy boolean prefs are migrated inside loadCoincidence ('true' → 'weak').
   const initialCoincidence = loadCoincidence() ?? coinSettingOf(config);
+  // look-based controls: same precedence — the config's own unit / weight read as settings
+  // ('carriers' and — at the registered weight 0 — 'off').
+  const initialUnit = loadAggregationUnit() ?? unitSettingOf(config);
+  const initialInked =
+    loadInkedFraction() ?? (config.bonuses.inkedFraction.weight !== 0 ? 'on' : 'off');
   const initialOptimizer = loadOptimizer() ?? config.optimizer;
   /** The factory for a given optimizer layer: injected multistart factory, or the hop layer.
    *  (Tests inject both; production defaults are createSession / createHopSession.) */
@@ -193,6 +281,8 @@ export function startApp(
       disabledCarriers: initialDisabled,
       matchBonus: initialMatchBonus,
       coincidence: initialCoincidence,
+      aggregationUnit: initialUnit,
+      inkedFraction: initialInked,
     }),
   );
   if (initialMaxSteps !== config.converge.maxSteps) initialSession.setMaxSteps(initialMaxSteps);
@@ -212,6 +302,8 @@ export function startApp(
     disabledCarriers: initialDisabled,
     matchBonus: initialMatchBonus,
     coincidence: initialCoincidence,
+    aggregationUnit: initialUnit,
+    inkedFraction: initialInked,
     optimizer: initialOptimizer,
     selectedId: firstId(initialSession), // sticky selection defaults to the first trajectory
     loaded: null,
@@ -227,12 +319,14 @@ export function startApp(
    *  seed change); maxSteps, plateauRelEps AND the carrier/reinforcement toggles PERSIST across it
    *  (store + localStorage) — this is also where pending toggles finally BITE (snapshotted cfg). */
   function newSession(figureSeed: number, dataSeed: number): void {
-    const { maxSteps, plateauRelEps, disabledCarriers, matchBonus, coincidence, optimizer } =
-      store.get();
+    const {
+      maxSteps, plateauRelEps, disabledCarriers, matchBonus, coincidence,
+      aggregationUnit, inkedFraction, optimizer,
+    } = store.get();
     const session = factoryFor(optimizer)(
       figureSeed,
       dataSeed,
-      sessionCfg({ disabledCarriers, matchBonus, coincidence }),
+      sessionCfg({ disabledCarriers, matchBonus, coincidence, aggregationUnit, inkedFraction }),
     );
     session.setMaxSteps(maxSteps);
     session.setPlateauRelEps(plateauRelEps);
@@ -361,6 +455,14 @@ export function startApp(
       saveCoincidence(mode); // persist FIRST: survives Reset, new seeds, and reloads
       store.set({ coincidence: mode }); // pending only — the live session is untouched
     },
+    onSelectUnit: (unit) => {
+      saveAggregationUnit(unit); // persist FIRST: survives Reset, new seeds, and reloads
+      store.set({ aggregationUnit: unit }); // pending only — the live session is untouched
+    },
+    onSelectInkedFraction: (setting) => {
+      saveInkedFraction(setting); // persist FIRST: survives Reset, new seeds, and reloads
+      store.set({ inkedFraction: setting }); // pending only — the live session is untouched
+    },
   });
 
   // OPTIMIZER pod: same pending/live pattern — persist immediately, bite at the NEXT session.
@@ -400,8 +502,12 @@ export function startApp(
     updateReinforcement(reinforceRoot, {
       pendingMatchBonus: s.matchBonus,
       pendingCoincidence: s.coincidence,
+      pendingUnit: s.aggregationUnit,
+      pendingInked: s.inkedFraction,
       liveMatchBonus: s.session.cfg.aggregation?.matchBonus ?? true,
       liveCoincidence: coinSettingOf(s.session.cfg),
+      liveUnit: unitSettingOf(s.session.cfg),
+      liveInked: inkSettingOf(s.session.cfg, s.inkedFraction),
     });
     updateOptimizerPod(optimizerRoot, {
       pending: s.optimizer,
@@ -443,9 +549,14 @@ export function startApp(
         breakdown: s.loaded.score,
         steps: s.loaded.steps,
         status: 'loaded',
-        // the cfg the LOADED result was scored under (stale snapshots: weight 0, mode 'weak')
+        // the cfg the LOADED result was scored under (stale snapshots: weight 0, mode 'weak',
+        // unit 'carriers', residue 1, inked-fraction weight 0 — the defensive readers)
         coincidenceWeight: coinWeightOf(s.loaded.configSnapshot),
         coincidenceMode: coinModeOf(s.loaded.configSnapshot),
+        aggregationUnit: unitOf(s.loaded.configSnapshot),
+        matchBonus: matchBonusOf(s.loaded.configSnapshot),
+        looksResidue: looksResidueOf(s.loaded.configSnapshot),
+        inkedFractionWeight: inkWeightOf(s.loaded.configSnapshot),
       });
       return;
     }
@@ -462,6 +573,10 @@ export function startApp(
         status: `reference bars (not evolved) · ${st.text}`,
         coincidenceWeight: coinWeightOf(s.session.cfg), // the reference scores under session.cfg
         coincidenceMode: coinModeOf(s.session.cfg),
+        aggregationUnit: unitOf(s.session.cfg),
+        matchBonus: matchBonusOf(s.session.cfg),
+        looksResidue: looksResidueOf(s.session.cfg),
+        inkedFractionWeight: inkWeightOf(s.session.cfg),
       });
     } else {
       const sel = s.session.detail(s.selectedId) ?? s.session.detail(all[0]?.id ?? 0);
@@ -474,6 +589,10 @@ export function startApp(
           status: st.text,
           coincidenceWeight: coinWeightOf(s.session.cfg),
           coincidenceMode: coinModeOf(s.session.cfg),
+          aggregationUnit: unitOf(s.session.cfg),
+          matchBonus: matchBonusOf(s.session.cfg),
+          looksResidue: looksResidueOf(s.session.cfg),
+          inkedFractionWeight: inkWeightOf(s.session.cfg),
         });
       }
     }

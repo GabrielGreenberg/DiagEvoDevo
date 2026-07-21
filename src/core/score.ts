@@ -64,6 +64,8 @@ import {
   lseMeanN,
   softmaxMean,
   softmaxMeanN,
+  looksAggregate,
+  looksAggregateN,
   eqGauss,
   eqGaussN,
   fOrdExact,
@@ -135,21 +137,25 @@ function salienceExact(c: ArrayLike<number>, theta: number, w?: ArrayLike<number
   return meanN(w) * (vw / (vw + theta * theta));
 }
 
-// ── relation aggregation (config.aggregation.matchBonus) ───────────────────────
+// ── relation aggregation (config.aggregation.matchBonus / .unit) ───────────────
 
 /** matchBonus=true: mean-form LSE (correlational doubling credited — strictly monotone);
- *  false: best-carrier-only softmax-weighted mean (see the config comment for its trade-offs). */
-function aggregateValue(qs: Value[], cfg: Config): Value {
-  return cfg.aggregation.matchBonus
-    ? lseMean(qs, cfg.aggregation.beta)
-    : softmaxMean(qs, cfg.aggregation.beta);
+ *  false: best-carrier-only softmax-weighted mean (see the config comment for its trade-offs).
+ *  looksW (config.aggregation.unit = 'looks' only, matchBonus branch only): the per-carrier
+ *  look-multiplicity weights c_i = 1/(1 + Σ ov) — the caller passes them ONLY in looks mode, so
+ *  the default dispatch is the literal certified code path (same calls, same nodes). With
+ *  matchBonus=false the unit is a documented no-op (config comment) and looksW is never built. */
+function aggregateValue(qs: Value[], cfg: Config, looksW?: Value[]): Value {
+  if (!cfg.aggregation.matchBonus) return softmaxMean(qs, cfg.aggregation.beta);
+  if (looksW === undefined) return lseMean(qs, cfg.aggregation.beta);
+  return looksAggregate(qs, looksW, cfg.aggregation.beta, cfg.aggregation.looks.residue, cfg.aggregation.looks.betaHi);
 }
 
 /** Exact twin of aggregateValue. */
-function aggregateExact(qs: ArrayLike<number>, cfg: Config): number {
-  return cfg.aggregation.matchBonus
-    ? lseMeanN(qs, cfg.aggregation.beta)
-    : softmaxMeanN(qs, cfg.aggregation.beta);
+function aggregateExact(qs: ArrayLike<number>, cfg: Config, looksW?: ArrayLike<number>): number {
+  if (!cfg.aggregation.matchBonus) return softmaxMeanN(qs, cfg.aggregation.beta);
+  if (looksW === undefined) return lseMeanN(qs, cfg.aggregation.beta);
+  return looksAggregateN(qs, looksW, cfg.aggregation.beta, cfg.aggregation.looks.residue, cfg.aggregation.looks.betaHi);
 }
 
 // ── coincidence bonus (config.bonuses.coincidence — see the file header) ───────
@@ -175,11 +181,15 @@ function pairKey(a: Carrier, b: Carrier): string {
 // ── differentiable path ─────────────────────────────────────────────────────────
 
 export interface ScoreValue {
-  total: Value; // reward + bonus − penalty (bonus term absent from the tape when its weight is 0)
+  total: Value; // reward + bonuses − penalty (each bonus term absent from the tape at weight 0)
   reward: Value;
   penalty: Value;
   /** The coincidence bonus w_coin·Σ_R relationCoin(R). A detached val(0) when the weight is 0. */
   bonus: Value;
+  /** The inked-fraction bonus w_ink·Σ_R relInk(R) (config.bonuses.inkedFraction). Present only
+   *  when its weight is nonzero — at weight 0 the term builds no nodes and this field is absent
+   *  (the default ScoreValue shape is unchanged). */
+  inked?: Value;
 }
 
 interface CellStateValue {
@@ -219,6 +229,68 @@ export function scoreValue(
     });
   }
 
+  // ── shared measurement-path machinery (look-based scoring, 2026-07-20) ─────────
+  // ONE MeasurementPaths instance + ONE per-unordered-pair overlap cache per eval, shared by
+  // EVERY consumer — the strong coincidence bonus, the 'looks' aggregation weights, and the
+  // inked-fraction bonus ("the equality earns once" made literal in the plumbing: one overlap
+  // computation per unordered pair per eval). Constructed LAZILY: at the certified defaults
+  // (unit 'carriers', inkedFraction weight 0) the ONLY caller is the strong bonus block, which
+  // calls ensurePaths() at exactly the historical construction point — bit-exact tape order,
+  // zero new nodes (pinned by lookAggregation.test.ts §6.1).
+  const coin = cfg.bonuses.coincidence;
+  const wCoin = coin.weight;
+  const wInk = cfg.bonuses.inkedFraction.weight;
+  const useLooks = cfg.aggregation.unit === 'looks' && cfg.aggregation.matchBonus;
+  let paths: MeasurementPathsValue | null = null;
+  let gate: Value[] | null = null;
+  const ensurePaths = (): MeasurementPathsValue => {
+    if (paths === null) {
+      paths = new MeasurementPathsValue(leaves, frame, page);
+      gate = paths.inkGate(coin.thetaInk);
+    }
+    return paths;
+  };
+  // Per-unordered-pair overlap cache (null = no linear ink-path — angle readings, whose strong
+  // theory awaits arcs). Computed once per pair per EVAL and reused across relations AND across
+  // consumers, exactly like eq.
+  const ovCache = new Map<string, Value | null>();
+  const overlapFor = (key: string, a: Carrier, b: Carrier): Value | null => {
+    let ov = ovCache.get(key);
+    if (ov === undefined) {
+      const pp = ensurePaths();
+      const pa = pp.pathsFor(a.measurement);
+      const pb = pp.pathsFor(b.measurement);
+      ov =
+        pa !== null && pb !== null
+          ? strongOverlap(pa, pb, gate!, coin.sigmaPath, cfg.eps.absSmooth)
+          : null;
+      ovCache.set(key, ov);
+    }
+    return ov;
+  };
+  // 'looks' multiplicity weights c_i = 1/(1 + Σ_{j≠i} ov(i,j)) over the SAME candidate list that
+  // feeds the relation's qs (config.aggregation.unit comment). A null ink-path contributes ov = 0
+  // — angle readings never collapse. ov is q-independent, so the array is cached per candidate
+  // list (the two relations share nodes whenever their candidate sets agree, as under v1).
+  const looksWCache = new Map<string, Value[]>();
+  const looksWeightsFor = (cands: readonly Carrier[]): Value[] => {
+    const ck = cands.map((c) => c.id).join('|');
+    let ws = looksWCache.get(ck);
+    if (ws === undefined) {
+      ws = cands.map((a, i) => {
+        let s: Value | null = null;
+        for (let j = 0; j < cands.length; j++) {
+          if (j === i) continue;
+          const ov = overlapFor(pairKey(a, cands[j]!), a, cands[j]!);
+          if (ov !== null) s = s === null ? ov : add(s, ov);
+        }
+        return s === null ? val(1) : div(val(1), add(val(1), s));
+      });
+      looksWCache.set(ck, ws);
+    }
+    return ws;
+  };
+
   let reward: Value = val(0);
   for (const { rel, cands } of perRel) {
     const v = Array.from(rel.datavec, (x) => val(x));
@@ -231,7 +303,10 @@ export function scoreValue(
       cell.q.set(rel.key, q);
       qs.push(q);
     }
-    reward = add(reward, aggregateValue(qs, cfg));
+    reward = add(
+      reward,
+      useLooks ? aggregateValue(qs, cfg, looksWeightsFor(cands)) : aggregateValue(qs, cfg),
+    );
   }
 
   // Coincidence bonus (file header; config.bonuses.coincidence): per relation, pairs of its
@@ -239,31 +314,16 @@ export function scoreValue(
   // vectors and ALREADY-computed cells (no re-extraction), aggregated by the same mean-form LSE.
   // weight === 0 skips the block entirely — zero pair nodes on the tape, total root stays sub().
   // mode 'strong' multiplies each PATH-BEARING pair by its cached ink-path overlap (header); the
-  // weak branch builds the exact v2.2 nodes, so mode 'weak' stays bit-identical.
-  const wCoin = cfg.bonuses.coincidence.weight;
+  // weak branch builds the exact v2.2 nodes, so mode 'weak' stays bit-identical — even when
+  // OTHER consumers (looks / inked fraction) built the shared overlap machinery this eval.
   let bonus: Value = val(0);
   if (wCoin !== 0) {
-    const coin = cfg.bonuses.coincidence;
     const p = coin.fidelityGateP;
     const eqCache = new Map<string, Value>();
-    // Strong-mode machinery, none of it built in weak mode: shared path/gate builder + the
-    // per-unordered-pair overlap cache (null = no linear ink-path ⇒ weak formula stands).
-    const paths = coin.mode === 'strong' ? new MeasurementPathsValue(leaves, frame, page) : null;
-    const gate = paths !== null ? paths.inkGate(coin.thetaInk) : null;
-    const ovCache = new Map<string, Value | null>();
-    const overlapFor = (key: string, a: Carrier, b: Carrier): Value | null => {
-      let ov = ovCache.get(key);
-      if (ov === undefined) {
-        const pa = paths!.pathsFor(a.measurement);
-        const pb = paths!.pathsFor(b.measurement);
-        ov =
-          pa !== null && pb !== null
-            ? strongOverlap(pa, pb, gate!, coin.sigmaPath, cfg.eps.absSmooth)
-            : null;
-        ovCache.set(key, ov);
-      }
-      return ov;
-    };
+    // Strong-mode ink machinery: the SHARED per-eval builder above. At defaults this call is its
+    // first (and only) construction site — the historical tape point.
+    const strongMode = coin.mode === 'strong';
+    if (strongMode) ensurePaths();
     let coinSum: Value = val(0);
     for (const { rel, cands } of perRel) {
       const pairScores: Value[] = [];
@@ -292,7 +352,7 @@ export function scoreValue(
           }
           const qa = cells.get(a.id)!.q.get(rel.key)!;
           const qb = cells.get(b.id)!.q.get(rel.key)!;
-          const ov = paths !== null ? overlapFor(key, a, b) : null;
+          const ov = strongMode ? overlapFor(key, a, b) : null;
           const gq = mul(pow(qa, p), pow(qb, p));
           pairScores.push(ov !== null ? mul(eq, mul(ov, gq)) : mul(eq, gq));
         }
@@ -300,6 +360,31 @@ export function scoreValue(
       if (pairScores.length > 0) coinSum = add(coinSum, lseMean(pairScores, cfg.aggregation.beta));
     }
     bonus = mul(val(wCoin), coinSum);
+  }
+
+  // Inked-fraction (self-demonstration) bonus (config.bonuses.inkedFraction): per relation, over
+  // the candidate carriers that HAVE a measurement path (no-path carriers simply don't
+  // participate — no zero-dilution), contributions F·q^gateP aggregated by the same mean-form
+  // LSE. weight === 0 skips the block entirely (zero nodes) — the coincidence weight-0-skip
+  // pattern; the Value path skips an empty relation's add (the pairScores.length asymmetry).
+  let inkBonus: Value = val(0);
+  if (wInk !== 0) {
+    const ik = cfg.bonuses.inkedFraction;
+    const pp = ensurePaths();
+    let inkSum: Value = val(0);
+    for (const { rel, cands } of perRel) {
+      const contribs: Value[] = [];
+      for (const car of cands) {
+        const F = pp.inkedFraction(
+          car.measurement, ik.inkWidth, ik.samples, coin.thetaInk, cfg.eps.length, cfg.eps.absSmooth,
+        );
+        if (F === null) continue;
+        const q = cells.get(car.id)!.q.get(rel.key)!;
+        contribs.push(mul(F, pow(q, ik.gateP)));
+      }
+      if (contribs.length > 0) inkSum = add(inkSum, lseMean(contribs, cfg.aggregation.beta));
+    }
+    inkBonus = mul(val(wInk), inkSum);
   }
 
   const cellQ: CellQValue[] = [...cells.values()].map((s) => ({
@@ -317,8 +402,14 @@ export function scoreValue(
     cells: cellQ,
   };
   const penalty = totalPenaltyValue(leaves, ctx).total;
+  // PINNED float association, extended: base = reward − penalty; t1 = base + coinBonus (absent
+  // at weight 0); total = t1 + inkBonus (absent at weight 0) — at both weights 0 this is the
+  // literal historical expression.
   const base = sub(reward, penalty);
-  return { total: wCoin !== 0 ? add(base, bonus) : base, reward, penalty, bonus };
+  const t1 = wCoin !== 0 ? add(base, bonus) : base;
+  const out: ScoreValue = { total: wInk !== 0 ? add(t1, inkBonus) : t1, reward, penalty, bonus };
+  if (wInk !== 0) out.inked = inkBonus;
+  return out;
 }
 
 // ── exact path (display) ──────────────────────────────────────────────────────────
@@ -333,6 +424,10 @@ export interface CarrierScore {
   q: number; // salience-gated, rung-normalized cell ∈ [0,1]
   signedTau: number; // 2·fOrdExact − 1 ∈ [−1,1]: direction display (↑/↓) for this relation's data
   rungs: { name: RungName; f: number }[];
+  /** LOOKS mode only (config.aggregation.unit = 'looks'): this carrier's multiplicity weight
+   *  c = 1/(1 + Σ ov) ∈ (0,1] in the relation's look-collapsed aggregate. Absent at the default
+   *  'carriers' unit — the certified Breakdown shape is unchanged. */
+  lookWeight?: number;
 }
 
 export interface RelationBreakdown {
@@ -340,6 +435,9 @@ export interface RelationBreakdown {
   dataType: ScaleType;
   aggregated: number; // the aggregate ∈ [0,1] (LSE; softmax mean when matchBonus=false) — this relation's reward share
   carriers: CarrierScore[]; // sorted by q, best first
+  /** LOOKS mode only: Σ_i c_i — the relation's effective look count (a same-look cluster of k
+   *  carriers contributes ≈ 1). Absent at the default 'carriers' unit. */
+  effectiveLooks?: number;
 }
 
 /** One coincident carrier pair in a relation's coincidence breakdown. */
@@ -357,7 +455,18 @@ export interface CoincidencePair {
   overlap?: number;
 }
 
-/** The coincidence bonus breakdown (config.bonuses.coincidence). */
+/** The inked-fraction (self-demonstration) bonus breakdown (config.bonuses.inkedFraction). */
+export interface InkedFractionBreakdown {
+  /** weight · Σ_R relInk — the term that enters `total`. */
+  total: number;
+  /** Per-relation LSE over F·q^gateP contributions ∈ [0,1] (unweighted). */
+  relations: { relation: string; value: number }[];
+  /** Top carriers — ≤ 4 per relation, contribution > 0.01 only (the coincidence display-
+   *  truncation precedent; the LSE above runs over EVERY path-bearing candidate). */
+  carriers: { id: string; fraction: number; contribution: number }[];
+}
+
+/** The bonus breakdown (config.bonuses). */
 export interface BonusBreakdown {
   /** weight · Σ_R relationCoin — the term that enters `total`. 0 when the weight is 0. */
   coincidence: number;
@@ -366,10 +475,13 @@ export interface BonusBreakdown {
   /** Top pairs — ≤ 4 per relation, contribution > 0.01 only (display truncation; the LSE above
    *  runs over EVERY pair) — sorted by contribution, best first. */
   pairs: CoincidencePair[];
+  /** Present only when config.bonuses.inkedFraction.weight ≠ 0 — the default Breakdown shape is
+   *  unchanged (bit-exact off-switch, inkedFraction.test.ts). */
+  inkedFraction?: InkedFractionBreakdown;
 }
 
 export interface Breakdown {
-  total: number; // reward + bonuses.coincidence − penalty
+  total: number; // reward + bonuses.coincidence + bonuses.inkedFraction − penalty (each at weight ≠ 0)
   reward: number; // Σ_R relation(R) ∈ [0, #relations]
   penalty: number;
   maxReward: number; // #relations (each relation aggregate contributes ≤ 1)
@@ -415,19 +527,69 @@ export function scoreExact(
     });
   }
 
+  // ── shared measurement-path machinery — exact twin of the scoreValue block ─────
+  const coin = cfg.bonuses.coincidence;
+  const wCoin = coin.weight;
+  const wInk = cfg.bonuses.inkedFraction.weight;
+  const useLooks = cfg.aggregation.unit === 'looks' && cfg.aggregation.matchBonus;
+  let paths: MeasurementPathsExact | null = null;
+  let gate: Float64Array | null = null;
+  const ensurePaths = (): MeasurementPathsExact => {
+    if (paths === null) {
+      paths = new MeasurementPathsExact(figure, frame, page);
+      gate = paths.inkGate(coin.thetaInk);
+    }
+    return paths;
+  };
+  const ovCache = new Map<string, number | null>();
+  const overlapFor = (key: string, a: Carrier, b: Carrier): number | null => {
+    let ov = ovCache.get(key);
+    if (ov === undefined) {
+      const pp = ensurePaths();
+      const pa = pp.pathsFor(a.measurement);
+      const pb = pp.pathsFor(b.measurement);
+      ov =
+        pa !== null && pb !== null
+          ? strongOverlapN(pa, pb, gate!, coin.sigmaPath, cfg.eps.absSmooth)
+          : null;
+      ovCache.set(key, ov);
+    }
+    return ov;
+  };
+  const looksWCache = new Map<string, number[]>();
+  const looksWeightsFor = (cands: readonly Carrier[]): number[] => {
+    const ck = cands.map((c) => c.id).join('|');
+    let ws = looksWCache.get(ck);
+    if (ws === undefined) {
+      ws = cands.map((a, i) => {
+        let s: number | null = null;
+        for (let j = 0; j < cands.length; j++) {
+          if (j === i) continue;
+          const ov = overlapFor(pairKey(a, cands[j]!), a, cands[j]!);
+          if (ov !== null) s = s === null ? ov : s + ov;
+        }
+        return s === null ? 1 : 1 / (1 + s);
+      });
+      looksWCache.set(ck, ws);
+    }
+    return ws;
+  };
+
   const relations: RelationBreakdown[] = [];
   let reward = 0;
   for (const { rel, cands } of perRel) {
     const maxRung = maxRewardFor(rel.type, cfg) || 1;
     const rows: CarrierScore[] = [];
     const qs: number[] = [];
-    for (const car of cands) {
+    const looksWN = useLooks ? looksWeightsFor(cands) : undefined;
+    for (let ci = 0; ci < cands.length; ci++) {
+      const car = cands[ci]!;
       const cell = cells.get(car.id)!;
       const re = rewardExact(cell.c, rel.datavec, rel.type, cfg, car.unitClass, cell.w, car.measurement.angleKind);
       const q = cell.salience * (re.total / maxRung);
       cell.q.set(rel.key, q);
       qs.push(q);
-      rows.push({
+      const row: CarrierScore = {
         id: car.id,
         label: car.label,
         stamp: car.stamp,
@@ -436,42 +598,34 @@ export function scoreExact(
         q,
         signedTau: 2 * fOrdExact(cell.c, rel.datavec, cell.w) - 1,
         rungs: re.rungs,
-      });
+      };
+      if (looksWN !== undefined) row.lookWeight = looksWN[ci]!;
+      rows.push(row);
     }
     rows.sort((a, b) => b.q - a.q);
-    const aggregated = aggregateExact(qs, cfg);
-    relations.push({
+    const aggregated = aggregateExact(qs, cfg, looksWN);
+    const relEntry: RelationBreakdown = {
       key: rel.key,
       dataType: rel.type,
       aggregated,
       carriers: rows,
-    });
+    };
+    if (looksWN !== undefined) {
+      let s = 0;
+      for (const c of looksWN) s += c;
+      relEntry.effectiveLooks = s;
+    }
+    relations.push(relEntry);
     reward += aggregated;
   }
 
   // Coincidence bonus — exact twin of the scoreValue block, plus the pair breakdown.
-  const wCoin = cfg.bonuses.coincidence.weight;
   const bonuses: BonusBreakdown = { coincidence: 0, relationCoin: [], pairs: [] };
   if (wCoin !== 0) {
-    const coin = cfg.bonuses.coincidence;
     const p = coin.fidelityGateP;
     const eqCache = new Map<string, number>();
-    const paths = coin.mode === 'strong' ? new MeasurementPathsExact(figure, frame, page) : null;
-    const gate = paths !== null ? paths.inkGate(coin.thetaInk) : null;
-    const ovCache = new Map<string, number | null>();
-    const overlapFor = (key: string, a: Carrier, b: Carrier): number | null => {
-      let ov = ovCache.get(key);
-      if (ov === undefined) {
-        const pa = paths!.pathsFor(a.measurement);
-        const pb = paths!.pathsFor(b.measurement);
-        ov =
-          pa !== null && pb !== null
-            ? strongOverlapN(pa, pb, gate!, coin.sigmaPath, cfg.eps.absSmooth)
-            : null;
-        ovCache.set(key, ov);
-      }
-      return ov;
-    };
+    const strongMode = coin.mode === 'strong';
+    if (strongMode) ensurePaths();
     let coinSum = 0;
     for (const { rel, cands } of perRel) {
       const pairScores: number[] = [];
@@ -496,7 +650,7 @@ export function scoreExact(
           }
           const qa = cells.get(a.id)!.q.get(rel.key)!;
           const qb = cells.get(b.id)!.q.get(rel.key)!;
-          const ov = paths !== null ? overlapFor(key, a, b) : null;
+          const ov = strongMode ? overlapFor(key, a, b) : null;
           const contribution =
             (ov !== null ? eq * ov : eq) * Math.pow(qa, p) * Math.pow(qb, p);
           pairScores.push(contribution);
@@ -524,6 +678,39 @@ export function scoreExact(
     bonuses.coincidence = wCoin * coinSum;
   }
 
+  // Inked-fraction bonus — exact twin of the scoreValue block, plus the carrier breakdown.
+  // Exact-path convention mirrors relationCoin: an entry is pushed for EVERY relation, even with
+  // zero path-bearing candidates (lseMeanN([]) = 0 — the Value path skips the add instead).
+  if (wInk !== 0) {
+    const ik = cfg.bonuses.inkedFraction;
+    const pp = ensurePaths();
+    const inkBd: InkedFractionBreakdown = { total: 0, relations: [], carriers: [] };
+    let inkSum = 0;
+    for (const { rel, cands } of perRel) {
+      const contribs: number[] = [];
+      const rows: { id: string; fraction: number; contribution: number }[] = [];
+      for (const car of cands) {
+        const F = pp.inkedFraction(
+          car.measurement, ik.inkWidth, ik.samples, coin.thetaInk, cfg.eps.length, cfg.eps.absSmooth,
+        );
+        if (F === null) continue;
+        const q = cells.get(car.id)!.q.get(rel.key)!;
+        const contribution = F * Math.pow(q, ik.gateP);
+        contribs.push(contribution);
+        rows.push({ id: car.id, fraction: F, contribution });
+      }
+      const value = lseMeanN(contribs, cfg.aggregation.beta);
+      inkBd.relations.push({ relation: rel.key, value });
+      inkSum += value;
+      // Display truncation only (the LSE above used every candidate): top 4, contribution > 0.01.
+      rows.sort((x, y) => y.contribution - x.contribution);
+      for (const row of rows.slice(0, 4)) if (row.contribution > 0.01) inkBd.carriers.push(row);
+    }
+    inkBd.carriers.sort((x, y) => y.contribution - x.contribution);
+    inkBd.total = wInk * inkSum;
+    bonuses.inkedFraction = inkBd;
+  }
+
   const cellQ: CellQExact[] = [...cells.values()].map((s) => ({
     id: s.carrier.id,
     salience: s.salience,
@@ -540,10 +727,12 @@ export function scoreExact(
   };
   const pen = totalPenaltyExact(figure, ctx);
   const maxReward = relations.length;
-  // Same float association as scoreValue: (reward − penalty) + bonus, bonus absent when w = 0.
+  // Same float association as scoreValue: (reward − penalty) + coinBonus + inkBonus, each bonus
+  // absent from the expression when its weight is 0.
   const base = reward - pen.total;
+  const t1 = wCoin !== 0 ? base + bonuses.coincidence : base;
   return {
-    total: wCoin !== 0 ? base + bonuses.coincidence : base,
+    total: wInk !== 0 ? t1 + bonuses.inkedFraction!.total : t1,
     reward,
     penalty: pen.total,
     maxReward,

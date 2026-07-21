@@ -190,8 +190,10 @@ where each data relation is compared, like-with-like, against **every** commensu
 (v2.2 full chain: BOTH relations → all 14 distinct carriers, under the v1 geometry — §7), each comparison
 graded on its rungs and gated by salience (§6), and the pair axis collapses into the marginals. Within a
 relation the cells aggregate by a **log-sum-exp smooth-max** (§7): one excellent carrier dominates, and every
-further matching carrier still strictly raises the score. Each relation's value is normalized to [0,1] so no
-relation drowns the others; salient carriers that track nothing are charged by the data-ink penalty (§8).
+further matching carrier still strictly raises the score (the `carriers` unit of the named aggregation
+family — the selectable `looks` unit counts acts of looking instead, §7). Each relation's value is
+normalized to [0,1] so no relation drowns the others; salient carriers that track nothing are charged by the
+data-ink penalty (§8).
 (An earlier draft "assigned" one carrier per relation; that is now the optional `fixed` scoring mode, and
 `argmax` assignment is retained only for the invention lens.)
 
@@ -434,9 +436,12 @@ relation(R)         = (1/β) · log( mean_m exp(β · q_m(R)) )                 
 reward              = Σ_R relation(R)          quality = reward / #relations
 ```
 
-The within-relation aggregation is a **log-sum-exp smooth-max**, not a sum. The mean-form
-LSE lies in `[min q, max q]` and is strictly increasing in every `q_m` (β→∞ hard max,
-β→0 plain mean). Its semantics:
+The within-relation aggregation is a **log-sum-exp smooth-max**, not a sum — and it is
+the `carriers` unit of a named variant family, `aggregation.unit` (its `looks` sibling,
+which counts acts of looking rather than carriers, is defined at the end of this section,
+after the measurement-path machinery it rides on). The mean-form LSE lies in
+`[min q, max q]` and is strictly increasing in every `q_m` (β→∞ hard max, β→0 plain
+mean). Its semantics:
 
 - **One perfect carrier dominates its relation** (relation ≈ max_m q_m): a clean encoding
   is no longer diluted by the mediocrity of the other carriers.
@@ -584,8 +589,8 @@ different heights are not the same ink), but at an exact tie the sorted cluster
 `left x ≡ right x ≡ mid x` reads through ONE ruler — the procedures genuinely commute, in
 ink — so verticality is now an in-ink enacted equation, and golden's order coincidence
 rides it rather than the retired axis identity. (Whether a tie-collapsed cluster should
-count once or thrice is the registered effective-multiplicity question — deferred, not
-this change.) Figures that farm REAL overlap (all bars piled on the y-axis; one ray
+count once or thrice is the effective-multiplicity question — formerly deferred, now
+answered by the look-based aggregation variant below: once, graded by the same overlap.) Figures that farm REAL overlap (all bars piled on the y-axis; one ray
 through the origin) buy it by surrendering the order relation — the strong bonus is
 parasitic on already-earned fidelity (q is in the gate), so degenerate ink-farms stay
 buried by lost reward. Strong/0.2 is the certified default (promoted 2026-07-03); weak
@@ -604,6 +609,212 @@ The aggregation switch `aggregation.matchBonus` (default on) is the correlationa
 counterpart control: off replaces the mean-form LSE with a best-carrier-only softmax mean
 (one perfect salient carrier ⇒ relation ≈ 1; further matches add < 0.01) — an experiment
 lens on how much of the emergent structure is owed to independent doubling at all.
+
+### The look — the unit of reading (2026-07-20)
+
+The coincidence theory prices *arrangements*; the look theory prices *acts*. A **look is
+the path the eye must travel to perform a reading** — formally, the reading's
+**measurement path** (already defined per carrier above: ruler, plumb, radial ruler, own
+ink, axis shadow — twelve per-item paths). **Two readings are one look iff their
+measurement paths coincide.** Path coincidence is an *achieved*, figure-dependent
+property — the same species as achieved identity, detected by the same machinery — so in
+the score it is always **graded and smooth**, via the same `strongOverlap(m₁,m₂) ∈ [0,1]`
+(per-item orientation-symmetric overlap × ink gate, meaned), never a discrete merge. The
+structural dedup (§5) is its definitional limit case: cells equal on *every* figure are
+one carrier before scoring begins; the look is the figure-dependent analogue, and stays
+soft because the figure moves.
+
+What the look separates (user-ratified, 2026-07-20): **reward a figure for what a single
+look delivers, not for how many different ways it repeats itself.**
+
+- **Duplication — many looks, one content** (x-position AND y-position both encoding
+  order): the reader performs two separate readings, and the second teaches nothing new.
+  It earns the best single encoding plus a **tiny residue**. Two rulings govern every
+  formula: *tiny, never zero* — redundancy is insurance (different readers habitually
+  decode different cues, Cleveland–McGill), and the residue is part of the pressure that
+  crystallizes conventional diagram kinds; and *never punished* — not-rewarded ≠ fined; a
+  redundant channel must never lower the score, else the evolver actively scrambles
+  second channels.
+- **Fusion — one look, many contents** (the grounded vertical bar: one glance at the tip
+  delivers the tip's position, the bar's extent, AND exhibits the zero at the foot): the
+  big prize — and it is the *coincidence term's* prize, paid **once**, precisely for the
+  arrangement (foot on axis) that merges several reading procedures into one act. Under
+  the `looks` aggregation the same achieved identity no longer *also* inflates
+  multiplicity. Today it does, twice: the golden's grounded triple
+  (`upper y ≡ |rise| ≡ length`; pairwise strongOverlap ≈ 0.765, eq ≈ 0.996–0.999) adds
+  +0.0933 to the sales LSE as ~3 independent matches AND +0.0333 as that relation's
+  entire weighted coincidence — the same equality paid on both books (measured,
+  `scratch/probe_look_baseline.ts`).
+
+Worked cases — the calibration targets any implementation must pin
+(`ARCHITECTURE.md §Verification`):
+
+| case | verdict | why |
+|---|---|---|
+| order by x AND order by y | two looks → residue only | horizontal vs vertical routes, always distinct |
+| grounded bar: tip-y, rise, length | ONE look → fusion prize | the tip-height plumb lies exactly on the bar's ink |
+| floating bar: tip-y vs length | two looks | the plumb runs from the axis through empty page — the reader constructs the gap; grounding is exactly the event that merges the looks |
+| dot collapse (zero-extent marks) | nothing earned per look — multiplicity intact | the ink gate zeroes every OVERLAP, so nothing merges (14 uncollapsed slots, every c = 1 — pinned effectiveLooks = 14), while the q/salience/ink gates zero what those slots EARN: "no looks delivered" is about earnings, not multiplicity |
+| mid-anchor trap (mid-y = length, floating) | two looks — numerical pun, no fusion | the paths differ; already path-killed in strong mode |
+| spoke, hub at frame origin: fr·far dist vs length | ONE look | the radial ruler IS the spoke's ink |
+| vertical bar: left x vs right x | two looks away from the tie (boundary case, registered) | two rulers at different heights; at the exact tie the sorted cluster reads through one ruler (above), yet the virtue verticality enacts is *crispness* — whichever route, the same answer — a different and smaller virtue than fusion; whether crispness deserves a small term of its own is a registered open question |
+
+Two registered boundaries of the look theory (open, carried — do not silently resolve):
+
+- **Arcs.** A bearing's ink is an *arc*; arc paths await their theory (above), so angle
+  readings have no measurement path and no look identity. The single most
+  origin-exploiting move an angle chart can make is therefore structurally unpayable
+  today: the dial identity `tilt ≡ fr·mid angle` at a hub on the frame origin forms zero
+  eq-pairs (the angleKind gate — axial vs bearing radians), and a pure dial's entire
+  coincidence bonus is ≤ 2·10⁻⁵ at ANY hub position (vs the golden's 0.0897); its
+  grounding advantage (≈ +0.21) flows through reward alone (measured,
+  `scratch/probe_look_baseline.ts`).
+- **Presupposition diversity.** Should fusion scale with how *different* the fused
+  readings' presuppositions are? Frame-bound tip-position + frame-free length fused = an
+  axis; two same-class readings fused = mere calibration. Leaning: the diversity is the
+  real prize. Concept-stage.
+
+### Aggregation as a variant family — `aggregation.unit` (2026-07-20)
+
+The within-relation aggregation is a **named family, not a single form**. The design
+history is an arc — v1 summed everything (retired: compromise mush outscored the perfect
+bar chart), v2 replaced the sum with the smooth-max above ("more matches wins" — the
+certified objective), the look revision counts looks — and per the optionality mandate
+every stage stays selectable inside one instrument, so the variants remain academically
+comparable. Nothing below flips a certified default.
+
+- **`unit: 'carriers'` (default — the certified v2 objective):** multiplicity counts
+  carriers; the mean-form LSE above, unchanged — bit-exactly, via the structural
+  dispatch to the literal pre-existing lseMean call path (not via the formula's
+  identity setting, whose shipped form carries an ε tail; see below).
+- **`unit: 'looks'`:** multiplicity counts looks. With `ov_ij = strongOverlap(m_i, m_j)`
+  (q-independent; `ov_ii = 1`; carriers with no measurement path — angle readings,
+  origin-free page point projections — take ov = 0 to every partner and never collapse),
+  each carrier is weighted by its **effective multiplicity**:
+
+```
+c_i          = 1 / Σ_j ov_ij  =  1 / (1 + Σ_{j≠i} ov_ij)        (ov_ii = 1 BY FIAT — load-bearing;
+                                                                 a k-cluster forming one look totals weight ≈ 1)
+L(b)         = (1/b) · log( Σ_i c_i·e^{b·q_i} / (Σ_i c_i + ε_w) )   (weighted mean-form LSE; ε_w is
+                                                                 wmean's shared Σw+ε guard, by composition)
+relation(R)  = r·L(β) + (1−r)·L(β_hi)
+```
+
+The `ov_ii = 1` fiat is stipulated, not measured — the achieved self-overlap through
+strongOverlap would be ≈ 0.773 on the golden (the ink gate caps it), and reading the
+formula without the fiat shifts weights by up to 0.126.
+
+`r ∈ (0, 1]` is the **cross-look duplication residue** (`aggregation.looks.residue`,
+default 1): r = 1 preserves the current second-perfect-carrier increment
+≈ (1/β)·log 2 ≈ 0.087, and lowering r shrinks the duplication payment toward the
+best-look floor log 2 / β_hi ≈ 0.011 at the default `β_hi = 64`
+(`aggregation.looks.betaHi`). The association is written exactly as shown so that r = 1
+gives `1·L + 0·L_hi = L` bit-exactly (the implementation branches at r = 1 and builds no
+β_hi nodes). The `carriers` off-switch is **structural, not arithmetic**:
+`unit: 'carriers'` dispatches to the literal pre-existing lseMean call path (zero new
+tape nodes), and that dispatch is what the §6.1 bit-exactness gate certifies. At the
+formula level the reduction is honest only up to the guard: ov ≡ I makes every
+`c_i = 1.0` and the GUARD-FREE accumulation is bit-identical to the LSE above (measured
+1000/1000 random draws, `scratch/probe_look_formulas.ts`), but the shipped `lseMeanW`
+carries wmean's shared Σw+ε guard — it lands within 1.25·10⁻¹³ of lseMean and is never
+bit-equal (0/1000 draws; measured, `scratch/verify_look_formula.ts` §e).
+
+What the form delivers (all measured; `scratch/probe_look_formulas.ts` is the decision
+record):
+
+- **One slot for a fused cluster.** In the formula-calibration scenario (SYNTHETIC:
+  three q = 1 carriers with pairwise ov = 0.98 by construction, 9 spectators —
+  `scratch/probe_look_formulas.ts` S1) the fused triple contributes +0.0015 over not
+  existing (one multiplicity slot; effective multiplicity 3/2.96) instead of that
+  scenario's flat-count +0.114. On the REAL golden (pairwise strongOverlap ≈ 0.765,
+  above) the pinned values are: triple Σc = 1.048 (≈ one slot), and isolating the
+  triple's collapse saves 0.0920 of the measured +0.0933 drop-n double-count — ≥ 95%
+  recovered (pins in `src/core/lookAggregation.test.ts` §6.2, recomputed by
+  `scratch/repin_look.ts`). Either way the double-count closes on the multiplicity
+  book, and the equality goes on being paid once, by the coincidence term.
+- **Never punished.** At full collapse (ov → 1) the relation lands *bit-exactly* on the
+  dropped-member baseline (measured diff = 0); adding an exact look-duplicate moves the
+  relation by ±1 ulp. Duplication is not fined — the ruling holds by construction (the
+  effective count divides numerator and denominator together).
+- **Strictly monotone in every q, at every r > 0** (the FD-partial floor scales as
+  r × the β = 8 partial; measured min +7.7·10⁻⁵ at r = 0.5): the matchBonus-off dilution
+  defect must not return through the looks door. r = 0 exactly is analytically legal but
+  FD-flat on far-behind coordinates, so the config range stays open at 0.
+- **Smooth and graded everywhere** — overlap is achieved, not structural: the
+  duplication payment falls continuously (0.075 → 0 as a pair's ov sweeps 0 → 1); a
+  mediocre same-look partner drags ≈ −0.0016 where the current form pays −0.0497.
+
+Measured consequences on the certified figure battery (static ranking sweep,
+`scratch/verify_look_ranking.ts`): under `looks` at r = 1 every golden still outranks
+every trap, but the golden-vs-trap margins compress 51–97% — worst, pageGolden(−1)
+leads midAnchorTrap by 0.0013 where `carriers` gave 0.0418 — because the collapse taxes
+exactly the figures that arrange coincident ink (goldens fall to ≈ 7.6/14 effective
+looks while midAnchorTrap keeps 8.65 and zero-ink dotCollapse keeps 14/14). The
+grounding margin golden-vs-floating(b = 40) SHRINKS under looks alone (0.1434 → 0.1354
+at r = 1) and is restored by inkedFraction at weight 0.25 (0.1629). And the c-weighted
+mean can RAISE degenerates that pile low-q carriers on shared ink: spoke +0.024 and
+dial[0,0] +0.069 at r = 1 (down-weighting low-q same-ink carriers lifts the weighted
+mean). The design reading: removing the double-count without re-weighting fusion
+narrows the certified margins — the counterweights (fusion weight promotion,
+inkedFraction) are future certification decisions, exactly as the memo's L1 anticipated
+("promoted from garnish toward first-class … goes through the certification gate").
+
+Rejected variants, kept as the negative record (`scratch/probe_look_formulas.ts`): the
+census denominator D = n fails *never-punished* outright (becoming same-look is fined up
+to −0.087, and the collapsed golden triple pays −0.021 for existing); the one-knob
+sharpening `L(β/r)` has the cleanest residue semantics (exactly r·log 2/β) but its
+weak-coordinate partials vanish exponentially (FD-0 by r = 0.1) — numerically reopening
+the dilution door — and it overflows below r ≈ 0.011.
+
+Registered open questions of the family: the **residue magnitude** — what does the
+insurance rationale actually justify? The current +0.087 increment is the shrink-from
+anchor, and any r < 1 shifts absolute relation levels (measured 0.713 → 0.839 at
+r = 0.5), so a non-1 default requires the full promotion protocol; r stays 1 until then.
+And the **`matchBonus = false` combination**: c-weighting the best-carrier softmax does
+not repair its documented non-monotonicity, so `unit: 'looks'` under
+`matchBonus = false` is a documented no-op pending its own design.
+
+### The inked-fraction bonus — self-demonstration (registered 2026-07-20, weight 0)
+
+Strong coincidence is a *pair* form; hiding inside it is a simpler single-reading idea —
+**"traces from the axis."** Define per reading the **inked fraction** `F_m ∈ [0,1]`: the
+fraction of the reading's measurement path that is inked. The figure then **demonstrates
+its own measurement procedure**: a grounded bar's tip-height plumb is 100% ink; a
+floating bar's plumb crosses empty page; a spoke from the origin inks its own radial
+ruler.
+
+```
+term(R) = LSE-mean over R's candidates of  F_m · q_m(R)^p        (p = gateP)
+bonus  += w_inked · Σ_R term(R)                                  (w_inked = 0 by default)
+```
+
+`F_m` is sampled: at each of `samples` points along the measurement path, ink-presence
+is the **probabilistic OR** of ink-gated proximity kernels over the twelve marks (width
+`inkWidth`, read at the legibility resolution scale — presence means a reader can see
+ink there, and a collapsed mark supplies none: the ink gate again); `F_m` is the mean
+presence. Readings with no measurement path sit outside the term (the null-path
+precedent). The `q^p` gate makes the term **parasitic on earned fidelity** — the design
+that survived the coincidence loophole hunt: inked paths on meaningless readings pay
+nothing.
+
+Its distinguishing property is **range**. The eq/path kernels are contact forces —
+measured on the golden, the grounding pull toward the axis peaks at baseline height
+b ≈ 1–2 pu, is at 1.7% of peak by b = 8, and is dead from b ≈ 9 (≈ 1.5–2·σ at
+σ_path = θ_ink = 5; `scratch/probe_look_baseline.ts` — the design memo's ~10–15 pu is
+the right order, not the right number). The fidelity rungs are themselves long-range and
+enforce a *common* baseline from anywhere — but nothing long-range prefers the axis; the
+pull to the frame's special loci is contact-only. Predicted equilibrium: lined up but
+floating, hubs off-origin — the population observed in the GUI (the static grounded
+margin, ≈ 0.09 at b = 15, is real; the optimizer just never feels it). The inked
+fraction is **long-range by construction**: the fraction grows continuously as the gap
+closes, from anywhere on the page — the missing guidance toward the axis, in
+reward-shaped form.
+
+Registered at **weight 0** (the frozenDof/economy registration precedent; enabling it is
+an objective change and goes through the promotion protocol). Registered open question:
+standalone term vs component of strong coincidence (a generalization of its ink gate) —
+standalone-toggleable first, so the variants can be measured against each other before
+the theory commits. Config: `bonuses.inkedFraction.{weight, inkWidth, samples, gateP}`.
 
 ## 8. The penalty book — data-ink
 

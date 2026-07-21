@@ -14,6 +14,18 @@
 //                       strong ⇒ default weight, mode 'strong' — same-INK-PATH equality: the two
 //                                measurement paths must coincide as ink AND the segment must have
 //                                visible extent (kills collapse traps; angle pairs stay weak)
+//   • counts        → config.aggregation.unit — WHAT a relation's multiplicity counts (the
+//                     look-based variant family, CONCEPT §7). A two-state exclusive selector:
+//                       carriers ⇒ every distinct reading is one slot of the relation smooth-max
+//                                  ("more matches wins") — the certified v2 objective
+//                       looks    ⇒ readings whose measurement paths coincide as ink collapse
+//                                  toward ONE slot; cross-look duplication earns the configured
+//                                  residue (a documented no-op while matches is off)
+//   • inked fraction→ config.bonuses.inkedFraction.weight — the self-demonstration bonus (each
+//                     reading earns its measurement path's inked fraction, fidelity-gated). An
+//                     off/on pair: 'on' applies the config weight verbatim (registered default 0),
+//                     'off' forces weight 0 — at the default both settings are the certified
+//                     objective, and the toggle arms when the weight is raised in config.
 //
 // Same pending/live pattern as the Readings chips (carrierStrip.ts): clicks persist immediately
 // (persistence/prefs) but bite at the NEXT session only — sessions snapshot their cfg — so while
@@ -25,18 +37,32 @@
 // listener; updateReinforcement only toggles chip classes.
 
 import { config } from '../config';
-import type { CoincidenceSetting } from '../persistence/prefs';
+import type {
+  AggregationUnitSetting,
+  CoincidenceSetting,
+  InkedFractionSetting,
+} from '../persistence/prefs';
 
 /** The selector's settings in display order (also the exhaustive update loop). */
 export const COINCIDENCE_SETTINGS: readonly CoincidenceSetting[] = ['off', 'weak', 'strong'];
+
+/** The aggregation-unit selector's settings in display order (certified default first). */
+export const AGGREGATION_UNIT_SETTINGS: readonly AggregationUnitSetting[] = ['carriers', 'looks'];
+
+/** The inked-fraction toggle's settings in display order (registered default first). */
+export const INKED_FRACTION_SETTINGS: readonly InkedFractionSetting[] = ['off', 'on'];
 
 export interface ReinforcementState {
   /** The PENDING values (prefs/store) — what the NEXT session will use. */
   pendingMatchBonus: boolean;
   pendingCoincidence: CoincidenceSetting;
+  pendingUnit: AggregationUnitSetting;
+  pendingInked: InkedFractionSetting;
   /** The LIVE session's values (its snapshotted cfg) — the RUNNING objective's modes. */
   liveMatchBonus: boolean;
   liveCoincidence: CoincidenceSetting;
+  liveUnit: AggregationUnitSetting;
+  liveInked: InkedFractionSetting;
 }
 
 export interface ReinforcementCallbacks {
@@ -44,6 +70,10 @@ export interface ReinforcementCallbacks {
   onToggleMatchBonus(): void;
   /** Select a coincidence setting in the pending set (clicking the active one is a no-op there). */
   onSelectCoincidence(mode: CoincidenceSetting): void;
+  /** Select an aggregation unit in the pending set (same no-op rule). */
+  onSelectUnit(unit: AggregationUnitSetting): void;
+  /** Select an inked-fraction setting in the pending set (same no-op rule). */
+  onSelectInkedFraction(setting: InkedFractionSetting): void;
 }
 
 const COINCIDENCE_TITLES: Record<CoincidenceSetting, string> = {
@@ -52,18 +82,39 @@ const COINCIDENCE_TITLES: Record<CoincidenceSetting, string> = {
   strong: `same-INK-PATH coincidence (weight ${config.bonuses.coincidence.weight}) — readings must ALSO lay their measurement paths on the same ink, and only visible extent counts (kills collapse traps); angle pairs keep the weak formula`,
 };
 
+const UNIT_TITLES: Record<AggregationUnitSetting, string> = {
+  carriers:
+    'multiplicity counts CARRIERS — every distinct reading is one slot of the relation smooth-max ("more matches wins"); the certified v2 objective',
+  looks: `multiplicity counts LOOKS — readings whose measurement paths coincide as ink collapse toward ONE slot (the eye travels the same path once); cross-look duplication earns the configured residue (r ${config.aggregation.looks.residue}). A documented no-op while matches is off`,
+};
+
+const INKED_TITLES: Record<InkedFractionSetting, string> = {
+  off: 'no self-demonstration credit — the inked-fraction bonus weight is 0 and the term vanishes from the objective',
+  on: `self-demonstration credit at the config weight (${config.bonuses.inkedFraction.weight}) — each reading earns the fraction of its measurement path that is actually inked, gated by earned fidelity; registered at weight 0, so raise bonuses.inkedFraction.weight in config to arm it`,
+};
+
 export function mountReinforcement(root: HTMLElement, cb: ReinforcementCallbacks): void {
   const coinChips = COINCIDENCE_SETTINGS.map(
     (m) =>
       `<button class="chip cmode" data-cm="${m}"
         title="${COINCIDENCE_TITLES[m]} — click to select; applies on Reset / new seed">${m}</button>`,
   ).join('');
+  const unitChips = AGGREGATION_UNIT_SETTINGS.map(
+    (u) =>
+      `<button class="chip aunit" data-au="${u}"
+        title="${UNIT_TITLES[u]} — click to select; applies on Reset / new seed">${u}</button>`,
+  ).join('');
+  const inkChips = INKED_FRACTION_SETTINGS.map(
+    (s) =>
+      `<button class="chip imode" data-ink="${s}"
+        title="${INKED_TITLES[s]} — click to select; applies on Reset / new seed">${s}</button>`,
+  ).join('');
   root.innerHTML = `<details class="readings reinforce" open>
     <summary>
       <h3>Reinforcement</h3>
       <span class="pendhint" data-r="pending" hidden>pending — applies on Reset / new seed</span>
     </summary>
-    <div class="rhint muted">how redundant readings are credited (next session)</div>
+    <div class="rhint muted">how redundant readings and self-demonstrating ink are credited (next session)</div>
     <div class="rgroup">
       <span class="rgname muted">credit</span>
       <button class="chip" data-rk="matchBonus"
@@ -73,6 +124,14 @@ export function mountReinforcement(root: HTMLElement, cb: ReinforcementCallbacks
       <span class="rgname muted">coincidence</span>
       ${coinChips}
     </div>
+    <div class="rgroup">
+      <span class="rgname muted">counts</span>
+      ${unitChips}
+    </div>
+    <div class="rgroup">
+      <span class="rgname muted">inked fraction</span>
+      ${inkChips}
+    </div>
   </details>`;
 
   root.addEventListener('click', (e) => {
@@ -81,7 +140,31 @@ export function mountReinforcement(root: HTMLElement, cb: ReinforcementCallbacks
     if (chip.dataset.rk === 'matchBonus') cb.onToggleMatchBonus();
     const cm = chip.dataset.cm;
     if (cm === 'off' || cm === 'weak' || cm === 'strong') cb.onSelectCoincidence(cm);
+    const au = chip.dataset.au;
+    if (au === 'carriers' || au === 'looks') cb.onSelectUnit(au);
+    const ink = chip.dataset.ink;
+    if (ink === 'off' || ink === 'on') cb.onSelectInkedFraction(ink);
   });
+}
+
+/** One exclusive selector's class pass: `.off` on every unselected alternative, `.pending` on the
+ *  selected chip while it differs from the live objective. Returns whether it is pending. */
+function updateSelector<T extends string>(
+  root: HTMLElement,
+  settings: readonly T[],
+  attr: string,
+  pending: T,
+  live: T,
+): boolean {
+  const differs = pending !== live;
+  for (const setting of settings) {
+    const chip = root.querySelector<HTMLElement>(`.chip[data-${attr}="${setting}"]`);
+    if (!chip) continue;
+    chip.classList.toggle('off', setting !== pending); // exclusive: one selected chip
+    // pending marks the SELECTED (next-session) setting while it differs from the live objective
+    chip.classList.toggle('pending', differs && setting === pending);
+  }
+  return differs;
 }
 
 export function updateReinforcement(root: HTMLElement, s: ReinforcementState): void {
@@ -91,14 +174,15 @@ export function updateReinforcement(root: HTMLElement, s: ReinforcementState): v
     // pending = this chip's next-session state differs from the LIVE session's objective
     matches.classList.toggle('pending', s.pendingMatchBonus !== s.liveMatchBonus);
   }
-  const coinPending = s.pendingCoincidence !== s.liveCoincidence;
-  for (const mode of COINCIDENCE_SETTINGS) {
-    const chip = root.querySelector<HTMLElement>(`.chip[data-cm="${mode}"]`);
-    if (!chip) continue;
-    chip.classList.toggle('off', mode !== s.pendingCoincidence); // exclusive: one selected chip
-    // pending marks the SELECTED (next-session) setting while it differs from the live objective
-    chip.classList.toggle('pending', coinPending && mode === s.pendingCoincidence);
-  }
+  const coinPending = updateSelector(
+    root, COINCIDENCE_SETTINGS, 'cm', s.pendingCoincidence, s.liveCoincidence);
+  const unitPending = updateSelector(
+    root, AGGREGATION_UNIT_SETTINGS, 'au', s.pendingUnit, s.liveUnit);
+  const inkPending = updateSelector(
+    root, INKED_FRACTION_SETTINGS, 'ink', s.pendingInked, s.liveInked);
   const hint = root.querySelector<HTMLElement>('[data-r="pending"]');
-  if (hint) hint.hidden = s.pendingMatchBonus === s.liveMatchBonus && !coinPending;
+  if (hint) {
+    hint.hidden =
+      s.pendingMatchBonus === s.liveMatchBonus && !coinPending && !unitPending && !inkPending;
+  }
 }

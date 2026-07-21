@@ -59,6 +59,9 @@ describe('glossary content', () => {
       'commensurable',
       'data-ink penalty',
       'LSE / smooth-max',
+      'look',
+      'aggregation unit (carriers | looks)',
+      'inked-fraction bonus',
       'matches',
       'coincidence weak',
       'coincidence strong',
@@ -134,7 +137,12 @@ describe('glossary does not interfere with sibling panels', () => {
     const scoreRoot = document.createElement('div');
 
     mountCarrierStrip(readingsRoot, { onToggleCarrier: () => {} });
-    mountReinforcement(reinforceRoot, { onToggleMatchBonus: () => {}, onSelectCoincidence: () => {} });
+    mountReinforcement(reinforceRoot, {
+      onToggleMatchBonus: () => {},
+      onSelectCoincidence: () => {},
+      onSelectUnit: () => {},
+      onSelectInkedFraction: () => {},
+    });
     mountGlossary(glossaryRoot);
     const data = wellSeparatedData();
     const breakdown = scoreExact(goldenBarChart(data), data);
@@ -144,6 +152,10 @@ describe('glossary does not interfere with sibling panels', () => {
       status: 'idle',
       coincidenceWeight: 0,
       coincidenceMode: 'weak',
+      aggregationUnit: 'carriers',
+      matchBonus: true,
+      looksResidue: 1,
+      inkedFractionWeight: 0,
     });
 
     // each sibling still produced its own DOM

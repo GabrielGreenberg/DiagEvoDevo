@@ -17,16 +17,33 @@ import { ScaleType } from '../core/scale';
 import { scoreExact, type Breakdown, type CarrierScore } from '../core/score';
 import { goldenBarChart, wellSeparatedData } from '../core/fixtures';
 
-/** Render helper: coincidenceWeight defaults to 0 (the fixture's disabled-term shape) and
- *  coincidenceMode to 'weak' (the config default / pre-mode-snapshot fallback). */
+/** Render helper: coincidenceWeight defaults to 0 (the fixture's disabled-term shape),
+ *  coincidenceMode to 'weak' (the config default / pre-mode-snapshot fallback), and the
+ *  look-based fields to their certified defaults (unit 'carriers', residue 1, inked weight 0 —
+ *  the stale-snapshot fallbacks), so pre-look tests render the pre-look panel untouched. */
 function panel(
   root: HTMLElement,
-  d: Omit<ScorePanelData, 'coincidenceWeight' | 'coincidenceMode'> & {
+  d: Omit<
+    ScorePanelData,
+    'coincidenceWeight' | 'coincidenceMode' | 'aggregationUnit' | 'matchBonus' | 'looksResidue' | 'inkedFractionWeight'
+  > & {
     coincidenceWeight?: number;
     coincidenceMode?: 'weak' | 'strong';
+    aggregationUnit?: 'carriers' | 'looks';
+    matchBonus?: boolean;
+    looksResidue?: number;
+    inkedFractionWeight?: number;
   },
 ): void {
-  renderScorePanel(root, { coincidenceWeight: 0, coincidenceMode: 'weak', ...d });
+  renderScorePanel(root, {
+    coincidenceWeight: 0,
+    coincidenceMode: 'weak',
+    aggregationUnit: 'carriers',
+    matchBonus: true,
+    looksResidue: 1,
+    inkedFractionWeight: 0,
+    ...d,
+  });
 }
 
 function row(p: Partial<CarrierScore> & { id: string; label: string }): CarrierScore {
@@ -314,6 +331,184 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
     panel(root, { breakdown: stale as Breakdown, steps: 1, status: 'loaded' });
     expect(root.querySelector('.bonusrow')).toBeNull();
     expect(root.querySelector('.coinline')).toBeNull();
+    expect(root.querySelector('.inkrow')).toBeNull(); // pre-look saves have no inked term either
+    expect(root.querySelector('.inkline')).toBeNull();
     expect(root.querySelectorAll('.crow').length).toBe(4); // the rest of the panel is intact
+  });
+});
+
+describe('score panel: look-based aggregation naming (config.aggregation.unit)', () => {
+  /** The disabled-term fixture with the LOOKS-mode breakdown fields the core emits. */
+  function withLooks(): Breakdown {
+    const b = fakeBreakdown();
+    for (const rel of b.relations) {
+      rel.effectiveLooks = rel.key === 'sales' ? 2.44 : 1.0;
+      for (const m of rel.carriers) m.lookWeight = 0.81;
+    }
+    return b;
+  }
+
+  it('renders the certified default WITHOUT any look vocabulary (bit-stable rendering)', () => {
+    const root = document.createElement('div');
+    panel(root, { breakdown: fakeBreakdown(), steps: 1, status: 'running' });
+    expect(root.innerHTML).not.toContain('(looks)');
+    expect(root.innerHTML).not.toContain('effective looks');
+    expect(root.querySelector('.areward')!.getAttribute('title')).toBe('LSE-aggregated relation score');
+  });
+
+  it('matchBonus=false: the aggregate tooltip names the best-only softmax mean, never "LSE" (2026-07-21 fix)', () => {
+    // The tooltip used to claim "LSE-aggregated relation score" while the running aggregation was
+    // the best-only softmax-weighted mean (config.aggregation.matchBonus=false) — the one string
+    // on the carriers path that named a formula other than the one running (pre-existing wording,
+    // verification pass 2026-07-21). The panel never lies about which objective produced a number.
+    const root = document.createElement('div');
+    panel(root, { breakdown: fakeBreakdown(), steps: 1, status: 'running', matchBonus: false });
+    const title = root.querySelector('.areward')!.getAttribute('title')!;
+    expect(title).toContain('softmax');
+    expect(title).toContain('matches off');
+    expect(title).not.toContain('LSE');
+    // everything else about the carriers rendering is unchanged — no look vocabulary appears
+    expect(root.innerHTML).not.toContain('(looks)');
+    expect(root.innerHTML).not.toContain('effective looks');
+  });
+
+  it('names the LOOKS unit on every relation aggregate and shows the effective look count', () => {
+    const root = document.createElement('div');
+    panel(root, { breakdown: withLooks(), steps: 1, status: 'running', aggregationUnit: 'looks' });
+    const rewards = [...root.querySelectorAll('.areward')];
+    expect(rewards.length).toBe(2);
+    for (const r of rewards) {
+      expect(r.textContent).toContain('(looks)'); // the aggregate names the unit that produced it
+      expect(r.getAttribute('title')).toContain('look-collapsed');
+      expect(r.getAttribute('title')).toContain('residue r 1'); // the knob shown like a weight
+    }
+    const lines = [...root.querySelectorAll('.matchline')].map((l) => l.textContent!);
+    expect(lines[0]).toContain('2.4 effective looks'); // sales: the core's Σc_i, 1 decimal
+    expect(lines[1]).toContain('1.0 effective looks');
+  });
+
+  it('shows the residue it was given on the looks tooltip (not a hardcoded 1)', () => {
+    const root = document.createElement('div');
+    panel(root, {
+      breakdown: withLooks(),
+      steps: 1,
+      status: 'running',
+      aggregationUnit: 'looks',
+      looksResidue: 0.5,
+    });
+    expect(root.querySelector('.areward')!.getAttribute('title')).toContain('residue r 0.5');
+  });
+
+  it('ADVERSARIAL: a breakdown carrying effectiveLooks must NOT be named looks under a carriers cfg', () => {
+    // the panel names the cfg's objective, never guesses from stray breakdown fields (the
+    // threading contract: aggregationUnit comes from the cfg the breakdown was scored under)
+    const root = document.createElement('div');
+    panel(root, { breakdown: withLooks(), steps: 1, status: 'running', aggregationUnit: 'carriers' });
+    expect(root.innerHTML).not.toContain('(looks)');
+    expect(root.innerHTML).not.toContain('effective looks');
+  });
+
+  it('a REAL looks-mode scoreExact breakdown renders the core numbers verbatim (no drift)', () => {
+    const cfg: Config = {
+      ...config,
+      aggregation: { ...config.aggregation, unit: 'looks' },
+    };
+    const data = wellSeparatedData();
+    const b = scoreExact(goldenBarChart(data), data, cfg);
+    for (const rel of b.relations) expect(rel.effectiveLooks).toBeDefined(); // core contract
+    const root = document.createElement('div');
+    panel(root, {
+      breakdown: b,
+      steps: 0,
+      status: 'idle',
+      coincidenceWeight: cfg.bonuses.coincidence.weight,
+      coincidenceMode: 'strong',
+      aggregationUnit: 'looks',
+      looksResidue: cfg.aggregation.looks.residue,
+    });
+    const lines = [...root.querySelectorAll('.matchline')].map((l) => l.textContent!).join('\n');
+    for (const rel of b.relations) {
+      expect(lines).toContain(`${rel.effectiveLooks!.toFixed(1)} effective looks`);
+    }
+    expect(root.querySelectorAll('.areward').length).toBe(b.relations.length);
+    for (const r of root.querySelectorAll('.areward')) expect(r.textContent).toContain('(looks)');
+  });
+});
+
+describe('score panel: inked-fraction bonus row (config.bonuses.inkedFraction)', () => {
+  /** The fixture with the inked-fraction breakdown the core emits at weight ≠ 0. */
+  function withInk(): Breakdown {
+    const b = fakeBreakdown();
+    b.bonuses.inkedFraction = {
+      total: 0.123,
+      relations: [
+        { relation: 'sales', value: 0.6 },
+        { relation: 'order', value: 0.02 },
+      ],
+      // top carriers, contribution-sorted (core display truncation); ids resolve to labels
+      carriers: [
+        { id: 'page.displacement.magnitude', fraction: 0.98, contribution: 0.9 },
+        { id: 'frame.hi.projPar', fraction: 0.72, contribution: 0.6 },
+      ],
+    };
+    return b;
+  }
+
+  it('renders NO row and NO inked line at the registered default (weight-0 shape)', () => {
+    const root = document.createElement('div');
+    panel(root, { breakdown: fakeBreakdown(), steps: 1, status: 'running' });
+    expect(root.querySelector('.inkrow')).toBeNull();
+    expect(root.querySelector('.inkline')).toBeNull();
+    expect(root.innerHTML).not.toContain('inked-fraction bonus');
+  });
+
+  it('renders the bonus row (name + weight + weighted value) and the top-carrier fractions', () => {
+    const root = document.createElement('div');
+    panel(root, { breakdown: withInk(), steps: 1, status: 'running', inkedFractionWeight: 0.3 });
+    const row = root.querySelector('.inkrow')!;
+    expect(row).not.toBeNull();
+    expect(row.textContent).toContain('inked-fraction bonus');
+    expect(row.textContent).toContain('w 0.3');
+    expect(row.textContent).toContain('+0.123'); // the WEIGHTED term that enters total, shown +
+    // the carriers line resolves ids to the plain-English labels of the relation rows
+    const line = root.querySelector('.inkline')!;
+    expect(line.textContent).toContain('inked: length 0.98 · right x 0.72');
+    // …and the coincidence machinery / penalty rows are untouched by the new row
+    expect(root.querySelector('.bonusrow:not(.inkrow)')).toBeNull(); // coincidence still inactive
+    const pens = [...root.querySelectorAll('.penrow')].filter((p) => !p.classList.contains('bonusrow'));
+    expect(pens.length).toBe(1);
+    expect(pens[0]!.textContent).toContain('data-ink penalty');
+  });
+
+  it('degrades an unknown carrier id to the id itself (stale saves never crash the line)', () => {
+    const b = withInk();
+    b.bonuses.inkedFraction!.carriers.push({ id: 'no.such.reading', fraction: 0.5, contribution: 0.4 });
+    const root = document.createElement('div');
+    panel(root, { breakdown: b, steps: 1, status: 'running', inkedFractionWeight: 0.3 });
+    expect(root.querySelector('.inkline')!.textContent).toContain('no.such.reading 0.50');
+  });
+
+  it('a REAL armed-weight scoreExact breakdown renders the core numbers verbatim (no drift)', () => {
+    const cfg: Config = {
+      ...config,
+      bonuses: {
+        ...config.bonuses,
+        inkedFraction: { ...config.bonuses.inkedFraction, weight: 0.25 },
+      },
+    };
+    const data = wellSeparatedData();
+    const b = scoreExact(goldenBarChart(data), data, cfg);
+    expect(b.bonuses.inkedFraction).toBeDefined(); // present exactly when the weight ≠ 0
+    expect(b.bonuses.inkedFraction!.total).toBeGreaterThan(0); // grounded bars ink their plumbs
+    expect(b.bonuses.inkedFraction!.carriers.length).toBeGreaterThan(0);
+    const root = document.createElement('div');
+    panel(root, { breakdown: b, steps: 0, status: 'idle', inkedFractionWeight: 0.25 });
+    const row = root.querySelector('.inkrow')!;
+    expect(row.textContent).toContain('w 0.25');
+    expect(row.textContent).toContain(`+${b.bonuses.inkedFraction!.total.toFixed(3)}`);
+    const line = root.querySelector('.inkline')!.textContent!;
+    for (const c of b.bonuses.inkedFraction!.carriers) {
+      expect(line).toContain(` ${c.fraction.toFixed(2)}`); // every displayed fraction is the core's
+    }
   });
 });

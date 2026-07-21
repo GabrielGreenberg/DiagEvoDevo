@@ -21,7 +21,10 @@
 //   b. value-path (optimizer objective) total invariance under the same relabelings;
 //   c. scrambled golden ≡ golden, stated by name (subsumed by (a); the design note demands it —
 //      the old exploit is dead);
-//   d. gradient permutation-equivariance, bit-exact, + an AD=FD gradcheck at a relabeled twin;
+//   d. gradient permutation-equivariance: bit-exact (ZERO tolerance) at the certified DEFAULT
+//      config, and within a DOCUMENTED measured bound (≤ 12 ulp, confined to the swapped
+//      segment's own coordinates — the house rule's "document the measured bound" applied) with
+//      the new look/ink terms active; + an AD=FD gradcheck at a relabeled twin;
 //   e. set-level direction symmetry at the extraction level (mirror c ↦ −c sends smax ↦ −smin:
 //      upper y ↦ −lower y — CONCEPT §5's negation-swap closure; IEEE negation is exact);
 //   f. the RELOCATED ±π cut: θ_ax crosses ±π at PHYSICAL VERTICALITY (tilt = π/2) — a bounded,
@@ -93,9 +96,13 @@ function breakdownLeaves(b: Breakdown): [string, number][] {
   out.push(['distinctCarriers', b.distinctCarriers], ['censusSize', b.censusSize]);
   for (const r of b.relations) {
     out.push([`rel.${r.key}.aggregated`, r.aggregated]);
+    // look-mode leaves (config.aggregation.unit = 'looks', 2026-07-20): absent at defaults —
+    // structurally absent leaves keep the certified walk length; present ones are gated too.
+    if (r.effectiveLooks !== undefined) out.push([`rel.${r.key}.effectiveLooks`, r.effectiveLooks]);
     for (const c of r.carriers) {
       const p = `rel.${r.key}.${c.id}`;
       out.push([`${p}.salience`, c.salience], [`${p}.q`, c.q], [`${p}.signedTau`, c.signedTau]);
+      if (c.lookWeight !== undefined) out.push([`${p}.lookWeight`, c.lookWeight]);
       for (const rg of c.rungs) out.push([`${p}.rung.${rg.name}.f`, rg.f]);
     }
   }
@@ -110,6 +117,14 @@ function breakdownLeaves(b: Breakdown): [string, number][] {
     const p = `bonus.pair.${pr.key}.${pr.a}|${pr.b}`;
     out.push([`${p}.eq`, pr.eq], [`${p}.contribution`, pr.contribution]);
     if (pr.overlap !== undefined) out.push([`${p}.overlap`, pr.overlap]);
+  }
+  // inked-fraction leaves (config.bonuses.inkedFraction, 2026-07-20): present only at weight ≠ 0
+  if (b.bonuses.inkedFraction !== undefined) {
+    out.push(['bonus.ink.total', b.bonuses.inkedFraction.total]);
+    for (const r of b.bonuses.inkedFraction.relations) out.push([`bonus.ink.rel.${r.relation}`, r.value]);
+    for (const c of b.bonuses.inkedFraction.carriers) {
+      out.push([`bonus.ink.${c.id}.fraction`, c.fraction], [`bonus.ink.${c.id}.contribution`, c.contribution]);
+    }
   }
   return out;
 }
@@ -177,6 +192,25 @@ const cfgAllPen: Config = {
   penalties: { ...config.penalties, frozenDof: 0.7, economy: 0.3 },
 };
 const cfgFixed: Config = { ...config, scoring: 'fixed' as const };
+// LOOK-BASED aggregation unit (2026-07-20) at residue 0.5 so BOTH L(β) and L(β_hi) build — the
+// look weights c = 1/(1+Σov) read the census-canonical measurement paths (ov symmetric,
+// orientation-neutral kernel), so the battery must stay bit-exact; the walk above also covers
+// the new lookWeight/effectiveLooks leaves.
+const cfgLooks: Config = {
+  ...config,
+  aggregation: {
+    ...config.aggregation,
+    unit: 'looks' as const,
+    looks: { ...config.aggregation.looks, residue: 0.5 },
+  },
+};
+// INKED-FRACTION at a LOUD weight (0.7 — the cfgAllPen stance: weight 0 builds ZERO tape nodes,
+// so there would be nothing to gate). Used by the active-terms gradient gate in (d): the term's
+// backward pass is where the measured own-coords accumulation asymmetry lives.
+const cfgInkLoud: Config = {
+  ...config,
+  bonuses: { ...config.bonuses, inkedFraction: { ...config.bonuses.inkedFraction, weight: 0.7 } },
+};
 
 // ── (a) bit-exact subset invariance: every Breakdown leaf, exact path ─────────────
 
@@ -208,6 +242,10 @@ describe('exchange invariance (a): relabeling ANY subset leaves every Breakdown 
 
   it('FIXED scoring mode (the repointed fixedCarriers consult no stored order)', () => {
     expectNoDiffs(runBattery(cfgFixed, reducedFigures(), 6));
+  });
+
+  it("LOOKS aggregation unit (residue 0.5 — both L terms and the look weights on the walk)", () => {
+    expectNoDiffs(runBattery(cfgLooks, reducedFigures(), 6));
   });
 });
 
@@ -263,7 +301,11 @@ describe('exchange invariance (d): gradients permute with the relabeling, bit-ex
   it('∇S at a relabeled twin equals ∇S at the original with (b,b+1)↔(b+2,b+3) swapped per relabeled segment — ZERO tolerance', () => {
     // Phase 2a verified zero tolerance holds (the backward pass accumulates through the same
     // symmetric formulas); pinned at toBe per the house rule — if fp non-associativity ever
-    // intrudes, document the measured bound here instead of loosening silently.
+    // intrudes, document the measured bound here instead of loosening silently. (fp
+    // non-associativity DID intrude for the NEW look/ink terms' backward pass — its measured
+    // bound is documented in the companion active-terms gate below; THIS default-config gate
+    // stays ZERO tolerance, re-verified 0/261 subsets bit-exact on a hardened battery,
+    // verification pass 2026-07-21.)
     const fails: string[] = [];
     for (let s = 11; s < 15; s++) {
       const f = seedToFigure(s);
@@ -286,6 +328,64 @@ describe('exchange invariance (d): gradients permute with the relabeling, bit-ex
           }
         }
       }
+    }
+    expectNoDiffs(fails);
+  });
+
+  it('ACTIVE NEW TERMS (looks r=0.5; inkedFraction 0.7): equivariance within the DOCUMENTED measured bound — own coords ≤ 1e-14 relative, remote coords still bit-exact', { timeout: 180000 }, () => {
+    // HOUSE-RULE DOCUMENTATION of a measured fp non-associativity (verification pass 2026-07-21;
+    // probes scratch/verify_look_exchange.ts, verify_look_gradstats.ts, verify_look_graddet.ts):
+    // with either new term active, REVERSE-MODE accumulation order is no longer exchange-
+    // symmetric at the last bit. Measured over 9 figures × 29 subsets × 4 active-term configs
+    // (1044 comparisons): ≤ 12 ulp ≈ 2.7e-15 RELATIVE, confined WITHOUT EXCEPTION to the swapped
+    // segment's OWN 4 coordinates (own: 153 failing entries, remote: 0); forward totals and every
+    // Breakdown leaf stay bit-exact under the same battery, gradScore is deterministic (0 diffs
+    // over repeated evals), and the DEFAULT config passes the identical battery 0/261 bit-exact —
+    // the asymmetry is introduced by the new terms' backward pass, so the ZERO-tolerance default
+    // gate above is untouched. Asserted bound: 1e-14 relative (≈ 3.7× the measured 2.7e-15 —
+    // headroom for platform fp variation, still far below display or optimizer-step precision),
+    // AND remote coordinates must remain bit-exact: the own-coords confinement is part of the
+    // documented signature, not an accident. Anchor case included below: ink 0.7 on
+    // pageGolden(+1) sub=[3] measured 6 ulp on seg3.SY/EY (verify_look_graddet.ts minimal pin).
+    const REL_BOUND = 1e-14;
+    const fails: string[] = [];
+    const battery: [string, Config][] = [
+      ['looks r=0.5', cfgLooks],
+      ['ink 0.7', cfgInkLoud],
+    ];
+    const figures: [string, Figure][] = [
+      ['pageGolden(+1)', pageGoldenBarChart(data, config, 1)],
+      ['random#11', seedToFigure(11)],
+    ];
+    for (const [cname, cfg] of battery) {
+      figures.forEach(([fname, f], idx) => {
+        const rng = mulberry32(0x1a7e ^ idx);
+        const subs = [[3], [0], [...GLOBAL_SWAP], randomSubset(rng)];
+        const gf = gradScore(f, data, cfg).grad;
+        for (const sub of subs) {
+          const gg = gradScore(swapSubset(f, sub), data, cfg).grad;
+          const perm = new Float64Array(gg);
+          for (const i of sub) {
+            const b = segBase(i);
+            perm[b + SEG.SX] = gg[b + SEG.EX]!;
+            perm[b + SEG.EX] = gg[b + SEG.SX]!;
+            perm[b + SEG.SY] = gg[b + SEG.EY]!;
+            perm[b + SEG.EY] = gg[b + SEG.SY]!;
+          }
+          for (let k = 0; k < gf.length; k++) {
+            if (Object.is(gf[k], perm[k])) continue;
+            if (!sub.includes(Math.floor(k / 4))) {
+              // remote leaf: the measured signature says these NEVER drift — bit-exact required
+              fails.push(`${cname} ${fname} sub=[${sub.join(',')}] REMOTE leaf ${k}: ${gf[k]} vs ${perm[k]}`);
+              continue;
+            }
+            const rel = Math.abs(gf[k]! - perm[k]!) / Math.max(Math.abs(gf[k]!), Math.abs(perm[k]!));
+            if (!(rel <= REL_BOUND)) {
+              fails.push(`${cname} ${fname} sub=[${sub.join(',')}] own leaf ${k}: ${gf[k]} vs ${perm[k]} (rel ${rel} > ${REL_BOUND})`);
+            }
+          }
+        }
+      });
     }
     expectNoDiffs(fails);
   });

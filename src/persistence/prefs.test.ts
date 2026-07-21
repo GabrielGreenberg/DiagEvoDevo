@@ -21,6 +21,12 @@ import {
   loadCoincidence,
   saveCoincidence,
   clearCoincidence,
+  loadAggregationUnit,
+  saveAggregationUnit,
+  clearAggregationUnit,
+  loadInkedFraction,
+  saveInkedFraction,
+  clearInkedFraction,
 } from './prefs';
 
 function memoryStorage(): Storage {
@@ -44,6 +50,8 @@ beforeEach(() => {
   clearDisabledCarriers();
   clearMatchBonus();
   clearCoincidence();
+  clearAggregationUnit();
+  clearInkedFraction();
 });
 
 describe('prefs: persistent maxSteps', () => {
@@ -229,5 +237,71 @@ describe('prefs: persistent reinforcement controls (matchBonus / coincidence)', 
     expect(loadMatchBonus()).toBeNull();
     clearCoincidence();
     expect(loadMaxSteps()).toBe(777); // …and the unrelated prefs survive both
+  });
+});
+
+describe('prefs: persistent look-based scoring controls (aggregationUnit / inkedFraction)', () => {
+  const UNIT_KEY = 'diagram-evolver:prefs:aggregationUnit';
+  const INK_KEY = 'diagram-evolver:prefs:inkedFraction';
+
+  it('aggregationUnit round-trips BOTH settings exactly (reload semantics)', () => {
+    expect(loadAggregationUnit()).toBeNull(); // absent → caller falls back to config default
+    for (const unit of ['carriers', 'looks'] as const) {
+      saveAggregationUnit(unit); // each setting is a REAL stored state, never confused with absence
+      expect(loadAggregationUnit()).toBe(unit);
+    }
+    saveAggregationUnit('carriers');
+    expect(loadAggregationUnit()).toBe('carriers'); // last write wins
+    clearAggregationUnit();
+    expect(loadAggregationUnit()).toBeNull();
+  });
+
+  it('inkedFraction round-trips BOTH settings exactly (reload semantics)', () => {
+    expect(loadInkedFraction()).toBeNull(); // absent → caller falls back to config default
+    for (const setting of ['off', 'on'] as const) {
+      saveInkedFraction(setting);
+      expect(loadInkedFraction()).toBe(setting);
+    }
+    saveInkedFraction('off');
+    expect(loadInkedFraction()).toBe('off'); // last write wins
+    clearInkedFraction();
+    expect(loadInkedFraction()).toBeNull();
+  });
+
+  it('refuses to persist garbage: non-setting values leave the store untouched', () => {
+    saveAggregationUnit('looks');
+    saveInkedFraction('on');
+    saveAggregationUnit('carrier' as never); // not a setting
+    saveAggregationUnit('LOOKS' as never); // case matters: only the canonical serialization counts
+    saveAggregationUnit(true as never); // a boolean API shape must not sneak in
+    saveAggregationUnit(null as never);
+    saveInkedFraction('ON' as never);
+    saveInkedFraction('yes' as never);
+    saveInkedFraction(true as never); // the matchBonus boolean shape is a DIFFERENT pref
+    saveInkedFraction(0 as never);
+    expect(loadAggregationUnit()).toBe('looks');
+    expect(loadInkedFraction()).toBe('on');
+  });
+
+  it('garbage IN storage reads as null (fallback to config default)', () => {
+    for (const junk of ['LOOKS', 'Carriers', 'carrier', 'weak', 'true', '1', '']) {
+      localStorage.setItem(UNIT_KEY, junk);
+      expect(loadAggregationUnit()).toBeNull();
+    }
+    for (const junk of ['ON', 'Off', 'true', 'false', '1', 'weak', '']) {
+      localStorage.setItem(INK_KEY, junk);
+      expect(loadInkedFraction()).toBeNull();
+    }
+  });
+
+  it('the two controls are independent of each other AND of the reinforcement prefs', () => {
+    saveAggregationUnit('looks');
+    saveInkedFraction('on');
+    saveCoincidence('weak');
+    clearAggregationUnit();
+    expect(loadInkedFraction()).toBe('on'); // clearing one never clobbers the other
+    expect(loadAggregationUnit()).toBeNull();
+    clearInkedFraction();
+    expect(loadCoincidence()).toBe('weak'); // …and the unrelated prefs survive both
   });
 });

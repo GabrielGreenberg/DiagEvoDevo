@@ -56,7 +56,7 @@ const extract = (id: string, f: Figure): Float64Array =>
   carrierFor(id, carriers(config)).measurement.extract(f);
 const withCoin = (over: Partial<Config['bonuses']['coincidence']>, base: Config = config): Config => ({
   ...base,
-  bonuses: { coincidence: { ...base.bonuses.coincidence, ...over } },
+  bonuses: { ...base.bonuses, coincidence: { ...base.bonuses.coincidence, ...over } },
 });
 // This file gates the v2.2 WEAK-formula behavior (same-magnitude eq); since the 2026-07-03
 // promotion made 'strong' the config default, the weak-pinned values run under an EXPLICIT

@@ -43,16 +43,12 @@ import { N_ITEMS } from '../../config';
 import type { Figure } from '../figure';
 import { segBase } from '../figure';
 import type { Penalty, PenaltyContext } from './registry';
+// sampleGrid RELOCATED to measurements/paths.ts (2026-07-20, Principle I): the inked-fraction
+// machinery is a second consumer and the ink/geometry layer is the primitive's home. Same
+// function, bit-identical grid — the header's bit-exactness note now lives at its definition.
+import { sampleGrid } from '../measurements/paths';
 
 const sigmoidN = (x: number): number => 1 / (1 + Math.exp(-x));
-
-/** The barycentric sample grid t_0..t_{S−1} (endpoints included). The mirrored weight of sample s
- *  is ts[S−1−s], INDEXED — never recomputed as 1−t (see the header's bit-exactness note). */
-function sampleGrid(samples: number): number[] {
-  const ts = new Array<number>(samples);
-  for (let s = 0; s < samples; s++) ts[s] = samples === 1 ? 0.5 : s / (samples - 1);
-  return ts;
-}
 
 export const offPageInk: Penalty = {
   name: 'offPageInk',
