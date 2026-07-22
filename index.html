@@ -138,6 +138,13 @@
          not an "excluded" thing, so no strike-through on those. */
       .reinforce .rgname { flex-basis: 40px; }
       .reinforce .cmode.off, .reinforce .aunit.off, .reinforce .imode.off { text-decoration: none; }
+      /* COUNTS × CREDIT interlock: looks is only defined on the matches-on branch, so while the
+         PENDING matches is off the looks chip goes INERT — the carrier-chip strike + dimming say
+         "scores nothing", but the kept chip background and the dashed border keep it distinct
+         from .off (unselected: transparent, no strike): selected-but-inert, armed for matches'
+         return. Still clickable; the preference persists. */
+      .reinforce .aunit.inert { text-decoration: line-through; opacity: 0.6; border-style: dashed; }
+      .reinforce .inertnote { flex-basis: 100%; font-size: 10px; }
 
       /* READINGS DIAGRAM (interactive key, 2026-07-13): a sample line + the hovered reading's
          measurement geometry. Lives inside the Readings pod, below the chips. */

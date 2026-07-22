@@ -692,6 +692,61 @@ describe('app: look-based controls (aggregation-unit selector / inked-fraction t
     expect(selectedUnits(root)).toEqual(['looks']);
     expect(uchip(root, 'looks').classList.contains('pending')).toBe(false);
     expect(rpend(root).hidden).toBe(true);
+    // …and the CONTROL is honest too: the selected-but-no-op chip is marked inert with the
+    // visible note (pending matches is off here), not just a hover tooltip
+    expect(uchip(root, 'looks').classList.contains('inert')).toBe(true);
+    expect(q<HTMLElement>(root, '#reinforcepanel [data-r="looks-inert"]').hidden).toBe(false);
+    root.remove();
+  });
+
+  it('COUNTS × CREDIT interlock at the control: looks goes visibly inert while PENDING matches is off; the note speaks only while looks is selected', () => {
+    const { root } = mount();
+    const mchip = q<HTMLButtonElement>(root, '#reinforcepanel .chip[data-rk="matchBonus"]');
+    const note = q<HTMLElement>(root, '#reinforcepanel [data-r="looks-inert"]');
+    // (a) defaults (matches ON): no inert marking anywhere, note silent
+    expect(uchip(root, 'looks').classList.contains('inert')).toBe(false);
+    expect(uchip(root, 'carriers').classList.contains('inert')).toBe(false);
+    expect(note.hidden).toBe(true);
+    // (b) matches off with looks UNSELECTED: the chip dims (inert), the note stays silent —
+    //     "not selected" needs no explanation; only carriers' sibling is marked, never carriers
+    mchip.click();
+    expect(uchip(root, 'looks').classList.contains('inert')).toBe(true);
+    expect(uchip(root, 'carriers').classList.contains('inert')).toBe(false);
+    expect(note.hidden).toBe(true);
+    // (c) select looks while matches is off: the note appears, in visible text, exactly
+    uchip(root, 'looks').click();
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe('inert while matches is off — restore matches to collapse looks');
+    // the interlock follows the PENDING matches (what the NEXT session will do) and updates
+    // IMMEDIATELY on the matches chip's own notify path — no Reset in between
+    mchip.click(); // matches back on
+    expect(uchip(root, 'looks').classList.contains('inert')).toBe(false);
+    expect(note.hidden).toBe(true);
+    mchip.click(); // …and off again: both markings return at once
+    expect(uchip(root, 'looks').classList.contains('inert')).toBe(true);
+    expect(note.hidden).toBe(false);
+    root.remove();
+  });
+
+  it('an inert looks chip stays CLICKABLE and the pref persists — it arms when matches returns', () => {
+    const { root, sessions } = mount();
+    const mchip = q<HTMLButtonElement>(root, '#reinforcepanel .chip[data-rk="matchBonus"]');
+    mchip.click(); // pending matches off ⇒ looks inert
+    uchip(root, 'looks').click(); // the click still lands (never disabled)
+    expect(loadAggregationUnit()).toBe('looks'); // …and persisted despite inertness
+    expect(selectedUnits(root)).toEqual(['looks']);
+    // clicking away and back also works under the interlock
+    uchip(root, 'carriers').click();
+    expect(loadAggregationUnit()).toBe('carriers');
+    uchip(root, 'looks').click();
+    expect(loadAggregationUnit()).toBe('looks');
+    // restore matches: the stored looks preference is ARMED — the next session really collapses
+    mchip.click();
+    expect(uchip(root, 'looks').classList.contains('inert')).toBe(false);
+    q<HTMLButtonElement>(root, '[data-a="reset"]').click();
+    expect(sessions[1]!.cfg.aggregation.matchBonus).toBe(true);
+    expect(sessions[1]!.cfg.aggregation.unit).toBe('looks');
+    expect(q<HTMLElement>(root, '.matchline').textContent).toContain('effective looks');
     root.remove();
   });
 

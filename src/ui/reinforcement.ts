@@ -21,6 +21,12 @@
 //                       looks    ⇒ readings whose measurement paths coincide as ink collapse
 //                                  toward ONE slot; cross-look duplication earns the configured
 //                                  residue (a documented no-op while matches is off)
+//     COUNTS × CREDIT interlock (honesty at the control): the looks collapse is only defined on
+//     the matchBonus=true LSE branch (core scope rule), so while the PENDING matches is off the
+//     looks chip renders INERT (struck + dashed, distinct from .off) and — only while looks is
+//     actually selected — an inline note says so in visible text, not just on hover. The chip
+//     stays clickable and the preference persists: a stored looks setting legitimately arms
+//     again the moment matches returns (the optionality mandate).
 //   • inked fraction→ config.bonuses.inkedFraction.weight — the self-demonstration bonus (each
 //                     reading earns its measurement path's inked fraction, fidelity-gated). An
 //                     off/on pair: 'on' applies the config weight verbatim (registered default 0),
@@ -85,7 +91,7 @@ const COINCIDENCE_TITLES: Record<CoincidenceSetting, string> = {
 const UNIT_TITLES: Record<AggregationUnitSetting, string> = {
   carriers:
     'multiplicity counts CARRIERS — every distinct reading is one slot of the relation smooth-max ("more matches wins"); the certified v2 objective',
-  looks: `multiplicity counts LOOKS — readings whose measurement paths coincide as ink collapse toward ONE slot (the eye travels the same path once); cross-look duplication earns the configured residue (r ${config.aggregation.looks.residue}). A documented no-op while matches is off`,
+  looks: `multiplicity counts LOOKS — readings whose measurement paths coincide as ink collapse toward ONE slot (the eye travels the same path once); cross-look duplication earns the configured residue (r ${config.aggregation.looks.residue}). Inert (a documented no-op) while matches is off — restore matches to collapse looks`,
 };
 
 const INKED_TITLES: Record<InkedFractionSetting, string> = {
@@ -127,6 +133,7 @@ export function mountReinforcement(root: HTMLElement, cb: ReinforcementCallbacks
     <div class="rgroup">
       <span class="rgname muted">counts</span>
       ${unitChips}
+      <span class="inertnote muted" data-r="looks-inert" hidden>inert while matches is off — restore matches to collapse looks</span>
     </div>
     <div class="rgroup">
       <span class="rgname muted">inked fraction</span>
@@ -180,6 +187,16 @@ export function updateReinforcement(root: HTMLElement, s: ReinforcementState): v
     root, AGGREGATION_UNIT_SETTINGS, 'au', s.pendingUnit, s.liveUnit);
   const inkPending = updateSelector(
     root, INKED_FRACTION_SETTINGS, 'ink', s.pendingInked, s.liveInked);
+  // COUNTS × CREDIT interlock: the looks collapse is only defined on the matchBonus=true branch
+  // (core scope rule), so while the PENDING matches is off — the chips configure the NEXT
+  // session, and this tracks the matches chip's own pending state on the same notify — the
+  // looks chip is marked inert. The inline note only speaks while the inert setting is actually
+  // SELECTED; unselected, the dimmed chip alone carries it. Never disabled: clicks still land
+  // and the preference persists (it arms again the moment matches returns).
+  const looksChip = root.querySelector<HTMLElement>('.chip[data-au="looks"]');
+  if (looksChip) looksChip.classList.toggle('inert', !s.pendingMatchBonus);
+  const inertNote = root.querySelector<HTMLElement>('[data-r="looks-inert"]');
+  if (inertNote) inertNote.hidden = s.pendingMatchBonus || s.pendingUnit !== 'looks';
   const hint = root.querySelector<HTMLElement>('[data-r="pending"]');
   if (hint) {
     hint.hidden =
