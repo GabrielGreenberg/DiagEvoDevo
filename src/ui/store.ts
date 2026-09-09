@@ -5,12 +5,14 @@
 // the heavy optimizer state. Panels subscribe and re-render on notify; the rAF loop bumps `tick`.
 
 import type { SessionResult } from '../optim/session';
+import type { RunSummary } from '../persistence/archive';
 import type {
   AggregationUnitSetting,
   CoincidenceSetting,
   InkedFractionSetting,
   OptimizerSetting,
 } from '../persistence/prefs';
+import type { LibraryFilter, LibrarySort } from './libraryPanel';
 import type { SessionApi } from './sessionApi';
 
 export type RunMode = 'idle' | 'running' | 'paused' | 'done';
@@ -55,7 +57,18 @@ export interface AppState {
    *  (hopSession.ts chains). The LIVE layer is read off the session instance itself. */
   optimizer: OptimizerSetting;
   loaded: SessionResult | null; // a loaded saved result being reviewed (overrides the live figure)
-  saveCount: number;
+  /** The run LIBRARY (persistence/archive): every archived run's summary, archivedAt ascending.
+   *  Refreshed after each archive mutation (auto-capture, star, import); the library panel and
+   *  the Star button render from THIS, never from the archive directly. */
+  library: readonly RunSummary[];
+  /** The archive record id of the CURRENT session's completed run — set when the done-edge
+   *  capture lands (async), reset to null by newSession. The Star button targets it; null (still
+   *  running, or the write is in flight / failed) keeps Star disabled. */
+  archivedRunId: string | null;
+  /** Library VIEW state (facet filters + sort) — store-resident like selectedId, so panel
+   *  re-renders are pure functions of AppState. */
+  libraryFilter: LibraryFilter;
+  librarySort: LibrarySort;
 }
 
 export interface Store {

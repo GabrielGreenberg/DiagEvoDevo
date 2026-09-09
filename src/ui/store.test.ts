@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStore, type AppState } from './store';
 import { config } from '../config';
+import { defaultLibraryFilter } from './libraryPanel';
 import { makeFakeSession } from './fixtures';
 
 const initial = (): AppState => ({
@@ -21,7 +22,10 @@ const initial = (): AppState => ({
   optimizer: config.optimizer,
   selectedId: 0,
   loaded: null,
-  saveCount: 0,
+  library: [],
+  archivedRunId: null,
+  libraryFilter: defaultLibraryFilter(),
+  librarySort: 'date',
 });
 
 describe('store', () => {

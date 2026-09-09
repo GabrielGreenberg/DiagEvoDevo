@@ -669,6 +669,10 @@ export const config = {
     // so it can be compared against the evolved trajectories on any run. Display-only benchmark —
     // never steps, never Saved, never the ★ best. Set false to hide the cell entirely.
     showReferenceBars: true,
+    // The run LIBRARY panel (persistence/archive): rows rendered before the "showing X of Y —
+    // refine filters" note. Each visible row paints a thumbnail canvas, so this bounds render
+    // cost, never the archive itself (filters/sort always see every record).
+    library: { pageSize: 50 },
   },
 };
 // NOTE: no `as const` — fields keep plain number/string types so the user (and tests / the optimizer)

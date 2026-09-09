@@ -37,13 +37,34 @@
 //   • Save persists the SELECTED trajectory (result(selectedId)), i.e. what the user is looking at.
 
 import { config, type Config } from '../config';
+import {
+  coinWeightOf,
+  coinModeOf,
+  coinSettingOf,
+  unitSettingOf,
+  unitOf,
+  matchBonusOf,
+  looksResidueOf,
+  inkWeightOf,
+  inkWeightFor,
+  inkSettingOf,
+} from '../configReaders';
 import { seedToDataSet } from '../core/data';
 import { scoreExact } from '../core/score';
 import { frameFromConfig } from '../core/frame';
 import { canonicalDisabledIds } from '../core/measurements/registry';
 import { createSession } from '../optim/session';
 import { createHopSession, HopSession } from '../optim/hopSession';
-import { saveResult, loadLatest, parseImport } from '../persistence/store';
+import { parseImport } from '../persistence/store';
+import {
+  openArchive,
+  captureRun,
+  toLoadedResult,
+  migrateLegacySaves,
+  serializeLibrary,
+  type ArchiveStore,
+  type EndpointRecord,
+} from '../persistence/archive';
 import {
   loadMaxSteps,
   saveMaxSteps,
@@ -79,6 +100,7 @@ import { mountReadingsDiagram } from './readingsDiagram';
 import { mountReinforcement, updateReinforcement } from './reinforcement';
 import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
+import { mountLibrary, updateLibrary, defaultLibraryFilter } from './libraryPanel';
 
 const randomSeed = (): number => Math.floor(Math.random() * 1_000_000) + 1;
 
@@ -94,13 +116,8 @@ interface PendingToggles {
   coincidence: CoincidenceSetting;
   aggregationUnit: AggregationUnitSetting;
   inkedFraction: InkedFractionSetting;
+  optimizer: OptimizerSetting;
 }
-
-/** The weight the inked-fraction setting composes into a session cfg: 'on' applies the config
- *  weight VERBATIM ('the user edits the math in config' — 0 while the term is registered-off),
- *  'off' forces 0 (the coincidence off-chip precedent; the core skips the term entirely). */
-const inkWeightFor = (s: InkedFractionSetting): number =>
-  s === 'off' ? 0 : config.bonuses.inkedFraction.weight;
 
 /** The per-session config: base config plus the pending carrier + reinforcement toggles
  *  (sessions snapshot it at construction). The coincidence setting maps to {weight, mode}:
@@ -111,6 +128,10 @@ const inkWeightFor = (s: InkedFractionSetting): number =>
 function sessionCfg(t: PendingToggles): Config {
   return {
     ...config,
+    // Stamp the ACTUAL optimizer (run-library pass, 2026-08-05): the factory choice used to live
+    // only in app state, so every configSnapshot carried the config default — a lie in saved
+    // memos and archive records. Score-inert: nothing in core/optim reads cfg.optimizer.
+    optimizer: t.optimizer,
     carriers: { disabled: [...t.disabledCarriers] },
     aggregation: { ...config.aggregation, matchBonus: t.matchBonus, unit: t.aggregationUnit },
     bonuses: {
@@ -128,85 +149,11 @@ function sessionCfg(t: PendingToggles): Config {
   };
 }
 
-/** The coincidence weight a breakdown was scored under (display: the bonus row's "w"). Defensive:
- *  stale persisted configSnapshots predate the bonuses block. */
-function coinWeightOf(cfg: Config | undefined): number {
-  return cfg?.bonuses?.coincidence?.weight ?? 0;
-}
-
-/** The coincidence mode a breakdown was scored under (display: the bonus row's "(weak/strong)").
- *  Defensive: snapshots persisted before the mode knob read as 'weak' — the only formula then. */
-function coinModeOf(cfg: Config | undefined): 'weak' | 'strong' {
-  return cfg?.bonuses?.coincidence?.mode ?? 'weak';
-}
-
-/** The LIVE session cfg read back as a selector setting (the panel never lies about the running
- *  objective): weight 0 ⇒ 'off' — whatever the mode says — else the snapshotted mode. */
-function coinSettingOf(cfg: Config | undefined): CoincidenceSetting {
-  return coinWeightOf(cfg) === 0 ? 'off' : coinModeOf(cfg);
-}
-
-/** The aggregation unit a cfg CARRIES, as a selector setting (the selector's live readback).
- *  Defensive: stale persisted configSnapshots predate the unit knob and read as 'carriers' — the
- *  certified objective they actually ran. */
-function unitSettingOf(cfg: Config | undefined): AggregationUnitSetting {
-  return cfg?.aggregation?.unit === 'looks' ? 'looks' : 'carriers';
-}
-
-/** The aggregation unit a breakdown was EFFECTIVELY scored under (display: the score panel's
- *  "(looks)" naming). STRICT MIRROR of the core's branch read (score.ts:
- *  `cfg.aggregation.unit === 'looks' && cfg.aggregation.matchBonus` — a MISSING matchBonus is
- *  falsy there, i.e. the documented no-op branch ⇒ carriers), deliberately NOT a `?? true`
- *  repaired default: the panel names what the CORE computes from this cfg, never a guess. A
- *  defaulted-true read rendered "(looks)" around certified-carriers numbers for a hand-edited/
- *  partial snapshot {aggregation:{unit:'looks'}} with no matchBonus key, reachable via the
- *  "Load file…" import (lie-seam, verification pass 2026-07-21, scratch/verify_look_ui.test.ts
- *  spec (9)). Mirroring is honest for EVERY population: app-generated saves always write
- *  matchBonus, and genuinely stale (pre-look) snapshots lack `unit` and read 'carriers' either
- *  way (the unitSettingOf defense). */
-function unitOf(cfg: Config | undefined): AggregationUnitSetting {
-  return unitSettingOf(cfg) === 'looks' && cfg?.aggregation?.matchBonus ? 'looks' : 'carriers';
-}
-
-/** The matchBonus a breakdown was scored under (display: the carriers-branch aggregate tooltip
- *  names the running FORM — mean-form LSE vs the best-only softmax mean; the default rendering is
- *  byte-identical). Defensive: snapshots persisted before the matchBonus knob read as true — the
- *  mean-form LSE was the ONLY aggregation then (the coinModeOf 'weak' precedent). NOTE this is a
- *  different question from unitOf's strict core-mirror above: unitOf decides whether the LOOKS
- *  branch ran (where a missing key must read as the core's falsy no-op), while this reader names
- *  the carriers-branch formula a HISTORICAL breakdown was produced by. */
-function matchBonusOf(cfg: Config | undefined): boolean {
-  return cfg?.aggregation?.matchBonus ?? true;
-}
-
-/** The looks residue a breakdown was scored under (display: the looks-mode aggregate tooltip).
- *  Defensive: stale snapshots predate aggregation.looks and read as 1 — the identity residue of
- *  the certified default (r = 1 keeps the plain mean-form LSE). */
-function looksResidueOf(cfg: Config | undefined): number {
-  return cfg?.aggregation?.looks?.residue ?? 1;
-}
-
-/** The inked-fraction weight a breakdown was scored under (display: the bonus row's "w").
- *  Defensive: stale snapshots predate bonuses.inkedFraction and read as 0 — no term. */
-function inkWeightOf(cfg: Config | undefined): number {
-  return cfg?.bonuses?.inkedFraction?.weight ?? 0;
-}
-
-/** The LIVE session cfg read back as an inked-fraction selector setting (the panel never lies
- *  about the running objective). The live setting is whichever selector position produces the
- *  session's actual weight — while the term is registered at config weight 0 BOTH positions do
- *  ('on' applies the 0 verbatim), so the pending setting reads as live and no vacuous "pending —
- *  applies on Reset" mark can show (nothing would apply). */
-function inkSettingOf(cfg: Config | undefined, pending: InkedFractionSetting): InkedFractionSetting {
-  const w = inkWeightOf(cfg);
-  if (inkWeightFor(pending) === w) return pending;
-  return w === 0 ? 'off' : 'on';
-}
-
 export function startApp(
   root: HTMLElement,
   makeSession: SessionFactory = defaultFactory,
   makeHopSession: SessionFactory = createHopSession,
+  archive: ArchiveStore = openArchive(),
 ): void {
   root.innerHTML = `
     <header class="topbar">
@@ -226,6 +173,7 @@ export function startApp(
         <div class="panel optimizerpanel" id="optimizerpanel"></div>
         <div class="panel glossarypanel" id="glossarypanel"></div>
         <div class="panel scorepanel" id="scorepanel"></div>
+        <div class="panel librarypanel" id="librarypanel"></div>
       </aside>
     </main>`;
 
@@ -238,6 +186,7 @@ export function startApp(
   const optimizerRoot = root.querySelector('#optimizerpanel') as HTMLElement;
   const glossaryRoot = root.querySelector('#glossarypanel') as HTMLElement;
   const scoreRoot = root.querySelector('#scorepanel') as HTMLElement;
+  const libraryRoot = root.querySelector('#librarypanel') as HTMLElement;
   const caption = root.querySelector('#figcaption') as HTMLElement;
 
   // per-run render state: the fixed main viewport + the gallery's per-trajectory viewports
@@ -283,6 +232,7 @@ export function startApp(
       coincidence: initialCoincidence,
       aggregationUnit: initialUnit,
       inkedFraction: initialInked,
+      optimizer: initialOptimizer,
     }),
   );
   if (initialMaxSteps !== config.converge.maxSteps) initialSession.setMaxSteps(initialMaxSteps);
@@ -307,7 +257,10 @@ export function startApp(
     optimizer: initialOptimizer,
     selectedId: firstId(initialSession), // sticky selection defaults to the first trajectory
     loaded: null,
-    saveCount: 0,
+    library: [],
+    archivedRunId: null,
+    libraryFilter: defaultLibraryFilter(),
+    librarySort: 'date',
   });
 
   /** The session's first trajectory (slot 0) — the default sticky selection. */
@@ -326,7 +279,7 @@ export function startApp(
     const session = factoryFor(optimizer)(
       figureSeed,
       dataSeed,
-      sessionCfg({ disabledCarriers, matchBonus, coincidence, aggregationUnit, inkedFraction }),
+      sessionCfg({ disabledCarriers, matchBonus, coincidence, aggregationUnit, inkedFraction, optimizer }),
     );
     session.setMaxSteps(maxSteps);
     session.setPlateauRelEps(plateauRelEps);
@@ -334,7 +287,15 @@ export function startApp(
     stripState = createTrajStripState();
     liveData = seedToDataSet(dataSeed);
     reference = makeReference(dataSeed, session); // rebuilt: new dataset and/or newly-bitten toggles
-    store.set({ session, figureSeed, dataSeed, mode: 'idle', selectedId: firstId(session), loaded: null });
+    store.set({
+      session,
+      figureSeed,
+      dataSeed,
+      mode: 'idle',
+      selectedId: firstId(session),
+      loaded: null,
+      archivedRunId: null, // the Star target is per-run; a fresh session has no archived record yet
+    });
     renderFrame();
   }
 
@@ -378,18 +339,10 @@ export function startApp(
     },
     // Reset = a brand-new session on the SAME seeds (fresh trajectories, fresh viewports)
     onReset: () => newSession(store.get().figureSeed, store.get().dataSeed),
-    // Save persists the SELECTED trajectory — what the main canvas/score panel show — not best().
-    onSave: () => {
-      const s = store.get();
-      if (s.selectedId === REFERENCE_ID) return; // reference chart — not an evolved result
-      store.set({ saveCount: saveResult(s.session.result(s.selectedId)) });
-    },
-    onLoad: () => {
-      const r = loadLatest();
-      if (r) {
-        store.set({ loaded: r, mode: 'idle' });
-        renderFrame();
-      }
+    // ☆ Star: run-scoped favorite on the CURRENT run's archive record (auto-captured at done).
+    onToggleStar: () => {
+      const id = store.get().archivedRunId;
+      if (id !== null) toggleStar(id);
     },
     // "Load file…" (GUI-reproducibility, 2026-07-13): a saved memo displays under its own
     // snapshot; a BARE FIGURE (48 numbers — e.g. a headless basin-hopping champion) is scored
@@ -428,6 +381,119 @@ export function startApp(
   };
 
   mountControls(controlsRoot, cb);
+
+  // ── RUN LIBRARY (persistence/archive) ──────────────────────────────────────────────────────
+
+  /** Refresh the store's library mirror from the archive (after any archive mutation). */
+  const refreshLibrary = async (): Promise<void> => {
+    store.set({ library: await archive.list() });
+  };
+
+  /** Star/unstar an archived run — one sink for the controls button AND library-row stars. */
+  function toggleStar(id: string): void {
+    const cur = store.get().library.find((r) => r.id === id);
+    if (!cur) return;
+    void archive
+      .setStarred(id, !cur.starred)
+      .then(refreshLibrary)
+      .catch(() => {});
+  }
+
+  /** Browser download of a JSON text (no-op where blob URLs don't exist, e.g. jsdom). */
+  function downloadJson(text: string, filename: string): void {
+    if (typeof URL.createObjectURL !== 'function') return;
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // AUTO-ARCHIVE: capture on the done-EDGE (mode transitions INTO 'done'), exactly once per
+  // completion. One edge detector covers all three routes to 'done' — the rAF loop, a manual
+  // Step, and a live cap edit finishing a session — and a revived run (cap raised at done →
+  // 'paused' → done again) re-fires with its NEW content; an identical completion collides on
+  // the dedup key and leaves the archive unchanged. The capture input is built SYNCHRONOUSLY at
+  // the edge (the session could in principle be replaced while the write is in flight); the
+  // write is fire-and-forget — persistence must never stall or throw the UI.
+  let prevMode: AppState['mode'] = store.get().mode;
+  store.subscribe((s) => {
+    const isEdge = prevMode !== 'done' && s.mode === 'done' && !s.loaded;
+    prevMode = s.mode;
+    if (!isEdge) return;
+    const endpoints: EndpointRecord[] = s.session.allTrajectories().map((t) => ({
+      id: t.id,
+      kind: t.kind,
+      status: t.status,
+      steps: t.steps,
+      exactTotal: t.exactTotal,
+      figure: Float64Array.from(t.figure), // clone NOW — live slot figures alias session state
+    }));
+    const run = captureRun({
+      result: s.session.result(), // best-headline, selection-independent (reference cell included)
+      endpoints,
+      maxSteps: s.maxSteps, // the LIVE caps — deliberately not the snapshot's construction values
+      plateauRelEps: s.plateauRelEps,
+      archivedAt: Date.now(),
+    });
+    void archive
+      .put(run)
+      .then(async (r) => {
+        // 'inserted' or 'existing' both point Star at the record for THIS run's content
+        store.set({ archivedRunId: r.id, library: await archive.list() });
+      })
+      .catch(() => {});
+  });
+
+  // Startup: migrate legacy manual saves (starred; exactly-once — see archive.ts), then mirror
+  // the archive into the store. Fire-and-forget; a failed migration retries next startup.
+  void (async () => {
+    await migrateLegacySaves(archive);
+    await refreshLibrary();
+  })().catch(() => {});
+
+  mountLibrary(libraryRoot, {
+    // Open = the loaded review mode: the run's best endpoint under its OWN stored snapshot
+    // (GUI-reproducibility) — exactly how "Load file…" memos display.
+    onOpenRun: (id) => {
+      void archive
+        .get(id)
+        .then((run) => {
+          if (!run) return;
+          store.set({ loaded: toLoadedResult(run), mode: 'idle' });
+          renderFrame();
+        })
+        .catch(() => {});
+    },
+    onToggleStar: toggleStar,
+    onSetFilter: (patch) => store.set({ libraryFilter: { ...store.get().libraryFilter, ...patch } }),
+    onSetSort: (sort) => store.set({ librarySort: sort }),
+    onExport: () => {
+      void archive
+        .exportAll()
+        .then((x) =>
+          downloadJson(
+            serializeLibrary(x),
+            `diagram-evolver-library-${new Date().toISOString().slice(0, 10)}.json`,
+          ),
+        )
+        .catch(() => {});
+    },
+    onImportFile: (text) => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        return; // not JSON — nothing to import
+      }
+      void archive
+        .importAll(raw)
+        .then(refreshLibrary)
+        .catch(() => {});
+    },
+  });
 
   // READINGS strip: toggles persist immediately (prefs) but bite at the NEXT session only —
   // the live session's cfg is a construction-time snapshot (spec: carrier toggles).
@@ -513,6 +579,12 @@ export function startApp(
       pending: s.optimizer,
       // the LIVE layer is a fact about the session INSTANCE, never a stored setting
       live: s.session instanceof HopSession ? 'basinhop' : 'multistart',
+    });
+    updateLibrary(libraryRoot, {
+      library: s.library,
+      filter: s.libraryFilter,
+      sort: s.librarySort,
+      archivedRunId: s.archivedRunId,
     });
     caption.textContent = s.loaded
       ? s.loaded.figureSeed < 0
@@ -607,7 +679,7 @@ export function startApp(
       // hop mode steps fewer times per frame: one L-BFGS iteration ≫ one Adam step in evals
       const perFrame = session instanceof HopSession ? config.basinhop.stepsPerFrame : config.stepsPerFrame;
       for (let i = 0; i < perFrame && session.status !== 'done'; i++) session.step();
-      if (session.status === 'done') store.set({ mode: 'done' }); // enables Save; display is untouched
+      if (session.status === 'done') store.set({ mode: 'done' }); // done-edge: auto-archive + Star arm; display untouched
       // update the caption's live step count without rebuilding the data panel every frame
       caption.textContent = liveCaption(s);
     }

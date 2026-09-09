@@ -78,12 +78,6 @@ export function saveResult(r: SessionResult): number {
   return list.length;
 }
 
-export function loadLatest(): SessionResult | null {
-  const list = listSerialized();
-  const last = list[list.length - 1];
-  return last ? deserialize(last) : null;
-}
-
 /** What a "Load file…" import contained (GUI-reproducibility, 2026-07-13): either a full saved
  *  memo (self-describing: scored under its own configSnapshot) or a BARE FIGURE — 48 numbers,
  *  e.g. a headless workflow's champion (scratch/headline_champion.json) — which the app scores

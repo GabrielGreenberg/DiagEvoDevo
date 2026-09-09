@@ -8,8 +8,13 @@
 //   • GALLERY: every trajectory ever started stays visible (endpoints frozen, never dropped).
 //   • PERSISTENT RESULTS: nothing clears at 'done'.
 //   • PERSISTENT maxSteps: localStorage round-trip across Reset AND a fresh startApp ("reload").
-//   • Save persists the SELECTED trajectory, not best().
-// (Canvas 2D is unavailable in jsdom; drawing is skipped, DOM structure is not.)
+//   • RUN LIBRARY (2026-08-05): the done-EDGE auto-archives exactly once (all endpoints, live
+//     caps, stamped optimizer); identical reruns dedup; a REVIVED run (cap raised at done) re-
+//     archives iff its content signature differs; ☆ Star gates on the landed record; legacy
+//     manual saves MIGRATE (starred) exactly once; library rows open runs in review mode under
+//     their OWN stored snapshot.
+// (Canvas 2D is unavailable in jsdom; drawing is skipped, DOM structure is not. jsdom also has no
+// IndexedDB, so an un-injected mount exercises openArchive's silent in-memory degradation path.)
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { startApp } from './app';
@@ -21,7 +26,8 @@ import { scoreExact } from '../core/score';
 import { allCarriers } from '../core/measurements/registry';
 import { REFERENCE_ID } from './reference';
 import { makeFakeSession, type FakeSession, type FakeSessionOptions } from './fixtures';
-import { clearResults, saveResult } from '../persistence/store';
+import { clearResults, saveResult, listSerialized } from '../persistence/store';
+import { memoryArchive, type ArchiveStore } from '../persistence/archive';
 import {
   clearMaxSteps,
   clearPlateauRelEps,
@@ -67,18 +73,26 @@ beforeEach(() => {
   clearResults();
 });
 
-function mount(opts: FakeSessionOptions = {}): {
+function mount(
+  opts: FakeSessionOptions = {},
+  archive?: ArchiveStore, // omitted → startApp's default openArchive() (jsdom: memory fallback)
+): {
   root: HTMLElement;
   sessions: FakeSession[];
 } {
   const sessions: FakeSession[] = [];
   const root = document.createElement('div');
   document.body.appendChild(root);
-  startApp(root, (f, d, cfg) => {
-    const s = makeFakeSession(f, d, { ...opts, cfg }); // thread the composed cfg (contract)
-    sessions.push(s);
-    return s;
-  });
+  startApp(
+    root,
+    (f, d, cfg) => {
+      const s = makeFakeSession(f, d, { ...opts, cfg }); // thread the composed cfg (contract)
+      sessions.push(s);
+      return s;
+    },
+    undefined,
+    archive,
+  );
   return { root, sessions };
 }
 
@@ -169,7 +183,7 @@ describe('app: STICKY selection (never auto-switches)', () => {
 });
 
 describe('app: persistent results at done', () => {
-  it('clears NOTHING when the session reaches done: gallery, score panel, caption all stay', () => {
+  it('clears NOTHING when the session reaches done: gallery, score panel, caption all stay', async () => {
     const { root, sessions } = mount({ slots: 2, plateauAt: [1, 1] });
     step(root); // both plateau → done (no restart budget)
     expect(sessions[0]!.status).toBe('done');
@@ -184,9 +198,12 @@ describe('app: persistent results at done', () => {
     const cap = q<HTMLElement>(root, '#figcaption').textContent!;
     expect(cap).toContain('figure seed');
     expect(cap).toContain('step 1');
-    // done arms Save and disables Run — the only state change at completion
-    expect(q<HTMLButtonElement>(root, '[data-a="save"]').disabled).toBe(false);
+    // done disables Run and (once the async auto-archive lands) arms ☆ Star — the only state
+    // change at completion; the display itself is untouched
     expect(q<HTMLButtonElement>(root, '[data-a="runpause"]').disabled).toBe(true);
+    await vi.waitFor(() =>
+      expect(q<HTMLButtonElement>(root, '[data-a="star"]').disabled).toBe(false),
+    );
     root.remove();
   });
 
@@ -272,18 +289,21 @@ describe('app: persistent plateauRelEps (localStorage)', () => {
     b.root.remove();
   });
 
-  it('editing plateau eps never disturbs the run mode or the display (non-retroactive contract)', () => {
+  it('editing plateau eps never disturbs the run mode or the display (non-retroactive contract)', async () => {
     const { root, sessions } = mount({ slots: 2, plateauAt: [1, 1] });
     step(root); // both plateau → done
     expect(sessions[0]!.status).toBe('done');
+    await vi.waitFor(() =>
+      expect(q<HTMLButtonElement>(root, '[data-a="star"]').disabled).toBe(false),
+    ); // the done-edge capture landed
     const el = q<HTMLInputElement>(root, '[data-a="plateaueps"]');
     el.value = '1e-9'; // drastically stricter, AFTER everything finished
     el.dispatchEvent(new Event('change'));
-    // finished endpoints stay converged; done stays done; Save stays armed
+    // finished endpoints stay converged; done stays done; ☆ Star stays armed on the same record
     expect(sessions[0]!.status).toBe('done');
     const badges = [...root.querySelectorAll('.tbadge')].map((b) => b.textContent);
     expect(badges).toEqual(['converged', 'converged']);
-    expect(q<HTMLButtonElement>(root, '[data-a="save"]').disabled).toBe(false);
+    expect(q<HTMLButtonElement>(root, '[data-a="star"]').disabled).toBe(false);
     root.remove();
   });
 });
@@ -849,9 +869,11 @@ describe('app: look-based controls (aggregation-unit selector / inked-fraction t
     root.remove();
   });
 
-  it('LOADS a STALE persisted result (pre-look configSnapshot) without throwing: certified defaults', () => {
+  it('LOADS a STALE persisted result (pre-look configSnapshot) without throwing: certified defaults', async () => {
     // a memo saved BEFORE this build: its snapshot lacks aggregation.unit, aggregation.looks,
-    // and bonuses.inkedFraction entirely — the defensive readers must serve 'carriers' / 0
+    // and bonuses.inkedFraction entirely — the defensive readers must serve 'carriers' / 0.
+    // Route (run-library pass): the legacy save MIGRATES into the archive at mount, and its
+    // library row opens it in review mode under the STORED stale snapshot.
     const staleCfg = JSON.parse(JSON.stringify(config)) as {
       aggregation: Record<string, unknown>;
       bonuses: Record<string, unknown>;
@@ -875,8 +897,11 @@ describe('app: look-based controls (aggregation-unit selector / inked-fraction t
       configSnapshot: staleCfg as unknown as Config,
     });
     const { root } = mount();
-    q<HTMLButtonElement>(root, '[data-a="load"]').click(); // must not throw
-    expect(q<HTMLElement>(root, '#figcaption').textContent).toContain('Loaded');
+    await vi.waitFor(() => expect(root.querySelector('.librow')).not.toBeNull()); // migrated
+    q<HTMLElement>(root, '.librow').click(); // must not throw
+    await vi.waitFor(() =>
+      expect(q<HTMLElement>(root, '#figcaption').textContent).toContain('Loaded'),
+    );
     expect(displayedTotal(root)).toBe(score.total.toFixed(3));
     // the stale snapshot reads as the certified defaults: no look naming, no inked row
     expect(panelHtml(root)).not.toContain('(looks)');
@@ -885,7 +910,7 @@ describe('app: look-based controls (aggregation-unit selector / inked-fraction t
     root.remove();
   });
 
-  it('LIE-SEAM regression: a snapshot {unit:looks, NO matchBonus key} renders as CARRIERS — unitOf strict-mirrors the core', () => {
+  it('LIE-SEAM regression: a snapshot {unit:looks, NO matchBonus key} renders as CARRIERS — unitOf strict-mirrors the core', async () => {
     // Verification pass 2026-07-21 (scratch/verify_look_ui.test.ts spec (9)): unitOf used to
     // default a MISSING matchBonus to true, but the core's branch read (score.ts:
     // `cfg.aggregation.unit === 'looks' && cfg.aggregation.matchBonus`) treats it as FALSY — the
@@ -916,55 +941,265 @@ describe('app: look-based controls (aggregation-unit selector / inked-fraction t
       mutate(agg);
       return c as unknown as Config;
     };
-    const load = (snap: Config): { root: HTMLElement; html: string } => {
+    // Route (run-library pass): each crafted memo migrates into a fresh mount's archive and is
+    // opened from its library row — the same review-mode display path the old Load button fed.
+    const load = async (snap: Config): Promise<{ root: HTMLElement; html: string }> => {
       clearResults();
       saveResult(memo(snap));
       const { root } = mount();
-      q<HTMLButtonElement>(root, '[data-a="load"]').click();
+      await vi.waitFor(() => expect(root.querySelector('.librow')).not.toBeNull());
+      q<HTMLElement>(root, '.librow').click();
+      // wait on the CAPTION, not the total: the live session's slot-0 figure is the same
+      // seedToFigure(1), so the total alone cannot distinguish live from loaded
+      await vi.waitFor(() =>
+        expect(q<HTMLElement>(root, '#figcaption').textContent).toContain('Loaded'),
+      );
       expect(displayedTotal(root)).toBe(score.total.toFixed(3));
       return { root, html: panelHtml(root) };
     };
     // (1) THE SEAM: missing matchBonus key ⇒ the core's no-op branch ⇒ the panel says carriers
-    const missing = load(craft((agg) => void delete agg.matchBonus));
+    const missing = await load(craft((agg) => void delete agg.matchBonus));
     expect(missing.html).not.toContain('(looks)');
     expect(missing.html).not.toContain('effective looks');
     missing.root.remove();
     // (2) explicit matchBonus:false ⇒ the documented no-op ⇒ carriers (unchanged behavior)
-    const explicitOff = load(craft((agg) => void (agg.matchBonus = false)));
+    const explicitOff = await load(craft((agg) => void (agg.matchBonus = false)));
     expect(explicitOff.html).not.toContain('(looks)');
     explicitOff.root.remove();
     // (3) NON-VACUITY control: explicit matchBonus:true ⇒ the looks branch DID run per the cfg,
     // and the panel says so — proving this gate discriminates on exactly the matchBonus read
-    const explicitOn = load(craft((agg) => void (agg.matchBonus = true)));
+    const explicitOn = await load(craft((agg) => void (agg.matchBonus = true)));
     expect(explicitOn.html).toContain('(looks)');
     explicitOn.root.remove();
   });
 });
 
-describe('app: Save/Load', () => {
-  it('Save persists the SELECTED trajectory (what the user is looking at), not best()', () => {
-    const { root, sessions } = mount({ slots: 2, plateauAt: [1, 1] });
-    const s = sessions[0]!;
-    s.forceTotal(0, 5); // selected (default id 0)…
-    s.forceTotal(1, 9); // …is NOT the best
-    step(root); // done → Save armed
-    expect(selectedId(root)).toBe('0');
-    q<HTMLButtonElement>(root, '[data-a="save"]').click();
-    q<HTMLButtonElement>(root, '[data-a="load"]').click();
-    expect(q<HTMLElement>(root, '#figcaption').textContent).toContain('Loaded');
-    // the loaded score is the SELECTED trajectory's total (5), not the leader's (9)
-    expect(displayedTotal(root)).toBe('5.000');
+describe('app: RUN LIBRARY (auto-archive, dedup, star, migration, review mode)', () => {
+  /** Settle the fire-and-forget archive chains (put → list → store.set). */
+  const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+  const star = (root: HTMLElement): HTMLButtonElement =>
+    q<HTMLButtonElement>(root, '[data-a="star"]');
+
+  it('AUTO-archives exactly once at the done-edge: all endpoints, live caps, no re-fire while done', async () => {
+    const archive = memoryArchive();
+    const { root, sessions } = mount({ slots: 2, plateauAt: [1, 1] }, archive);
+    expect(await archive.list()).toHaveLength(0); // nothing before done
+    step(root); // both plateau → done
+    expect(sessions[0]!.status).toBe('done');
+    await vi.waitFor(async () => expect(await archive.list()).toHaveLength(1));
+    const rec = (await archive.list())[0]!;
+    expect(rec.figureSeed).toBe(sessions[0]!.figureSeed);
+    expect(rec.endpointCount).toBe(2); // ALL trajectory endpoints, not just the best
+    expect(rec.maxSteps).toBe(config.converge.maxSteps); // the LIVE cap at completion
+    expect(rec.optimizer).toBe('multistart'); // the stamped composed-cfg optimizer
+    expect(rec.starred).toBe(false);
+    expect(rec.converged).toBe(true);
+    // ADVERSARIAL: further notifies while done (Step clicks no-op but renders keep flowing)
+    // must NOT re-archive — the capture is edge-triggered, not level-triggered
+    step(root);
+    step(root);
+    await flush();
+    expect(await archive.list()).toHaveLength(1);
     root.remove();
   });
 
-  it('Save → Load round-trips into review mode (strip cleared only for a LOADED result)', () => {
-    const { root } = mount({ slots: 2, plateauAt: [1, 1] });
-    step(root); // done
-    q<HTMLButtonElement>(root, '[data-a="save"]').click();
-    q<HTMLButtonElement>(root, '[data-a="load"]').click();
-    expect(q<HTMLElement>(root, '#figcaption').textContent).toContain('Loaded');
-    expect(cells(root).length).toBe(0); // review mode is an explicit display takeover
+  it('an IDENTICAL rerun (Reset → done on the same seeds+settings) dedups to ONE record', async () => {
+    const archive = memoryArchive();
+    const { root, sessions } = mount({ slots: 2, plateauAt: [1, 1] }, archive);
+    step(root); // done #1
+    await vi.waitFor(async () => expect(await archive.list()).toHaveLength(1));
+    const firstId = (await archive.list())[0]!.id;
+    q<HTMLButtonElement>(root, '[data-a="reset"]').click(); // fresh session, same seeds
+    expect(sessions).toHaveLength(2);
+    step(root); // done #2 — bit-identical content (the fake is deterministic)
+    await vi.waitFor(() => expect(star(root).disabled).toBe(false)); // capture landed
+    expect(await archive.list()).toHaveLength(1); // collided — the archive did not grow
+    expect((await archive.list())[0]!.id).toBe(firstId); // and Star re-points at the SAME record
     root.remove();
+  });
+
+  it('a REVIVED run (cap raised at done, run finishes again) re-archives iff content differs', async () => {
+    const min = config.converge.minSteps;
+    const archive = memoryArchive();
+    const { root, sessions } = mount({ slots: 1 }, archive); // no plateau — cap is the only exit
+    const el = q<HTMLInputElement>(root, '[data-a="maxsteps"]');
+    el.value = String(min);
+    el.dispatchEvent(new Event('change'));
+    for (let i = 0; i < min; i++) step(root); // run to the cap → done #1
+    expect(sessions[0]!.status).toBe('done');
+    await vi.waitFor(async () => expect(await archive.list()).toHaveLength(1));
+    expect((await archive.list())[0]!.convergedByCap).toBe(true);
+    // raise the cap: the done session COMES BACK TO LIFE (app.ts onEditMaxSteps → 'paused')
+    el.value = String(min * 2);
+    el.dispatchEvent(new Event('change'));
+    expect(sessions[0]!.status).toBe('running');
+    for (let i = 0; i < min; i++) step(root); // …and finishes AGAIN at the higher cap
+    expect(sessions[0]!.status).toBe('done');
+    await vi.waitFor(async () => expect(await archive.list()).toHaveLength(2)); // NEW content → NEW record
+    const caps = (await archive.list()).map((r) => r.maxSteps).sort((a, b) => a - b);
+    expect(caps).toEqual([min, min * 2]); // the two completions are distinguishable by facet
+    // ADVERSARIAL: revive once more but change NOTHING (raise then lower back, no steps) —
+    // the re-fired done-edge carries an identical signature and must be ABSORBED by dedup
+    el.value = String(min * 3);
+    el.dispatchEvent(new Event('change')); // revive → paused
+    el.value = String(min * 2);
+    el.dispatchEvent(new Event('change')); // re-done, bit-identical to completion #2
+    await flush();
+    expect(await archive.list()).toHaveLength(2);
+    root.remove();
+  });
+
+  it('☆ Star round-trips through the controls button AND a library-row star (one record)', async () => {
+    const archive = memoryArchive();
+    const { root } = mount({ slots: 2, plateauAt: [1, 1] }, archive);
+    step(root); // done
+    await vi.waitFor(() => expect(star(root).disabled).toBe(false));
+    expect(star(root).textContent).toBe('☆ Star');
+    star(root).click();
+    await vi.waitFor(() => expect(star(root).textContent).toBe('★ Starred'));
+    expect((await archive.list())[0]!.starred).toBe(true);
+    // the library row mirrors it, and its star button targets the SAME record
+    const rowStar = q<HTMLButtonElement>(root, '.libstar');
+    expect(rowStar.classList.contains('on')).toBe(true);
+    rowStar.click();
+    await vi.waitFor(() => expect(star(root).textContent).toBe('☆ Star'));
+    expect((await archive.list())[0]!.starred).toBe(false);
+    root.remove();
+  });
+
+  it('MIGRATES legacy manual saves exactly once: starred records, localStorage cleared', async () => {
+    const data = seedToDataSet(1);
+    const figure = seedToFigure(1);
+    saveResult({
+      figureSeed: 7,
+      dataSeed: 1,
+      figure,
+      data,
+      topCarriers: {},
+      score: scoreExact(figure, data),
+      converged: true,
+      convergedByCap: false,
+      steps: 5,
+      configSnapshot: JSON.parse(JSON.stringify(config)) as Config,
+    });
+    const archive = memoryArchive(); // the PERSISTENT archive shared across "reloads"
+    const { root } = mount({}, archive);
+    await vi.waitFor(async () => expect(await archive.list()).toHaveLength(1));
+    const rec = (await archive.list())[0]!;
+    expect(rec.starred).toBe(true); // a manual save was a deliberate act — exactly what ★ means
+    expect(rec.figureSeed).toBe(7);
+    expect(rec.endpointCount).toBe(1);
+    expect(listSerialized()).toEqual([]); // legacy key cleared AFTER the archive write landed
+    root.remove();
+    // "reload": a fresh startApp over the same storage + archive must not duplicate anything
+    const { root: root2 } = mount({}, archive);
+    await flush();
+    expect(await archive.list()).toHaveLength(1);
+    root2.remove();
+  });
+
+  it('OPENS an archived run under its OWN stored snapshot, not the live objective', async () => {
+    // Archive carries a coincidence-OFF snapshot; the live session runs the config default
+    // (weight 0.2, strong) — the review display must show NO bonus row (GUI-reproducibility).
+    const offCfg = JSON.parse(JSON.stringify(config)) as Config;
+    offCfg.bonuses.coincidence.weight = 0;
+    const data = seedToDataSet(1);
+    const figure = seedToFigure(1);
+    const score = scoreExact(figure, data, offCfg); // scored UNDER that snapshot — honest memo
+    saveResult({
+      figureSeed: 1,
+      dataSeed: 1,
+      figure,
+      data,
+      topCarriers: {},
+      score,
+      converged: true,
+      convergedByCap: false,
+      steps: 4,
+      configSnapshot: offCfg,
+    });
+    const { root } = mount(); // un-injected: the default openArchive() degradation path
+    expect(root.querySelector('.bonusrow')).not.toBeNull(); // live default HAS the bonus row
+    await vi.waitFor(() => expect(root.querySelector('.librow')).not.toBeNull());
+    q<HTMLElement>(root, '.librow').click();
+    await vi.waitFor(() =>
+      expect(q<HTMLElement>(root, '#figcaption').textContent).toContain('Loaded'),
+    );
+    expect(displayedTotal(root)).toBe(score.total.toFixed(3));
+    expect(root.querySelector('.bonusrow')).toBeNull(); // the STORED snapshot rules the display
+    expect(cells(root).length).toBe(0); // review mode is the explicit display takeover
+    root.remove();
+  });
+
+  it('Run after reviewing an archived run exits review mode and the LIVE run archives cleanly', async () => {
+    const data = seedToDataSet(1);
+    const figure = seedToFigure(1);
+    saveResult({
+      figureSeed: 9,
+      dataSeed: 1,
+      figure,
+      data,
+      topCarriers: {},
+      score: scoreExact(figure, data),
+      converged: true,
+      convergedByCap: false,
+      steps: 3,
+      configSnapshot: JSON.parse(JSON.stringify(config)) as Config,
+    });
+    const archive = memoryArchive();
+    const { root, sessions } = mount({ slots: 2, plateauAt: [2, 2] }, archive);
+    await vi.waitFor(() => expect(root.querySelector('.librow')).not.toBeNull()); // migrated
+    q<HTMLElement>(root, '.librow').click();
+    await vi.waitFor(() =>
+      expect(q<HTMLElement>(root, '#figcaption').textContent).toContain('Loaded'),
+    );
+    q<HTMLButtonElement>(root, '[data-a="runpause"]').click(); // Run clears the review takeover
+    step(root); // Step works again (loaded is null) — and pauses the run
+    step(root); // both plateau at 2 → done
+    expect(sessions[0]!.status).toBe('done');
+    await vi.waitFor(async () => expect(await archive.list()).toHaveLength(2));
+    const seeds = (await archive.list()).map((r) => r.figureSeed).sort((a, b) => a - b);
+    expect(seeds).toEqual([1, 9]); // the migrated memo AND the live run — no cross-contamination
+    root.remove();
+  });
+
+  it('the REFERENCE cell selected at done: the run STILL archives and Star STILL arms (run-scoped)', async () => {
+    const archive = memoryArchive();
+    const { root } = mount({ slots: 2, plateauAt: [1, 1] }, archive);
+    q<HTMLElement>(root, '.refcell').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    step(root); // done with the benchmark selected
+    await vi.waitFor(async () => expect(await archive.list()).toHaveLength(1)); // capture is selection-independent
+    await vi.waitFor(() => expect(star(root).disabled).toBe(false)); // the old Save rule is GONE
+    root.remove();
+  });
+
+  it('stamps the ACTUAL optimizer into the composed session cfg (snapshots stop lying)', () => {
+    const { sessions } = mount();
+    expect(sessions[0]!.cfg.optimizer).toBe('multistart'); // default path stamps the default
+    // and the pref round-trip: select basinhop, Reset → the NEXT composed cfg carries it
+    const hopSessions: FakeSession[] = [];
+    const root2 = document.createElement('div');
+    document.body.appendChild(root2);
+    startApp(
+      root2,
+      (f, d, cfg) => {
+        const s = makeFakeSession(f, d, { cfg });
+        hopSessions.push(s);
+        return s;
+      },
+      (f, d, cfg) => {
+        const s = makeFakeSession(f, d, { cfg }); // the hop-factory spy — same fake, hop route
+        hopSessions.push(s);
+        return s;
+      },
+    );
+    q<HTMLElement>(root2, '.chip.omode[data-om="basinhop"]').dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    );
+    q<HTMLButtonElement>(root2, '[data-a="reset"]').click();
+    expect(hopSessions).toHaveLength(2);
+    expect(hopSessions[1]!.cfg.optimizer).toBe('basinhop'); // the snapshot tells the truth now
+    root2.remove();
   });
 });
 
@@ -1000,12 +1235,12 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     root.remove();
   });
 
-  it('selecting it shows its full breakdown and DISABLES Save; a trajectory click re-arms Save', () => {
+  it('selecting it shows its full breakdown; ☆ Star stays armed either way (run-scoped)', async () => {
     const { root, sessions } = mount({ slots: 2, plateauAt: [1, 1] });
-    step(root); // both plateau → done → Save armed
+    step(root); // both plateau → done → the auto-archive lands and arms Star
     expect(sessions[0]!.status).toBe('done');
-    const save = q<HTMLButtonElement>(root, '[data-a="save"]');
-    expect(save.disabled).toBe(false);
+    const star = q<HTMLButtonElement>(root, '[data-a="star"]');
+    await vi.waitFor(() => expect(star.disabled).toBe(false));
     click(refCell(root));
     // sticky rules unchanged: the reference is now the ONE selected cell
     expect(refCell(root).classList.contains('selected')).toBe(true);
@@ -1013,16 +1248,15 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     // main display shows the reference figure's breakdown (total + status marker)
     expect(displayedTotal(root)).toBe(refTotal(config.seeds.data));
     expect(q<HTMLElement>(root, '.statusrow').textContent).toContain('reference');
-    // Save is disabled with the explanatory tooltip — a benchmark is not an evolved result
-    expect(save.disabled).toBe(true);
-    expect(save.title).toBe('reference chart — not an evolved result');
+    // Star stays ENABLED — starring favorites the RUN's archive record (every endpoint), so the
+    // old "reference chart — not an evolved result" Save gate deliberately does NOT apply
+    expect(star.disabled).toBe(false);
     // …and the reference itself SURVIVED done untouched (still first, still badged)
     expect(q<HTMLElement>(root, '#trajstrip').firstElementChild).toBe(refCell(root));
     expect(refCell(root).querySelector('[data-t="ref"]')!.textContent).toBe('bars');
-    // selecting a real trajectory re-enables Save and clears the tooltip
+    // a real-trajectory click leaves Star exactly as armed as before
     click(q<HTMLElement>(root, '.traj[data-id="0"]'));
-    expect(save.disabled).toBe(false);
-    expect(save.title).toBe('');
+    expect(star.disabled).toBe(false);
     root.remove();
   });
 
@@ -1098,20 +1332,21 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     root.remove();
   });
 
-  it('Reset while the reference is selected returns selection to the first trajectory', () => {
+  it('Reset while the reference is selected returns selection to the first trajectory', async () => {
     const { root, sessions } = mount({ slots: 2, plateauAt: [1, 1] });
-    step(root); // done → Save armed
+    step(root); // done → the auto-archive lands
     click(refCell(root));
-    const save = q<HTMLButtonElement>(root, '[data-a="save"]');
-    expect(save.disabled).toBe(true); // reference selected: Save off, tooltip on
+    const star = q<HTMLButtonElement>(root, '[data-a="star"]');
+    await vi.waitFor(() => expect(star.disabled).toBe(false)); // armed even with the benchmark selected
     q<HTMLButtonElement>(root, '[data-a="reset"]').click();
     expect(sessions.length).toBe(2);
     // default selection is the NEW session's first trajectory — never the reference
     expect(refCell(root).classList.contains('selected')).toBe(false);
     expect(selectedId(root)).toBe(String(sessions[1]!.trajectories()[0]!.id));
-    expect(save.title).toBe(''); // the reference tooltip does not linger
-    step(root); // the fresh session plateaus → done → Save re-arms for the real selection
-    expect(save.disabled).toBe(false);
+    // Reset cleared the Star target (a fresh session has no archived record yet)
+    expect(star.disabled).toBe(true);
+    step(root); // the fresh session plateaus → done → the (deduped) capture re-arms Star
+    await vi.waitFor(() => expect(star.disabled).toBe(false));
     root.remove();
   });
 

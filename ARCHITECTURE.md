@@ -134,8 +134,16 @@ src/
                              (figure, score, live/frozen) for the UI strip.
     converge.ts              Plateau detection on SCORE (not params — optimum is a valley).
   persistence/
-    store.ts                 Save/load a Result {figureSeed, dataSeed, figure, data, score,
-                             config-snapshot} to disk/JSON. Results are reproducible from seeds.
+    store.ts                 Serialize/deserialize a Result {figureSeed, dataSeed, figure, data,
+                             score, config-snapshot} + the "Load file…" import parser. Results
+                             are reproducible from seeds.
+    idb.ts                   Guarded IndexedDB gateway (the storage.ts sibling): open/req/txDone
+                             as promises; degrades to null where IndexedDB is unusable.
+    archive.ts               The RUN LIBRARY: auto-captured archive of every completed run
+                             (summary/body split over stores 'runs'/'runBodies', one atomic tx;
+                             all endpoints as figure+exactTotal, breakdowns recomputable).
+                             Content-key dedup, starred flags, legacy-save migration, JSON
+                             export/import; in-memory fallback with a shared conformance suite.
   ui/
     canvas.ts                Renders the evolving figure (12 segments) in a FIXED viewport
                              (page box + margin, no per-frame refit — the frame never appears
@@ -147,10 +155,14 @@ src/
                              data-ink penalty row; honest headline (quality ≈ 0 for random
                              figures); byCap live.
     controls.ts              New Figure Seed · New Data Seed · Run/Pause · Step · Reset ·
-                             Save · Load. Seeds shown and editable.
+                             ☆ Star (the current run's archive record) · Load file…. Seeds
+                             shown and editable.
+    libraryPanel.ts          The run LIBRARY panel: archived-run rows (thumbnail + meta +
+                             star), facet filters over the settings, date/score sort,
+                             Export/Import; pure `applyFilter` facet algebra.
     app.ts                   Wires the loop to requestAnimationFrame and the store; the
                              trajectory strip (a thumbnail per played-out trajectory; the main
-                             canvas follows the best).
+                             canvas follows the best); the done-EDGE auto-archive capture.
   main.ts
 scripts/
   accept.ts                  The scoring-v2 adversarial acceptance gates (npm run accept).
@@ -248,9 +260,16 @@ A single screen, two panes plus the trajectory strip (UI v2):
 - **New Figure Seed** → fresh random 48-vector; **New Data Seed** → fresh dataset. The two
   seeds are independent and both displayed/editable.
 - **Run / Pause / Step / Reset.** Run animates the hybrid optimizer live.
-- On **convergence** (score plateau), the run auto-settles and enables **Save**.
-- **Save** stores the Result (reproducible from its seeds + config snapshot); **Load**
-  restores one. Then the user starts a new seed and repeats.
+- On **convergence** (score plateau), the run auto-settles and **AUTO-ARCHIVES** into the
+  **run library** (`persistence/archive`, IndexedDB): every trajectory endpoint (figure +
+  exact total), the full config snapshot, seeds, and the live caps — reproducible and
+  self-describing. Identical reruns dedup by content key; **☆ Star** (the old Save button)
+  marks the current run's record a favorite.
+- The **Library panel** lists every archived run (thumbnail, seeds, settings facets,
+  outcome) with facet filters + date/score sort; clicking a row re-opens the run in review
+  mode under its **own stored snapshot** (GUI-reproducibility). **Export/Import** round-trips
+  the whole library as JSON; legacy localStorage saves migrate in (starred) exactly once.
+  "Load file…" (memo / bare-figure import) is unchanged.
 
 ---
 
@@ -572,6 +591,38 @@ Tests land with the implementation (design memo
   salient random figures; every term ≥ 0 (mean-form smoothmax ≤ max ≤ 1).
 - Zero-weighted terms (`frozenDof`, `economy`) still compute sane values on hand-built inputs
   so enabling a weight has the intended effect with no code change.
+
+**Run library / persistence (2026-08-05 — `persistence/archive`, `ui/libraryPanel`)**
+- **Once per done-EDGE:** auto-archive fires exactly when mode transitions INTO 'done'
+  (rAF loop, manual Step, or a live cap edit finishing a session) and never re-fires while
+  done; a REVIVED run (cap raised at done → finishes again) re-archives iff its content
+  signature differs — a content-identical re-completion is absorbed by dedup.
+- **Dedup = content key:** the record id encodes seeds, optimizer, live caps, objective
+  facets, endpoint count, session steps, and the best total at FULL precision
+  (`Number→string` shortest round-trip); identical deterministic reruns collide on `add`
+  (ConstraintError) and the FIRST record's `archivedAt`/`starred` survive. A one-ulp
+  `bestTotal` difference is a different run.
+- **Records are self-describing:** an archived run re-opens under its OWN stored snapshot
+  (never the live objective — the loaded review mode); facets are read through the same
+  `configReaders` the score panel displays with, so the library can never disagree with the
+  panels. Endpoint breakdowns are NOT stored and are recomputable BIT-exactly as
+  `scoreExact(figure, body.data, body.configSnapshot)`.
+- **Atomic pairs:** summary (`runs`) + body (`runBodies`) commit in ONE transaction; an
+  aborted write leaves neither.
+- **Migration exactly once, delete-after-commit:** legacy manual saves become STARRED
+  single-endpoint records in save order; localStorage clears only after every record landed
+  (a failing archive RETAINS it; replays are absorbed by dedup). Garbage legacy entries are
+  skipped, never blocking.
+- **Export/import:** the JSON round-trip is bit-identical (figures/values element-wise);
+  import ignores the claimed id (key recomputed from the snapshot — tampering cannot smuggle
+  a duplicate), rejects malformed entries per-entry without touching existing records, and
+  ORs the starred flag on collision (star intent is additive).
+- **Star gating:** ☆ Star targets the landed record only (disabled while the async capture
+  is in flight); it is RUN-scoped — the reference cell selected does NOT disable it
+  (deliberately the inverse of the old Save rule).
+- **Degradation:** no usable IndexedDB (jsdom, lockdown) ⇒ a silent in-memory library with
+  identical semantics — one conformance suite runs against BOTH implementations so they
+  cannot drift. Nothing throws; the UI never stalls on persistence.
 
 ### Scoring-v2 acceptance gates (adversarial; `scripts/accept.ts`, workflow `npm run accept`)
 

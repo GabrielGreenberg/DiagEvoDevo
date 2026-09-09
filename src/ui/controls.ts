@@ -1,12 +1,18 @@
 // src/ui/controls.ts
 //
 // The control bar: independent, editable figure/data seeds; the live "max steps" cap; the live
-// "plateau eps" convergence strictness; Run/Pause/Step/Reset; Save/Load. Built once (mountControls)
-// with listeners attached; updateControls only toggles button state/text so the per-frame render
-// loop never clobbers an input the user is typing.
+// "plateau eps" convergence strictness; Run/Pause/Step/Reset; Star / Load file. Built once
+// (mountControls) with listeners attached; updateControls only toggles button state/text so the
+// per-frame render loop never clobbers an input the user is typing.
+//
+// Run-library pass (2026-08-05): completed runs AUTO-archive (ui/app done-edge → persistence/
+// archive), so the old manual Save became ☆ Star — a RUN-scoped favorite on the just-archived
+// record. Run-scoped means the reference-cell rule no longer applies (the record holds every
+// endpoint; nothing depends on what is selected); the gate is archivedRunId — null until the
+// async capture lands. The old Load (latest) button is gone: the library panel's rows load any
+// archived run. "Load file…" (memo / bare-figure import) survives unchanged.
 
 import { config } from '../config';
-import { REFERENCE_ID } from './reference';
 import type { AppState } from './store';
 
 export interface ControlCallbacks {
@@ -22,8 +28,8 @@ export interface ControlCallbacks {
   onPause(): void;
   onStep(): void;
   onReset(): void;
-  onSave(): void;
-  onLoad(): void;
+  /** Toggle the star on the CURRENT run's archive record (state.archivedRunId). */
+  onToggleStar(): void;
   /** "Load file…" — raw text of a picked .json (a saved memo OR a bare 48-number figure, e.g. a
    *  headless workflow champion). Parsing/scoring is the app's job (GUI-reproducibility). */
   onLoadFile(text: string): void;
@@ -52,8 +58,7 @@ export function mountControls(root: HTMLElement, cb: ControlCallbacks): void {
       <button data-a="step">Step</button>
       <button data-a="reset">Reset</button>
       <span class="spacer"></span>
-      <button data-a="save" disabled>Save</button>
-      <button data-a="load">Load</button>
+      <button data-a="star" disabled title="completed runs archive automatically — star marks this one a favorite">☆ Star</button>
       <button data-a="loadfile" title="import a JSON file: a saved memo or a bare 48-number figure (scored under the live objective)">Load file…</button>
       <input data-a="loadfileinput" type="file" accept=".json,application/json" style="display:none" />
     </div>`;
@@ -63,8 +68,7 @@ export function mountControls(root: HTMLElement, cb: ControlCallbacks): void {
   q<HTMLButtonElement>('newdata').addEventListener('click', () => cb.onNewDataSeed());
   q<HTMLButtonElement>('step').addEventListener('click', () => cb.onStep());
   q<HTMLButtonElement>('reset').addEventListener('click', () => cb.onReset());
-  q<HTMLButtonElement>('save').addEventListener('click', () => cb.onSave());
-  q<HTMLButtonElement>('load').addEventListener('click', () => cb.onLoad());
+  q<HTMLButtonElement>('star').addEventListener('click', () => cb.onToggleStar());
   const fileInput = q<HTMLInputElement>('loadfileinput');
   q<HTMLButtonElement>('loadfile').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
@@ -105,7 +109,7 @@ export function mountControls(root: HTMLElement, cb: ControlCallbacks): void {
 export function updateControls(root: HTMLElement, s: AppState): void {
   root.dataset.mode = s.mode;
   const runpause = root.querySelector('[data-a="runpause"]') as HTMLButtonElement;
-  const save = root.querySelector('[data-a="save"]') as HTMLButtonElement;
+  const star = root.querySelector('[data-a="star"]') as HTMLButtonElement;
   const figseed = root.querySelector('[data-a="figseed"]') as HTMLInputElement;
   const dataseed = root.querySelector('[data-a="dataseed"]') as HTMLInputElement;
   const maxsteps = root.querySelector('[data-a="maxsteps"]') as HTMLInputElement;
@@ -113,11 +117,13 @@ export function updateControls(root: HTMLElement, s: AppState): void {
   runpause.textContent = s.mode === 'running' ? '⏸ Pause' : '▶ Run';
   // the session is done (all trajectories played out) — nothing left to run
   runpause.disabled = s.mode === 'done';
-  // Save enabled only once the session is done (ARCHITECTURE.md: convergence enables Save) AND a
-  // real trajectory is selected — the reference cell is a benchmark, not an evolved result.
-  const refSelected = s.selectedId === REFERENCE_ID;
-  save.disabled = s.mode !== 'done' || refSelected;
-  save.title = refSelected ? 'reference chart — not an evolved result' : '';
+  // Star targets the CURRENT run's archive record: enabled only once the done-edge capture has
+  // LANDED (archivedRunId set AND its summary present in the library list) — never a dead button
+  // pointing at an in-flight or failed write. Run-scoped, so the selected cell (even the
+  // reference benchmark) is irrelevant — deliberately the inverse of the old Save gate.
+  const rec = s.archivedRunId === null ? undefined : s.library.find((r) => r.id === s.archivedRunId);
+  star.disabled = !rec;
+  star.textContent = rec?.starred ? '★ Starred' : '☆ Star';
   // reflect state without clobbering an input the user is editing
   if (document.activeElement !== figseed) figseed.value = String(s.figureSeed);
   if (document.activeElement !== dataseed) dataseed.value = String(s.dataSeed);

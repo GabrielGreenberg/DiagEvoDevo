@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 //
 // src/ui/controls.test.ts — the control bar, focused on the NEW max-steps control (spec §UI v2 #5)
-// and the done-gated Save/Run buttons. Callbacks are spied; updateControls must reflect state
-// without clobbering a focused input.
+// and the archive-gated ☆ Star button (run-library pass). Callbacks are spied; updateControls
+// must reflect state without clobbering a focused input.
 
 import { describe, it, expect, vi } from 'vitest';
 import { mountControls, updateControls, type ControlCallbacks } from './controls';
 import { config } from '../config';
+import type { RunSummary } from '../persistence/archive';
 import { makeFakeSession } from './fixtures';
+import { REFERENCE_ID } from './reference';
+import { defaultLibraryFilter } from './libraryPanel';
 import type { AppState } from './store';
 
 function spies(): ControlCallbacks {
@@ -22,9 +25,33 @@ function spies(): ControlCallbacks {
     onPause: vi.fn(),
     onStep: vi.fn(),
     onReset: vi.fn(),
-    onSave: vi.fn(),
-    onLoad: vi.fn(),
+    onToggleStar: vi.fn(),
     onLoadFile: vi.fn(),
+  };
+}
+
+/** A minimal archived-run summary for Star-gating states. */
+function summary(id: string, starred = false): RunSummary {
+  return {
+    id,
+    archivedAt: 1,
+    figureSeed: 1,
+    dataSeed: 1,
+    optimizer: 'multistart',
+    maxSteps: config.converge.maxSteps,
+    plateauRelEps: config.converge.plateauRelEps,
+    aggregationUnit: 'carriers',
+    matchBonus: true,
+    coincidence: 'strong',
+    inkedFractionWeight: 0,
+    disabledCarriers: [],
+    bestTotal: 1,
+    converged: true,
+    convergedByCap: false,
+    steps: 10,
+    endpointCount: 3,
+    starred,
+    bestFigure: new Float64Array(config.N_PARAMS),
   };
 }
 
@@ -45,7 +72,10 @@ function state(patch: Partial<AppState> = {}): AppState {
     optimizer: config.optimizer,
     selectedId: 0,
     loaded: null,
-    saveCount: 0,
+    library: [],
+    archivedRunId: null,
+    libraryFilter: defaultLibraryFilter(),
+    librarySort: 'date',
     ...patch,
   };
 }
@@ -162,17 +192,62 @@ describe('controls: plateau eps (convergence strictness)', () => {
   });
 });
 
-describe('controls: run/save gating', () => {
-  it('Save enabled and Run disabled exactly when the session is done', () => {
+describe('controls: run gating + ☆ Star (run-scoped, archive-gated)', () => {
+  it('there is NO Load button anymore — the library panel replaced it', () => {
     const root = document.createElement('div');
     mountControls(root, spies());
-    updateControls(root, state({ mode: 'running' }));
-    expect(button(root, 'save').disabled).toBe(true);
-    expect(button(root, 'runpause').disabled).toBe(false);
-    expect(button(root, 'runpause').textContent).toContain('Pause');
-    updateControls(root, state({ mode: 'done' }));
-    expect(button(root, 'save').disabled).toBe(false);
-    expect(button(root, 'runpause').disabled).toBe(true);
+    expect(root.querySelector('[data-a="load"]')).toBeNull();
+    expect(root.querySelector('[data-a="save"]')).toBeNull(); // and Save became data-a="star"
+    expect(root.querySelector('[data-a="loadfile"]')).not.toBeNull(); // file import survives
+  });
+
+  it('Star stays DISABLED at done while the archive write is in flight (archivedRunId null)', () => {
+    // ADVERSARIAL: the done-edge capture is async — between mode:'done' and the put landing
+    // there is no record to star; an enabled button here would target nothing.
+    const root = document.createElement('div');
+    mountControls(root, spies());
+    updateControls(root, state({ mode: 'done', archivedRunId: null }));
+    expect(button(root, 'star').disabled).toBe(true);
+    expect(button(root, 'runpause').disabled).toBe(true); // done still kills Run
+  });
+
+  it('Star stays DISABLED when archivedRunId points at a record MISSING from the library', () => {
+    const root = document.createElement('div');
+    mountControls(root, spies());
+    updateControls(root, state({ mode: 'done', archivedRunId: 'k1', library: [] }));
+    expect(button(root, 'star').disabled).toBe(true);
+  });
+
+  it('Star arms once the record lands, and mirrors its starred flag', () => {
+    const root = document.createElement('div');
+    mountControls(root, spies());
+    updateControls(root, state({ mode: 'done', archivedRunId: 'k1', library: [summary('k1')] }));
+    const star = button(root, 'star');
+    expect(star.disabled).toBe(false);
+    expect(star.textContent).toBe('☆ Star');
+    updateControls(root, state({ mode: 'done', archivedRunId: 'k1', library: [summary('k1', true)] }));
+    expect(star.textContent).toBe('★ Starred');
+  });
+
+  it('the REFERENCE cell selected does NOT disable Star — starring is RUN-scoped', () => {
+    // Deliberately the INVERSE of the old Save rule: the record holds every endpoint, so what
+    // the user is looking at is irrelevant to favoriting the run.
+    const root = document.createElement('div');
+    mountControls(root, spies());
+    updateControls(
+      root,
+      state({ mode: 'done', archivedRunId: 'k1', library: [summary('k1')], selectedId: REFERENCE_ID }),
+    );
+    expect(button(root, 'star').disabled).toBe(false);
+  });
+
+  it('clicking Star fires onToggleStar', () => {
+    const root = document.createElement('div');
+    const cb = spies();
+    mountControls(root, cb);
+    updateControls(root, state({ mode: 'done', archivedRunId: 'k1', library: [summary('k1')] }));
+    button(root, 'star').click();
+    expect(cb.onToggleStar).toHaveBeenCalledTimes(1);
   });
 
   it('run/pause toggles by mounted mode', () => {

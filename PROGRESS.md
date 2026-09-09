@@ -10,6 +10,80 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ RUN LIBRARY SHIPPED — auto-archive of every completed run + browsable/filterable library panel (2026-08-05)
+User feature request: "store all of my old runs, organized by the settings that were used, so I
+can freely peruse it — all runs automatically update the library." User-approved scope from the
+Q&A: capture every COMPLETED run; the old Save button becomes a run-scoped ☆ Star; records hold
+ALL trajectory endpoints; filterable list + settings facets; IndexedDB + JSON export/import;
+identical reruns dedup. Full check green (`npm run check` 634/634 across 44 files; was 563).
+
+**What shipped** (new: `src/configReaders.ts`, `src/persistence/idb.ts`, `src/persistence/
+archive.ts`, `src/ui/libraryPanel.ts`, + 3 test files; modified: app/store/controls/config/
+index.html/persistence-store):
+- **Auto-capture at the done-EDGE** (a dedicated store subscriber in app.ts): one edge detector
+  covers all three routes to 'done' (rAF loop, manual Step, live cap edits). Captured: every
+  endpoint (figure + exactTotal + status/kind/steps), the best endpoint's full Breakdown, the
+  config snapshot, seeds, and the LIVE maxSteps/plateauRelEps (setters — never in the
+  snapshot). Endpoint breakdowns deliberately NOT stored (basin-hop = 183 endpoints × ~10KB);
+  pinned recomputable BIT-exactly via scoreExact under the stored snapshot.
+- **Dedup = readable content key as record id** (`lib1|f:…|d:…|o:…|ms:…|…|bt:<full-precision>`):
+  IDB `add` + ConstraintError → 'existing'; first record's archivedAt/starred survive. Content
+  guards (endpointCount, steps, bestTotal) catch mid-run live-setter edits that settings
+  identity alone would miss. Pinned end-to-end with real sessions (identical rerun → identical
+  key; one-ulp bestTotal difference → distinct record).
+- **Deep fix (Principle I): `sessionCfg` now STAMPS the actual optimizer** into the composed
+  cfg — configSnapshots (archive AND memo files) previously always carried the config default.
+  Verified score-inert: nothing in core/optim reads cfg.optimizer. The defensive snapshot
+  readers moved from app.ts to `src/configReaders.ts` (+ new `optimizerOf`) so archive facets
+  can never disagree with the score panel's display vocabulary.
+- **Storage**: `runs`/`runBodies` object stores, summary/body split, ONE atomic tx per record;
+  Float64Array stored natively; `navigator.storage.persist()` requested once after the first
+  write. No IndexedDB (jsdom/lockdown) ⇒ silent in-memory fallback; `memoryArchive()` is both
+  the fallback and the app-test fake, held to the SAME exported conformance suite as the real
+  path (tested against devDep `fake-indexeddb` — runtime deps still zero).
+- **Migration**: legacy `diagram-evolver:results` saves → STARRED single-endpoint records in
+  save order, exactly once, delete-after-commit (a failing archive retains localStorage).
+  `loadLatest`/the Load button are gone; "Load file…" import is unchanged.
+- **Library panel** (sidepane, `.readings` fold + chip conventions): rows with best-figure
+  thumbnails (static snapped viewport), facet filters (optimizer/unit/matches/coincidence/
+  inked/outcome/★-only — pure `applyFilter`, exported), date/score sort, Export/Import (JSON
+  round-trip bit-identical; import revalidates everything, recomputes keys, ORs stars).
+  Row click = the loaded review mode under the run's OWN snapshot (GUI-reproducibility).
+  One config tunable: `ui.library.pageSize` (render bound, honest "showing X of Y" note).
+- **☆ Star gating pinned adversarially**: disabled while the async capture is in flight;
+  run-scoped, so the reference-cell-selected rule is deliberately inverted; Reset clears the
+  target; a revived run (cap raised at done) re-archives iff its signature differs, and a
+  content-identical re-completion is absorbed.
+- ARCHITECTURE.md: GUI spec updated; §Verification gained the "Run library / persistence"
+  category; module map rows added.
+
+Adversarial-test note: the signature-gate test caught a real defect during the build (an empty
+FILTER result rendered as an empty LIBRARY — the render signature had to include library.length).
+
+### Concept-session finding: the centered reference golden is NOT the optimum of the live objective — the positive-half golden beats it (2026-08-05, probe)
+`scratch/probe_positive_half_reference.ts` (npx vite-node), reconstructing the user's live GUI
+objective (readings 8/14 — mids/|run|/|rise| off; unit='looks'; strong 0.2; inkedFraction chip ON
+but armed at the config weight, which is still the registered 0 ⇒ term inactive). Reference cell
+reproduced bit-close (1.4514 = GUI 1.451). Findings, explaining the user's observed evolved
+figure (1.468) outranking the reference:
+- **The centered pageGolden pays ~0.046 extra weighted data-ink** on its two radial-distance
+  readings: with bars spanning x −92…+92, `fr·near dist` = |x| is V-shaped in label order
+  (q_max 0.124, salience 0.89 — salient ink carrying nothing) and far dist partial (0.345).
+- **The same bars compressed into x ∈ [0,92] with A at the origin score 1.4597 > 1.4514**:
+  near dist becomes a third perfect order carrier (q 0.892) + the axis-identity coincidence
+  pairs appear (left x ≡ fr·near dist eq 0.99) — bought at half the x-spread (salience 0.971
+  → 0.893) and a smaller coincidence bonus; the data-ink relief dominates.
+- The user's evolved seed-1 endpoint (grounded, vertical 9–10/12, ordered, all-positive-x, A at
+  origin) = that arrangement + extra salience (0.96/0.92, bought with 0.030 offPageInk) − ~0.04
+  tilt data-ink from its residual defects (tilted G, horizontal K). NOT a scoring bug: the
+  objective correctly prefers frame-exploiting layouts; the reference fixture is a
+  centered-page-era benchmark that breaks the origin identities for half its bars. Whether
+  enabled-but-untracked radial readings SHOULD charge a centered layout is a census-as-reader-
+  model policy question (levers: Readings toggles, dataInk weight — optionality mandate).
+- Registered UI-honesty observation: the INKED FRACTION chip reads "on" while contributing 0
+  (it arms the config weight verbatim; tooltip says so) — consider surfacing the weight at the
+  chip to prevent the natural misreading.
+
 ### ✅ Look-based scoring CORE SHIPPED — L1 'looks' unit + L2 inked-fraction, both default-off bit-exact (2026-07-20, worktree `look-based-scoring`)
 The memo's §4-L1/L2 workstreams under the §5 optionality mandate: every piece is a registered,
 toggleable variant; NO default changed. Full check green (`npm run check` 533/533, EXIT 0;

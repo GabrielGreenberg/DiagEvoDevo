@@ -215,6 +215,30 @@
       .penrow { display: flex; gap: 8px; margin-top: 8px; font-size: 11px; border-top: 1px solid var(--line); padding-top: 8px; }
       .penrow .pval { margin-left: auto; font-family: ui-monospace, monospace; color: var(--ord); }
       .statusrow { margin-top: 10px; font-size: 11px; border-top: 1px solid var(--line); padding-top: 8px; }
+
+      /* RUN LIBRARY panel (persistence/archive): the .readings fold + chip conventions, plus
+         run rows. .chip.sel = the ACTIVE facet/sort value (exclusive alternatives — no strike);
+         .librow.current = the live session's archived record. */
+      .library .libbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+      .library .libbar .rgname { flex-basis: 40px; }
+      .library .libbar button { font-size: 10px; padding: 1px 7px; }
+      .library .libfacets .rgname { flex-basis: 76px; }
+      .chip.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+      .chip.lstar.sel { border-color: var(--ord); box-shadow: 0 0 0 1px var(--ord); color: var(--ord); }
+      .library .librows { margin-top: 8px; }
+      .librow {
+        display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; align-items: center;
+        padding: 4px; border: 1px solid var(--line); border-radius: 8px; margin-top: 6px;
+        cursor: pointer; background: var(--panel);
+      }
+      .librow:hover { border-color: #3a4055; }
+      .librow.current { border-color: var(--accent); }
+      .libthumb { width: 64px; height: 42px; background: #0d0f16; border-radius: 5px; display: block; }
+      .libmeta { font-size: 10px; font-family: ui-monospace, monospace; line-height: 1.4; min-width: 0; overflow: hidden; }
+      .libstar { padding: 1px 6px; font-size: 12px; background: transparent; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+      .libstar:hover { border-color: var(--ord); color: var(--ord); }
+      .libstar.on { color: var(--ord); border-color: rgba(242,166,90,0.4); }
+      .libempty, .libnote { font-size: 10px; margin-top: 8px; }
     </style>
   </head>
   <body>
