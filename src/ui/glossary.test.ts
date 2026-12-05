@@ -15,7 +15,7 @@ import { mountGlossary, GLOSSARY } from './glossary';
 import { carriers } from '../core/measurements/registry';
 import { config } from '../config';
 import { mountCarrierStrip } from './carrierStrip';
-import { mountReinforcement } from './reinforcement';
+import { mountScoringPanel } from './scoringPanel';
 import { renderScorePanel } from './scorePanel';
 import { goldenBarChart, wellSeparatedData } from '../core/fixtures';
 import { scoreExact } from '../core/score';
@@ -45,7 +45,7 @@ describe('glossary content', () => {
   it('has the score / reinforcement / run groups the spec names', () => {
     const titles = GLOSSARY.map((g) => g.title);
     expect(titles).toContain('Score terms');
-    expect(titles).toContain('Reinforcement');
+    expect(titles).toContain('Scoring options');
     expect(titles).toContain('Run terms');
   });
 
@@ -62,7 +62,9 @@ describe('glossary content', () => {
       'look',
       'aggregation unit (carriers | looks)',
       'inked-fraction bonus',
-      'matches',
+      'Extra matching readings add credit',
+      'Agreement bonus',
+      'Neutral preset',
       'coincidence weak',
       'coincidence strong',
       'enacted equations',
@@ -130,19 +132,14 @@ describe('glossary panel (DOM)', () => {
 });
 
 describe('glossary does not interfere with sibling panels', () => {
-  it('leaves Readings, Reinforcement, and Score panels rendering when all are mounted', () => {
+  it('leaves Readings, Scoring, and Score panels rendering when all are mounted', () => {
     const readingsRoot = document.createElement('div');
     const reinforceRoot = document.createElement('div');
     const glossaryRoot = document.createElement('div');
     const scoreRoot = document.createElement('div');
 
     mountCarrierStrip(readingsRoot, { onToggleCarrier: () => {} });
-    mountReinforcement(reinforceRoot, {
-      onToggleMatchBonus: () => {},
-      onSelectCoincidence: () => {},
-      onSelectUnit: () => {},
-      onSelectInkedFraction: () => {},
-    });
+    mountScoringPanel(reinforceRoot, { onSetValue: () => {}, onApplyPreset: () => {} });
     mountGlossary(glossaryRoot);
     const data = wellSeparatedData();
     const breakdown = scoreExact(goldenBarChart(data), data);
@@ -161,8 +158,8 @@ describe('glossary does not interfere with sibling panels', () => {
     // each sibling still produced its own DOM
     expect(readingsRoot.querySelector('details.readings')).not.toBeNull();
     expect(readingsRoot.querySelectorAll('.chip').length).toBeGreaterThan(0);
-    expect(reinforceRoot.querySelector('details.readings.reinforce')).not.toBeNull();
-    expect(reinforceRoot.querySelector('.chip[data-rk="matchBonus"]')).not.toBeNull();
+    expect(reinforceRoot.querySelector('details.readings.scoring')).not.toBeNull();
+    expect(reinforceRoot.querySelector('.sctoggle[data-opt="extraMatches"]')).not.toBeNull();
     expect(scoreRoot.textContent?.length ?? 0).toBeGreaterThan(0);
 
     // and the glossary is its own independent <details> — no shared/duplicated ids or roots

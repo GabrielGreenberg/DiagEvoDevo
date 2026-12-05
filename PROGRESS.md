@@ -10,6 +10,38 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ SCORING PANEL + BONUS REGISTRY (2026-12-04, user request: "the scoring has become obscure")
+User asked for intuitive control over the choices built into the score: core vs advanced
+sections, gated options (turn one off and its dependents disappear), decodable names, a
+step-by-step plain description of the scoring, and a neutral version. Also asked for an
+assessment of whether the scoring code needs refactoring.
+
+**Assessment given:** the math layer (fidelity/ladder, penalty registry) is clean. Two defects:
+(1) bonuses were inline blocks in score.ts written twice (Value + exact) instead of registered
+terms like penalties; (2) the dependencies between knobs lived only in comments. Unifying the
+Value/exact paths was NOT recommended (bit-exact pins make it high-risk, low-gain). User approved
+fixing (1) in the same PR.
+
+**What shipped:**
+- `src/scoringOptions.ts` — the options registry (Principle I: gating is data). 31 options (11 core),
+  core/advanced, `requires` gating, read/write against Config, Default + Neutral presets,
+  `config.ui.scoring.armWeights` for switching on registered-off terms.
+- `ui/scoringPanel.ts` replaces the Reinforcement chips; `ui/scoreExplainer.ts` adds "How the
+  score works" (numbers and on/off follow the LIVE session cfg). Glossary's scoring group is
+  generated from the registry.
+- prefs: one key `diagram-evolver:prefs:scoring` (overrides only); legacy matchBonus /
+  coincidence / aggregationUnit / inkedFraction keys migrate.
+- `core/bonuses/{registry,coincidence,inkedFraction}.ts` + `core/pathCache.ts`: bonuses are
+  registered terms; score.ts loops BONUSES. Verified byte-identical outputs + gradients vs main.
+
+**Decisions / open questions for the user:**
+- NEUTRAL keeps the off-page penalty on (reader-model constraint; without it figures can grow
+  forever). CONFIRMED by the user 2026-12-04.
+- `armWeights.inkedFraction = 0.2` and `frozenDof = 0.1` are uncertified placeholders.
+- Pre-existing in the Linux cloud container (also on main 79e871b): lookAggregation §6.1's
+  hard-coded pre-build gradient vector fails at leaf 3 (platform float), and several heavy
+  session tests time out under parallel load.
+
 ### ✅ RUN LIBRARY SHIPPED — auto-archive of every completed run + browsable/filterable library panel (2026-08-05)
 User feature request: "store all of my old runs, organized by the settings that were used, so I
 can freely peruse it — all runs automatically update the library." User-approved scope from the

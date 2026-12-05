@@ -2,12 +2,18 @@
 //
 // User PREFERENCES persisted to localStorage — the per-trajectory step cap (maxSteps), the
 // convergence strictness (plateauRelEps), the disabled-readings set (carrier toggles), the
-// reinforcement controls (matchBonus toggle / coincidence 3-state setting), and the look-based
-// scoring controls (aggregationUnit 2-state selector / inkedFraction toggle). Spec (UI feedback
+// scoring options (one JSON key, see below), and the optimizer layer. Spec (UI feedback
 // passes): all controls must stick through Reset, new seeds, AND page reloads; precedence is
 // stored value > config default. Values are written on every edit and read once at app start.
 
 import { storage } from './storage';
+import {
+  completeValues,
+  overridesOf,
+  sanitizeValues,
+  type OptionValue,
+  type ScoringValues,
+} from '../scoringOptions';
 
 const MAX_STEPS_KEY = 'diagram-evolver:prefs:maxSteps';
 const PLATEAU_REL_EPS_KEY = 'diagram-evolver:prefs:plateauRelEps';
@@ -17,6 +23,7 @@ const COINCIDENCE_KEY = 'diagram-evolver:prefs:coincidence';
 const AGGREGATION_UNIT_KEY = 'diagram-evolver:prefs:aggregationUnit';
 const INKED_FRACTION_KEY = 'diagram-evolver:prefs:inkedFraction';
 const OPTIMIZER_KEY = 'diagram-evolver:prefs:optimizer';
+const SCORING_KEY = 'diagram-evolver:prefs:scoring';
 
 /** The persisted per-trajectory step cap, or null if absent/garbage/unavailable. */
 export function loadMaxSteps(): number | null {
@@ -87,116 +94,76 @@ export function clearDisabledCarriers(): void {
   storage()?.removeItem(DISABLED_CARRIERS_KEY);
 }
 
-// ── Reinforcement controls (matchBonus / coincidence) — same pattern ──────────────────────────
-// Semantics live in src/config.ts: matchBonus → config.aggregation.matchBonus (boolean);
-// coincidence → config.bonuses.coincidence {weight, mode}: 'off' ⇒ weight 0 (the term vanishes),
-// 'weak'/'strong' ⇒ the config default weight with that mode (CONCEPT §7: weak = same-magnitude
-// equality, strong = same-ink-path). Like the carrier toggles they persist immediately but bite
-// at the NEXT session (sessions snapshot their cfg).
+// ── Scoring options (src/scoringOptions.ts) — ONE key for every scoring choice ─────────────────
+// The scoring panel's values persist as a JSON object of OVERRIDES relative to the config
+// defaults (so a later change to a certified default reaches users who never touched that
+// option). Like the carrier toggles they persist immediately but bite at the NEXT session.
+//
+// MIGRATION: through 2026-08 four controls had their own keys (matchBonus 'true'/'false';
+// coincidence 'off'|'weak'|'strong', earlier a boolean; aggregationUnit 'carriers'|'looks';
+// inkedFraction 'off'|'on'). When the scoring key is absent they are read once into values; the
+// next save writes the scoring key and removes them.
 
-/** Shared boolean-pref reader: exactly 'true'/'false' round-trip; anything else is garbage → null
- *  (caller falls back to the config default). */
-function loadBool(key: string): boolean | null {
-  const raw = storage()?.getItem(key) ?? null;
-  return raw === 'true' ? true : raw === 'false' ? false : null;
-}
-
-/** The persisted matchBonus toggle (independent-doubling credit), or null if absent/garbage. */
-export function loadMatchBonus(): boolean | null {
-  return loadBool(MATCH_BONUS_KEY);
-}
-
-export function saveMatchBonus(on: boolean): void {
-  if (typeof on !== 'boolean') return; // never persist garbage
-  storage()?.setItem(MATCH_BONUS_KEY, String(on));
-}
-
-/** Remove the stored toggle (tests / explicit "back to default"). */
-export function clearMatchBonus(): void {
-  storage()?.removeItem(MATCH_BONUS_KEY);
-}
-
-/** The UI's coincidence setting: the bonus's mode extended with 'off' (weight 0 — no term).
- *  'weak'/'strong' select config.bonuses.coincidence.mode at the config default weight. */
+/** The archive's facet vocabulary for the coincidence bonus (configReaders.coinSettingOf). */
 export type CoincidenceSetting = 'off' | 'weak' | 'strong';
-
-const isCoincidenceSetting = (x: unknown): x is CoincidenceSetting =>
-  x === 'off' || x === 'weak' || x === 'strong';
-
-/** The persisted coincidence setting (arranged-equality bonus: off / weak / strong), or null if
- *  absent/garbage. MIGRATION: through v2.2 this pref was a BOOLEAN ('true'/'false'), when the weak
- *  formula was the only one — legacy 'true' reads as 'weak' and 'false' as 'off', so a stored
- *  choice survives the upgrade; anything else is garbage → null (config default). */
-export function loadCoincidence(): CoincidenceSetting | null {
-  const raw = storage()?.getItem(COINCIDENCE_KEY) ?? null;
-  if (isCoincidenceSetting(raw)) return raw;
-  if (raw === 'true') return 'weak'; // legacy boolean: on meant the (only) weak formula
-  if (raw === 'false') return 'off';
-  return null;
-}
-
-export function saveCoincidence(mode: CoincidenceSetting): void {
-  if (!isCoincidenceSetting(mode)) return; // never persist garbage
-  storage()?.setItem(COINCIDENCE_KEY, mode);
-}
-
-/** Remove the stored toggle (tests / explicit "back to default"). */
-export function clearCoincidence(): void {
-  storage()?.removeItem(COINCIDENCE_KEY);
-}
-
-// ── Look-based scoring controls (aggregationUnit / inkedFraction) — same pattern ──────────────
-// Semantics live in src/config.ts: aggregationUnit → config.aggregation.unit ('carriers' = the
-// certified v2 objective, 'looks' = the 2026-07-20 look collapse — CONCEPT §7); inkedFraction →
-// config.bonuses.inkedFraction.weight: 'on' ⇒ the config weight verbatim (registered default 0),
-// 'off' ⇒ weight 0 (the term vanishes — the coincidence off-chip precedent). Like the other
-// reinforcement controls they persist immediately but bite at the NEXT session.
-
-/** The UI's aggregation-unit setting: what a relation's multiplicity counts (config.aggregation
- *  .unit). No legacy serialization existed — anything but the two canonical strings is garbage. */
+/** The archive's facet vocabulary for the aggregation unit (configReaders.unitSettingOf). */
 export type AggregationUnitSetting = 'carriers' | 'looks';
-
-const isAggregationUnitSetting = (x: unknown): x is AggregationUnitSetting =>
-  x === 'carriers' || x === 'looks';
-
-/** The persisted aggregation unit (carriers / looks), or null if absent/garbage. */
-export function loadAggregationUnit(): AggregationUnitSetting | null {
-  const raw = storage()?.getItem(AGGREGATION_UNIT_KEY) ?? null;
-  return isAggregationUnitSetting(raw) ? raw : null;
-}
-
-export function saveAggregationUnit(unit: AggregationUnitSetting): void {
-  if (!isAggregationUnitSetting(unit)) return; // never persist garbage
-  storage()?.setItem(AGGREGATION_UNIT_KEY, unit);
-}
-
-/** Remove the stored setting (tests / explicit "back to default"). */
-export function clearAggregationUnit(): void {
-  storage()?.removeItem(AGGREGATION_UNIT_KEY);
-}
-
-/** The UI's inked-fraction setting: the self-demonstration bonus's on/off pair. 'on' applies the
- *  config weight verbatim — 0 while the term is registered-off, so both settings then produce the
- *  certified objective (the toggle arms when the user raises the weight in config). */
+/** The archive's facet vocabulary for the inked-fraction bonus. */
 export type InkedFractionSetting = 'off' | 'on';
 
-const isInkedFractionSetting = (x: unknown): x is InkedFractionSetting =>
-  x === 'off' || x === 'on';
+const LEGACY_SCORING_KEYS = [MATCH_BONUS_KEY, COINCIDENCE_KEY, AGGREGATION_UNIT_KEY, INKED_FRACTION_KEY];
 
-/** The persisted inked-fraction toggle (off / on), or null if absent/garbage. */
-export function loadInkedFraction(): InkedFractionSetting | null {
-  const raw = storage()?.getItem(INKED_FRACTION_KEY) ?? null;
-  return isInkedFractionSetting(raw) ? raw : null;
+/** Legacy per-control keys read as scoring values (only the ones that parse). */
+function loadLegacyScoring(): Record<string, OptionValue> | null {
+  const s = storage();
+  if (!s) return null;
+  const out: Record<string, OptionValue> = {};
+  const mb = s.getItem(MATCH_BONUS_KEY);
+  if (mb === 'true' || mb === 'false') out.extraMatches = mb === 'true';
+  const co = s.getItem(COINCIDENCE_KEY);
+  if (co === 'off' || co === 'false') out.agreement = false;
+  else if (co === 'weak' || co === 'true') Object.assign(out, { agreement: true, agreementKind: 'weak' });
+  else if (co === 'strong') Object.assign(out, { agreement: true, agreementKind: 'strong' });
+  const au = s.getItem(AGGREGATION_UNIT_KEY);
+  if (au === 'carriers' || au === 'looks') out.countLooks = au === 'looks';
+  // inkedFraction 'on' applied the config weight verbatim (registered 0 ⇒ no term), so only an
+  // explicit 'off' is a real choice; 'on' carries no information beyond the config default.
+  if (s.getItem(INKED_FRACTION_KEY) === 'off') out.visibleRuler = false;
+  return Object.keys(out).length > 0 ? out : null;
 }
 
-export function saveInkedFraction(setting: InkedFractionSetting): void {
-  if (!isInkedFractionSetting(setting)) return; // never persist garbage
-  storage()?.setItem(INKED_FRACTION_KEY, setting);
+/** The persisted scoring values (complete + sanitized), or null when nothing is stored. */
+export function loadScoringValues(): ScoringValues | null {
+  const s = storage();
+  if (!s) return null;
+  const raw = s.getItem(SCORING_KEY);
+  if (raw !== null) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return completeValues(parsed as Record<string, unknown>);
+      }
+    } catch {
+      /* garbage ⇒ fall through to legacy / null */
+    }
+  }
+  const legacy = loadLegacyScoring();
+  return legacy ? completeValues(legacy) : null;
 }
 
-/** Remove the stored toggle (tests / explicit "back to default"). */
-export function clearInkedFraction(): void {
-  storage()?.removeItem(INKED_FRACTION_KEY);
+export function saveScoringValues(values: ScoringValues): void {
+  const s = storage();
+  if (!s) return;
+  s.setItem(SCORING_KEY, JSON.stringify(overridesOf(sanitizeValues(values))));
+  for (const k of LEGACY_SCORING_KEYS) s.removeItem(k); // migrated: the scoring key supersedes them
+}
+
+/** Remove the stored values AND any legacy keys (tests / "back to default"). */
+export function clearScoringValues(): void {
+  const s = storage();
+  if (!s) return;
+  s.removeItem(SCORING_KEY);
+  for (const k of LEGACY_SCORING_KEYS) s.removeItem(k);
 }
 
 // ── optimizer mode (W2-GUI, 2026-07-13): 'multistart' (certified session layer) | 'basinhop' ──

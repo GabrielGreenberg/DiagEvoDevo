@@ -673,6 +673,19 @@ export const config = {
     // refine filters" note. Each visible row paints a thumbnail canvas, so this bounds render
     // cost, never the archive itself (filters/sort always see every record).
     library: { pageSize: 50 },
+    // Scoring panel (src/scoringOptions.ts). armWeights: the strength a term switches ON at when
+    // its certified weight is 0 (registered-but-off terms: inkedFraction, frozenDof). Terms with
+    // a nonzero certified weight arm at that weight instead. NOT certified values: enabling any
+    // registered-off term is a dynamics change (the `npm run accept` promotion protocol).
+    scoring: {
+      armWeights: {
+        coincidence: 0.2,
+        inkedFraction: 0.2,
+        spuriousness: 0.5,
+        offPageInk: 0.5,
+        frozenDof: 0.1,
+      },
+    },
   },
 };
 // NOTE: no `as const` — fields keep plain number/string types so the user (and tests / the optimizer)

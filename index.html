@@ -131,20 +131,29 @@
       .chip.off { background: transparent; border-color: var(--line); color: var(--muted); text-decoration: line-through; opacity: 0.6; }
       .chip.pending { box-shadow: 0 0 0 1px var(--ord); }
 
-      /* REINFORCEMENT mini-panel (matches toggle / coincidence 3-state selector / aggregation-unit
-         selector / inked-fraction pair): reuses the readings chip semantics (.off = off next
-         session, .pending = differs from the LIVE objective). Selector chips (coincidence modes,
-         aggregation units, inked off/on) are EXCLUSIVE alternatives — an unselected alternative is
-         not an "excluded" thing, so no strike-through on those. */
-      .reinforce .rgname { flex-basis: 40px; }
-      .reinforce .cmode.off, .reinforce .aunit.off, .reinforce .imode.off { text-decoration: none; }
-      /* COUNTS × CREDIT interlock: looks is only defined on the matches-on branch, so while the
-         PENDING matches is off the looks chip goes INERT — the carrier-chip strike + dimming say
-         "scores nothing", but the kept chip background and the dashed border keep it distinct
-         from .off (unselected: transparent, no strike): selected-but-inert, armed for matches'
-         return. Still clickable; the preference persists. */
-      .reinforce .aunit.inert { text-decoration: line-through; opacity: 0.6; border-style: dashed; }
-      .reinforce .inertnote { flex-basis: 100%; font-size: 10px; }
+      /* SCORING panel (src/ui/scoringPanel.ts — one row per scoring-options registry entry).
+         Rows reuse .chip / .seedinput; hidden rows are gated off by their parent switch. */
+      .scoring .scpresets .rgname { flex-basis: 40px; }
+      .scoring .scchoice.off, .scoring .sctoggle.off { text-decoration: none; }
+      .scoring .scgroup { margin-top: 10px; }
+      .scoring .scghead { font-size: 10px; margin-bottom: 2px; }
+      .scoring .scopt { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center;
+        padding: 5px 0 5px 6px; border-left: 2px solid transparent; }
+      .scoring .scopt.pending { border-left-color: var(--ord); }
+      .scoring .sclabel { font-size: 12px; }
+      .scoring .scctl { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+      .scoring .schelp { grid-column: 1 / -1; font-size: 10px; line-height: 1.35; }
+      .scoring .scnum { width: 70px; }
+      .scoring .scadvanced { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+      .scoring .scadvanced > summary { cursor: pointer; }
+      .scoring .scwarn { margin-top: 8px; font-size: 10px; color: var(--ord); line-height: 1.4; }
+      .scoring [hidden] { display: none; }
+      /* HOW THE SCORE WORKS (src/ui/scoreExplainer.ts) */
+      .explainer .exsteps { margin: 8px 0 0; padding-left: 18px; }
+      .explainer .exstep { margin-top: 6px; }
+      .explainer .extitle { font-size: 12px; font-weight: 600; }
+      .explainer .exbody { font-size: 11px; line-height: 1.4; }
+      .explainer .exstep.off .extitle { text-decoration: line-through; opacity: 0.6; }
 
       /* READINGS DIAGRAM (interactive key, 2026-07-13): a sample line + the hovered reading's
          measurement geometry. Lives inside the Readings pod, below the chips. */

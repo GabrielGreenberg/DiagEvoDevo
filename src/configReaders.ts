@@ -6,11 +6,10 @@
 // as the score panel: facets extracted here can never drift from what the panels display.
 // Each reader documents the stale-snapshot population it repairs (or deliberately refuses to).
 
-import { config, type Config } from './config';
+import type { Config } from './config';
 import type {
   AggregationUnitSetting,
   CoincidenceSetting,
-  InkedFractionSetting,
   OptimizerSetting,
 } from './persistence/prefs';
 
@@ -84,21 +83,4 @@ export function looksResidueOf(cfg: Config | undefined): number {
  *  Defensive: stale snapshots predate bonuses.inkedFraction and read as 0 — no term. */
 export function inkWeightOf(cfg: Config | undefined): number {
   return cfg?.bonuses?.inkedFraction?.weight ?? 0;
-}
-
-/** The weight the inked-fraction setting composes into a session cfg: 'on' applies the config
- *  weight VERBATIM ('the user edits the math in config' — 0 while the term is registered-off),
- *  'off' forces 0 (the coincidence off-chip precedent; the core skips the term entirely). */
-export const inkWeightFor = (s: InkedFractionSetting): number =>
-  s === 'off' ? 0 : config.bonuses.inkedFraction.weight;
-
-/** The LIVE session cfg read back as an inked-fraction selector setting (the panel never lies
- *  about the running objective). The live setting is whichever selector position produces the
- *  session's actual weight — while the term is registered at config weight 0 BOTH positions do
- *  ('on' applies the 0 verbatim), so the pending setting reads as live and no vacuous "pending —
- *  applies on Reset" mark can show (nothing would apply). */
-export function inkSettingOf(cfg: Config | undefined, pending: InkedFractionSetting): InkedFractionSetting {
-  const w = inkWeightOf(cfg);
-  if (inkWeightFor(pending) === w) return pending;
-  return w === 0 ? 'off' : 'on';
 }
