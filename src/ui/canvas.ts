@@ -82,6 +82,35 @@ export function updateViewport(
   return view;
 }
 
+/** The world ↔ CSS-pixel mapping renderCanvas draws through: the viewport is fitted (aspect
+ *  preserved) inside a W×H box with `pad` px padding, centered, y flipped (up is positive).
+ *  Exported so pointer input (the Sandbox's endpoint dragging) inverts EXACTLY the transform the
+ *  pixels were drawn with — one source of truth for where a world point sits on screen. */
+export interface ViewTransform {
+  tx(x: number): number;
+  ty(y: number): number;
+  /** Inverse: CSS px (relative to the canvas box) → world. */
+  wx(px: number): number;
+  wy(py: number): number;
+  /** CSS px per world unit. */
+  scale: number;
+}
+
+export function viewTransform(view: Viewport, W: number, H: number, pad: number = PAD): ViewTransform {
+  const viewW = Math.max(1e-6, view.maxX - view.minX);
+  const viewH = Math.max(1e-6, view.maxY - view.minY);
+  const scale = Math.min((W - 2 * pad) / viewW, (H - 2 * pad) / viewH);
+  const offX = (W - viewW * scale) / 2;
+  const offY = (H - viewH * scale) / 2;
+  return {
+    tx: (x) => offX + (x - view.minX) * scale,
+    ty: (y) => H - (offY + (y - view.minY) * scale),
+    wx: (px) => view.minX + (px - offX) / scale,
+    wy: (py) => view.minY + (H - py - offY) / scale,
+    scale,
+  };
+}
+
 function segColor(i: number): string {
   const hue = (i / N_SEGMENTS) * 320;
   return `hsl(${hue.toFixed(0)}, 70%, 55%)`;
@@ -92,6 +121,9 @@ export interface RenderOptions {
   frame?: PositedFrame; // posited frame to draw (origin + axes)
   pad?: number; // px padding inside the canvas
   lineWidth?: number;
+  /** The reader's finite page (config.pageBounds) — drawn as a faint rectangle when given, so a
+   *  hand-built figure (Sandbox) shows where the off-page penalty begins. */
+  page?: { x0: number; y0: number; x1: number; y1: number };
 }
 
 /** Draw the figure through the given (fixed) viewport, preserving aspect ratio. */
@@ -118,12 +150,7 @@ export function renderCanvas(
 
   const viewW = Math.max(1e-6, view.maxX - view.minX);
   const viewH = Math.max(1e-6, view.maxY - view.minY);
-  const scale = Math.min((W - 2 * pad) / viewW, (H - 2 * pad) / viewH);
-  // center the viewport in the canvas
-  const offX = (W - viewW * scale) / 2;
-  const offY = (H - viewH * scale) / 2;
-  const tx = (x: number): number => offX + (x - view.minX) * scale;
-  const ty = (y: number): number => H - (offY + (y - view.minY) * scale); // flip y (up is positive)
+  const { tx, ty } = viewTransform(view, W, H, pad);
 
   // posited reference frame (origin + axes) — the anchor for frame-stamped measurements. Inert in
   // v1 geometry (frame ∥ page) but drawn so it is explicit; it becomes load-bearing at M8/M9.
@@ -151,6 +178,13 @@ export function renderCanvas(
     ctx.fill();
     ctx.font = '10px ui-monospace, monospace';
     ctx.fillText('frame O', tx(ox) + 6, ty(oy) + 13);
+  }
+
+  if (opts.page) {
+    const p = opts.page;
+    ctx.strokeStyle = 'rgba(124,136,168,0.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(tx(p.x0), ty(p.y1), tx(p.x1) - tx(p.x0), ty(p.y0) - ty(p.y1));
   }
 
   ctx.lineCap = 'round';

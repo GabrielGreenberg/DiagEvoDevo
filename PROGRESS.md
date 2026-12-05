@@ -10,6 +10,28 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 1+2: tabs + Sandbox (2026-12-04, user request: "tabs for the different app functions… a sandbox where I can construct diagrams and see their score dynamically")
+Design doc (Claude Doc, project thread "Test scoring with sandbox and census"): tabs → sandbox →
+constraints/Relax → census → gallery, one PR per step. This step:
+- **Tabs** (`ui/tabs.ts` registry): Evolve · Sandbox · Library · Reference; active tab in the URL
+  hash. The Scoring panel is ONE element moved between Evolve and Sandbox (never cloned).
+  Library and Reference (explainer + glossary) moved off the Evolve side pane.
+- **Recipes** (`core/recipes.ts`): the named rival figures (bars, mirrored, floating, value-sorted,
+  mid-anchored, dot plot, spokes, dial, pile-up, nested rays, spiral) as FUNCTIONS of the data,
+  re-laid onto the finite page — the census candidate set. Fixtures untouched.
+- **Sandbox** (`ui/sandbox.ts` + pure `ui/sandboxModel.ts`): presets / random / "figure shown on
+  Evolve"; drag endpoints or bodies (`canvas.viewTransform` = exact inverse of the drawing);
+  coordinate table; undo/redo; page box drawn. Scores under the PENDING scoring setup (applies
+  immediately) with a term-by-term table vs the reference bars whose rows sum exactly to totals.
+- Adversarial: rows-sum-to-totals under every preset + everything-on; empty/garbage coordinate
+  input (caught a real bug: Number('') = 0 dragged the endpoint to the axis); hit-test priority;
+  transform round-trip; rivals stay on page for 30 datasets.
+- **FINDING / open question to user**: the origin-anchored reference bars (pinned pure
+  x-translation, reference.test.ts) span x 0…184 and pay **offPageInk ≈ 0.207** at the default
+  seed (total 1.402 vs 1.481 for the page-anchored layout). Compare the 2026-08-05 probe below:
+  compressing into [0, 92] with A at the origin scored best. Rivals' on-page test excludes bars
+  until the user decides.
+
 ### ✅ SCORING PANEL + BONUS REGISTRY (2026-12-04, user request: "the scoring has become obscure")
 User asked for intuitive control over the choices built into the score: core vs advanced
 sections, gated options (turn one off and its dependents disappear), decodable names, a

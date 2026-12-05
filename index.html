@@ -264,6 +264,38 @@
       .libstar:hover { border-color: var(--ord); color: var(--ord); }
       .libstar.on { color: var(--ord); border-color: rgba(242,166,90,0.4); }
       .libempty, .libnote { font-size: 10px; margin-top: 8px; }
+      /* TABS (2026-12-04): one per workbench function; the active tab's <main> is shown. */
+      .tabbar { display: flex; gap: 2px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+      .tabbar .tab {
+        background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+        padding: 7px 14px; color: var(--muted); font-size: 13px;
+      }
+      .tabbar .tab:hover { color: var(--ink); }
+      .tabbar .tab.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+      main[hidden] { display: none !important; }
+      .tabpage { overflow-y: auto; justify-content: center; }
+      .tabcol { width: min(760px, 100%); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+
+      /* SANDBOX tab: hand-built figure + live comparison with the bar chart. */
+      .sbxbar { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; flex-wrap: wrap; font-size: 12px; }
+      .sbxbar select { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; }
+      .sbxcanvas {
+        flex: 1; width: 100%; min-height: 0; border-radius: 10px; touch-action: none;
+        background: radial-gradient(1200px 600px at 30% 20%, #141824, #0d0f16);
+        border: 1px solid var(--line);
+      }
+      .sbxsummary { font-size: 13px; margin-bottom: 8px; }
+      .sbxterms { width: 100%; border-collapse: collapse; font-size: 11px; }
+      .sbxterms th { text-align: right; color: var(--muted); font-weight: 400; padding: 2px 4px; }
+      .sbxterms td { padding: 2px 4px; border-top: 1px solid var(--line); }
+      .sbxterms td.num { text-align: right; font-family: ui-monospace, monospace; }
+      .sbxterms td.neg { color: #ff7a7a; }
+      .sbxterms td.pos { color: var(--int); }
+      .sbxterms tr.sbxtotal td { font-weight: 600; }
+      .sbxnote { font-size: 10px; margin-top: 6px; }
+      .sbxcoordtable { width: 100%; font-size: 11px; margin-top: 6px; }
+      .sbxcoordtable th { color: var(--muted); font-weight: 400; }
+      .sbxcoordtable input { width: 100%; }
     </style>
   </head>
   <body>

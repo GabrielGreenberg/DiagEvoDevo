@@ -23,6 +23,7 @@ import { seedToDataSet } from '../core/data';
 import { seedToFigure } from '../core/figure';
 import { pageGoldenBarChart } from '../core/fixtures';
 import { scoreExact } from '../core/score';
+import { applyScoringValues, SCORING_PRESETS } from '../scoringOptions';
 import { allCarriers } from '../core/measurements/registry';
 import { REFERENCE_ID } from './reference';
 import { makeFakeSession, type FakeSession, type FakeSessionOptions } from './fixtures';
@@ -1223,5 +1224,103 @@ describe('app: optimizer selection (basin hop as a next-session factory switch)'
     (first.root.querySelector('.chip[data-om="basinhop"]') as HTMLElement).click();
     const second = mountWithHopSpy(); // fresh app, same storage
     expect(second.hopCalls.length).toBe(1); // initial session already uses the hop factory
+  });
+});
+
+describe('app: tabs and the sandbox (2026-12-04 workbench design)', () => {
+  const tabBtn = (root: HTMLElement, id: string): HTMLButtonElement =>
+    q<HTMLButtonElement>(root, `[data-tab-btn="${id}"]`);
+  const section = (root: HTMLElement, id: string): HTMLElement => q<HTMLElement>(root, `main[data-tab="${id}"]`);
+  const sandboxTotal = (root: HTMLElement): string =>
+    q<HTMLElement>(root, '.sbxterms tr[data-key="total"] td.num').textContent!;
+
+  beforeEach(() => history.replaceState(null, '', '#'));
+
+  it('renders one tab per registry entry; Evolve is shown by default and the others hidden', () => {
+    const { root } = mount();
+    expect([...root.querySelectorAll<HTMLElement>('[data-tab-btn]')].map((b) => b.dataset.tabBtn)).toEqual([
+      'evolve',
+      'sandbox',
+      'library',
+      'reference',
+    ]);
+    expect(section(root, 'evolve').hidden).toBe(false);
+    for (const id of ['sandbox', 'library', 'reference']) expect(section(root, id).hidden).toBe(true);
+    expect(tabBtn(root, 'evolve').classList.contains('active')).toBe(true);
+    root.remove();
+  });
+
+  it('switching shows exactly one tab, records it in the URL hash, and a fresh mount restores it', () => {
+    const { root } = mount();
+    tabBtn(root, 'library').click();
+    expect(section(root, 'library').hidden).toBe(false);
+    expect(section(root, 'evolve').hidden).toBe(true);
+    expect(location.hash).toBe('#library');
+    root.remove();
+    const again = mount(); // "reload"
+    expect(section(again.root, 'library').hidden).toBe(false);
+    again.root.remove();
+  });
+
+  it('the ONE scoring panel moves to the sandbox and back (same element, never cloned)', () => {
+    const { root } = mount();
+    const panel = q<HTMLElement>(root, '#scoringpanel');
+    expect(section(root, 'evolve').contains(panel)).toBe(true);
+    tabBtn(root, 'sandbox').click();
+    expect(section(root, 'sandbox').contains(panel)).toBe(true);
+    expect(root.querySelectorAll('#scoringpanel').length).toBe(1);
+    tabBtn(root, 'evolve').click();
+    expect(section(root, 'evolve').contains(panel)).toBe(true);
+    expect(q<HTMLElement>(root, '#scoringpanel')).toBe(panel);
+    root.remove();
+  });
+
+  it('the sandbox starts from the reference bars and reads level with them', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    expect(q<HTMLElement>(root, '.sbxsummary').textContent).toBe('Level with the bar chart.');
+    expect(q<HTMLElement>(root, '.sbxterms tr[data-key="total"] td:last-child').textContent).toBe('+0.000');
+    root.remove();
+  });
+
+  it('a scoring preset change re-scores the sandbox immediately (pending setup, no new run needed)', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    const before = sandboxTotal(root);
+    q<HTMLButtonElement>(root, '[data-preset="neutral"]').click();
+    const after = sandboxTotal(root);
+    expect(after).not.toBe(before);
+    // and the sandbox's number is the exact score of the bars under the NEUTRAL setup
+    const neutral = applyScoringValues(config, SCORING_PRESETS.find((p) => p.id === 'neutral')!.values);
+    const d = seedToDataSet(config.seeds.data);
+    const want = scoreExact(pageGoldenBarChart(d, neutral, 1, neutral.ui.referenceAnchor), d, neutral).total;
+    expect(after).toBe(`+${want.toFixed(3)}`);
+    root.remove();
+  });
+
+  it('a typed coordinate re-scores; a non-number is ignored (no NaN reaches the score)', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    const before = sandboxTotal(root);
+    const input = q<HTMLInputElement>(root, 'input.sbxcoord[data-seg="3"][data-k="3"]');
+    input.value = 'abc';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(sandboxTotal(root)).toBe(before);
+    input.value = '5';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(sandboxTotal(root)).not.toBe(before);
+    expect(sandboxTotal(root)).not.toMatch(/NaN/);
+    q<HTMLButtonElement>(root, '.sbxundo').click();
+    expect(sandboxTotal(root)).toBe(before);
+    root.remove();
+  });
+
+  it('"Load" swaps in a rival recipe and the comparison names a term', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    q<HTMLSelectElement>(root, '.sbxstart').value = 'recipe:dot-plot';
+    q<HTMLButtonElement>(root, '.sbxload').click();
+    expect(q<HTMLElement>(root, '.sbxsummary').textContent).toMatch(/(below|above) the bar chart, mostly from /);
+    root.remove();
   });
 });

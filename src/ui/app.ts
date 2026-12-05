@@ -94,6 +94,8 @@ import { mountScoreExplainer, updateScoreExplainer } from './scoreExplainer';
 import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
 import { mountLibrary, updateLibrary, defaultLibraryFilter } from './libraryPanel';
+import { mountSandbox, type SandboxApi } from './sandbox';
+import { mountTabs, tabFromHash, type TabId } from './tabs';
 
 const randomSeed = (): number => Math.floor(Math.random() * 1_000_000) + 1;
 
@@ -133,22 +135,30 @@ export function startApp(
       <div class="title">Diagram Evolver <span class="muted">— random segments → a faithful diagram, by score alone</span></div>
       <div class="controls" id="controls"></div>
     </header>
-    <main class="main">
+    <nav class="tabbar" id="tabbar" role="tablist"></nav>
+    <main class="main" data-tab="evolve">
       <section class="figpane">
         <canvas id="figcanvas"></canvas>
         <div class="trajstrip" id="trajstrip"></div>
         <div class="caption muted" id="figcaption"></div>
       </section>
-      <aside class="sidepane">
+      <aside class="sidepane" id="evolveside">
         <div class="panel datapanel" id="datapanel"></div>
         <div class="panel readingspanel" id="readingspanel"></div>
         <div class="panel scoringpanel" id="scoringpanel"></div>
-        <div class="panel explainerpanel" id="explainerpanel"></div>
         <div class="panel optimizerpanel" id="optimizerpanel"></div>
-        <div class="panel glossarypanel" id="glossarypanel"></div>
         <div class="panel scorepanel" id="scorepanel"></div>
-        <div class="panel librarypanel" id="librarypanel"></div>
       </aside>
+    </main>
+    <main class="main" data-tab="sandbox" id="sandboxtab" hidden></main>
+    <main class="main tabpage" data-tab="library" hidden>
+      <div class="tabcol"><div class="panel librarypanel" id="librarypanel"></div></div>
+    </main>
+    <main class="main tabpage" data-tab="reference" hidden>
+      <div class="tabcol">
+        <div class="panel explainerpanel" id="explainerpanel"></div>
+        <div class="panel glossarypanel" id="glossarypanel"></div>
+      </div>
     </main>`;
 
   const canvas = root.querySelector('#figcanvas') as HTMLCanvasElement;
@@ -633,6 +643,61 @@ export function startApp(
     renderFrame();
     requestAnimationFrame(loop);
   }
+
+  // ── SANDBOX + TABS (2026-12-04 design doc: tabs, sandbox and bar-chart census) ─────────────
+  // The sandbox scores under the PENDING scoring setup (what the Scoring panel shows now), memoized
+  // on the store fields it is composed from so the sandbox's bars cache keys on a stable object.
+  let pendingCfgMemo: { key: readonly unknown[]; cfg: Config } | null = null;
+  const pendingCfg = (): Config => {
+    const s = store.get();
+    const key = [s.scoring, s.disabledCarriers, s.optimizer];
+    if (!pendingCfgMemo || key.some((k, i) => k !== pendingCfgMemo!.key[i])) {
+      pendingCfgMemo = {
+        key,
+        cfg: sessionCfg({ disabledCarriers: s.disabledCarriers, scoring: s.scoring, optimizer: s.optimizer }),
+      };
+    }
+    return pendingCfgMemo.cfg;
+  };
+  /** The figure the Evolve canvas is showing right now (loaded, reference, or the selection). */
+  const evolveFigure = (): Float64Array | null => {
+    const s = store.get();
+    if (s.loaded) return s.loaded.figure;
+    if (s.selectedId === REFERENCE_ID && reference) return reference.figure;
+    return s.session.detail(s.selectedId)?.figure ?? null;
+  };
+  const sandboxRoot = root.querySelector('#sandboxtab') as HTMLElement;
+  const sandbox: SandboxApi = mountSandbox(sandboxRoot, {
+    getData: () => liveData,
+    getCfg: pendingCfg,
+    getEvolveFigure: evolveFigure,
+  });
+  const sections = Object.fromEntries(
+    [...root.querySelectorAll<HTMLElement>('main[data-tab]')].map((el) => [el.dataset.tab, el]),
+  ) as Record<TabId, HTMLElement>;
+  const evolveSide = root.querySelector('#evolveside') as HTMLElement;
+  const sandboxSide = sandboxRoot.querySelector('.sidepane') as HTMLElement;
+  mountTabs(
+    root.querySelector('#tabbar') as HTMLElement,
+    sections,
+    [
+      {
+        // ONE Scoring panel, moved to whichever tab shows it (its state is the same object)
+        el: scoringRoot,
+        slots: {
+          evolve: { parent: evolveSide, before: optimizerRoot },
+          // after the comparison (the sandbox's headline), before the full score breakdown
+          sandbox: { parent: sandboxSide, before: sandboxSide.querySelector<HTMLElement>('.sbxscore') },
+        },
+      },
+    ],
+    (id) => {
+      if (id === 'sandbox') sandbox.refresh();
+    },
+    typeof location !== 'undefined' ? tabFromHash(location.hash) : 'evolve',
+  );
+  // a scoring / data change re-scores the sandbox (a no-op while its tab is hidden)
+  store.subscribe(() => sandbox.refresh());
 
   store.set({}); // first structural render
   renderFrame();
