@@ -669,6 +669,9 @@ export const config = {
     // so it can be compared against the evolved trajectories on any run. Display-only benchmark —
     // never steps, never Saved, never the ★ best. Set false to hide the cell entirely.
     showReferenceBars: true,
+    // Where the reference chart's first bar (A) stands: 'origin' slides the page golden right so A
+    // sits on the frame origin (user request 2026-12-04); 'page' is the original left-pad layout.
+    referenceAnchor: 'origin' as 'page' | 'origin',
     // The run LIBRARY panel (persistence/archive): rows rendered before the "showing X of Y —
     // refine filters" note. Each visible row paints a thumbnail canvas, so this bounds render
     // cost, never the archive itself (filters/sort always see every record).

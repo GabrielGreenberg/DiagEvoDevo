@@ -805,7 +805,7 @@ describe('app: look-based controls (aggregation-unit selector / inked-fraction t
       // the reference cell (grounded golden bars ink their own plumbs) shows the row + fractions
       q<HTMLElement>(root, '.refcell').dispatchEvent(new MouseEvent('click', { bubbles: true }));
       const d = seedToDataSet(config.seeds.data);
-      const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg);
+      const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg, 1, sessions[0]!.cfg.ui.referenceAnchor), d, sessions[0]!.cfg);
       expect(want.bonuses.inkedFraction!.total).toBeGreaterThan(0);
       const row = root.querySelector('.inkrow')!;
       expect(row).not.toBeNull();
@@ -1213,7 +1213,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
   /** The reference's expected displayed total: golden bars of the dataset, scored under cfg. */
   const refTotal = (dataSeed: number, cfg: Config = config): string => {
     const d = seedToDataSet(dataSeed);
-    return scoreExact(pageGoldenBarChart(d, cfg), d, cfg).total.toFixed(3);
+    return scoreExact(pageGoldenBarChart(d, cfg, 1, cfg.ui.referenceAnchor), d, cfg).total.toFixed(3);
   };
 
   it('renders FIRST with the "bars" badge (no status badge, no kind tag) and its exact total', () => {
@@ -1355,7 +1355,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     click(refCell(root));
     // the bonus row shows the exact weighted term of an independent rescoring under session cfg
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg).bonuses.coincidence;
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg, 1, sessions[0]!.cfg.ui.referenceAnchor), d, sessions[0]!.cfg).bonuses.coincidence;
     expect(want).toBeGreaterThan(0); // grounded vertical bars really earn the bonus
     const row = root.querySelector('.bonusrow')!;
     expect(row).not.toBeNull();
@@ -1382,7 +1382,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     expect(sessions[0]!.cfg.bonuses.coincidence.mode).toBe('weak'); // pref overrides the strong default
     click(refCell(root));
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg).bonuses.coincidence;
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg, 1, sessions[0]!.cfg.ui.referenceAnchor), d, sessions[0]!.cfg).bonuses.coincidence;
     expect(root.querySelector('.bonusrow')!.textContent).toContain('coincidence bonus (weak)');
     expect(root.querySelector('.bonusrow')!.textContent).toContain(`+${want.toFixed(3)}`);
     const salesLine = root.querySelectorAll('.scorepanel .coinline')[0]!;
@@ -1400,7 +1400,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     expect(root.querySelector('.bonusrow')!.textContent).toContain('coincidence bonus (strong)');
     // ground truth: the same figure rescored independently under the session cfg
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg);
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg, 1, sessions[0]!.cfg.ui.referenceAnchor), d, sessions[0]!.cfg);
     expect(root.querySelector('.bonusrow')!.textContent).toContain(
       `+${want.bonuses.coincidence.toFixed(3)}`,
     );

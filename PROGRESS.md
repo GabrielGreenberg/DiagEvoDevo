@@ -1198,6 +1198,13 @@ each closed only when its adversarial tests pass (see `ARCHITECTURE.md §Verific
       re-examine `w_ord/w_int/w_ratio`.
 
 ## Done this project
+- **Reference bars anchored at the origin (2026-12-04, user-directed).** The gallery's reference
+  bar chart slides right so item A stands on the frame origin: a pure x-translation of the page
+  golden (same k, spacing, baseline). `pageGoldenBarChart(..., anchor)` gains `'origin'`
+  (default stays `'page'`, so every pinned test/benchmark/accept figure is unchanged);
+  `config.ui.referenceAnchor = 'origin'` drives `ui/reference.ts`. Half the bars now extend past
+  the page's right edge, so the reference scores lower (seed 1: 1.481 → 1.402, off-page ink).
+  Tests: `src/ui/reference.test.ts`.
 - **Carrier toggles (2026-07-02, user-directed): readings on/off dashboard — exploration knob.**
   Turn individual distinct carriers (readings) off to explore what optima emerge without them
   (e.g. no mid points, no rise/run). Deepest layer: `config.carriers.disabled` (canonical ids;

@@ -28,10 +28,10 @@ export interface ReferenceView {
  * page-fitting fair benchmark, W3.1 2026-07-13; the loud layout is an off-page relic — grounded on
  * the frame axis, label-ordered x, heights ∝ value), scored with `scoreExact` under `cfg` — pass
  * the SESSION's snapshotted cfg so disabled readings and knobs apply exactly as they do to the
- * evolving trajectories.
+ * evolving trajectories. `cfg.ui.referenceAnchor` sets where bar A stands ('origin' by default).
  */
 export function buildReference(dataSeed: number, cfg: Config): ReferenceView {
   const data = seedToDataSet(dataSeed);
-  const figure = pageGoldenBarChart(data, cfg);
+  const figure = pageGoldenBarChart(data, cfg, 1, cfg.ui.referenceAnchor);
   return { figure, breakdown: scoreExact(figure, data, cfg) };
 }

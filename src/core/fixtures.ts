@@ -113,7 +113,20 @@ export function saturatedGoldenBarChart(
  *  fill the upper half and `sign: -1` gives the MIRRORED golden filling the lower half (both
  *  on-page: the reason the page is centered, user decision 2026-07-13). In-page salience has a
  *  shared ceiling set by the page (θ_len against the page span) — fair for every competitor. */
-export function pageGoldenBarChart(data: DataSet, cfg = config, sign: 1 | -1 = 1): Figure {
+export type GoldenAnchor = 'page' | 'origin';
+
+/**
+ * `anchor` places the first bar (item A): 'page' (default, every pinned test/benchmark) puts it
+ * at the page's left pad; 'origin' SLIDES the identical chart right so A stands on the frame
+ * origin (cfg.frame.origin x) — same k, same spacing, a pure x-translation (user request
+ * 2026-12-04, for the UI reference cell; see config.ui.referenceAnchor).
+ */
+export function pageGoldenBarChart(
+  data: DataSet,
+  cfg = config,
+  sign: 1 | -1 = 1,
+  anchor: GoldenAnchor = 'page',
+): Figure {
   const pb = cfg.pageBounds;
   const w = pb.x1 - pb.x0;
   const pad = 0.04 * w;
@@ -123,7 +136,7 @@ export function pageGoldenBarChart(data: DataSet, cfg = config, sign: 1 | -1 = 1
     k: sign * valueScale(data, 0.95 * span),
     baseline: 0,
     spacing,
-    x0: pb.x0 + pad,
+    x0: anchor === 'origin' ? cfg.frame.origin[0] : pb.x0 + pad,
   });
 }
 
