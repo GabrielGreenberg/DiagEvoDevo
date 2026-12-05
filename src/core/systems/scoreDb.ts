@@ -1,0 +1,232 @@
+// src/core/systems/scoreDb.ts
+//
+// THE SYSTEM SCORE DATABASE (user request 2026-12-05: "build up a broad database of system
+// (average) scores, so eventually I can toggle the various factors and see how it re-ranks the
+// systems … in principle even for the different weights … and globally select weight sets learned
+// for various ends").
+//
+// The score splits exactly into two kinds of dependence on the scoring setup:
+//
+//   • LINEAR weights — each bonus and penalty enters the total as weight × raw value:
+//         total = Σ_R relation(R) + Σ_b w_b · raw_b − Σ_p w_p · raw_p
+//     so storing the RAW values once lets ANY setting of these weights re-rank instantly.
+//   • STRUCTURAL settings — everything else that the static score reads (rung weights, tolerances,
+//     aggregation, which readings are on, …). Changing one changes the raw values themselves, so
+//     the database keeps one table per structural setup, keyed by its signature.
+//
+// Settings the static score never reads (the optimizer, annealing, seeds, the UI) are left out of
+// the signature, so toggling them never invalidates anything. Leaving something IN that does not
+// matter only costs a cache miss; leaving out something that matters would be a silent error, so
+// the exclusion list is explicit and short, and a test pins that the recombined total equals a
+// fresh scoreExact under random linear weights.
+
+import type { Config } from '../../config';
+import type { DataSet } from '../data';
+import { seedToDataSet } from '../data';
+import type { Figure } from '../figure';
+import { BONUSES } from '../bonuses/registry';
+import { PENALTIES } from '../penalties/registry';
+import { scoreExact, type Breakdown } from '../score';
+import type { RepSystem } from './system';
+
+/** The linear weights, by stable key ('bonus:coincidence', 'pen:offPageInk', …). */
+export type LinearWeights = Record<string, number>;
+
+/** One system on one dataset, unweighted: the relation aggregates and every bonus/penalty raw. */
+export interface RawTerms {
+  rel: Record<string, number>;
+  raw: Record<string, number>;
+}
+
+/** The keys of every linear weight, in display order. */
+export const LINEAR_KEYS: readonly string[] = [...BONUSES.map((b) => `bonus:${b.name}`), ...PENALTIES.map((p) => `pen:${p.name}`)];
+
+export function linearWeights(cfg: Config): LinearWeights {
+  const w: LinearWeights = {};
+  for (const b of BONUSES) w[`bonus:${b.name}`] = b.weight(cfg);
+  for (const p of PENALTIES) w[`pen:${p.name}`] = p.weight(cfg);
+  return w;
+}
+
+/** A copy of cfg with the linear weights replaced (unknown keys ignored). */
+export function withLinearWeights(cfg: Config, w: LinearWeights): Config {
+  const c = structuredClone(cfg);
+  for (const [k, v] of Object.entries(w)) {
+    if (!Number.isFinite(v)) continue;
+    if (k === 'bonus:coincidence') c.bonuses.coincidence.weight = v;
+    else if (k === 'bonus:inkedFraction') c.bonuses.inkedFraction.weight = v;
+    else if (k.startsWith('pen:') && k.slice(4) in c.penalties) (c.penalties as Record<string, unknown>)[k.slice(4)] = v;
+  }
+  return c;
+}
+
+/** The setup the database scores under: cfg with every linear weight switched on (1), so every
+ *  raw value is actually computed (a bonus at weight 0 is skipped, the house convention). */
+export function dbScoringCfg(cfg: Config): Config {
+  return withLinearWeights(cfg, Object.fromEntries(LINEAR_KEYS.map((k) => [k, 1])));
+}
+
+/** Top-level config blocks the STATIC score never reads (optimizer, schedules, seeds, UI). */
+const NON_SCORING = new Set([
+  'anneal',
+  'adam',
+  'evolve',
+  'converge',
+  'figureInit',
+  'seeds',
+  'gradcheck',
+  'diagnose',
+  'lbfgs',
+  'basinhop',
+  'optimizer',
+  'stepsPerFrame',
+  'ui',
+]);
+
+/** The structural signature: everything the static score (and a system's redraw) reads, except
+ *  the linear weights. Two setups with equal signatures produce identical RawTerms. */
+export function structuralSignature(cfg: Config): string {
+  const c = dbScoringCfg(cfg) as unknown as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  for (const k of Object.keys(c).sort()) if (!NON_SCORING.has(k)) kept[k] = c[k];
+  // the census size is a UI default, not part of what a score means
+  if (kept.systems) kept.systems = { ...(kept.systems as Record<string, unknown>), censusDatasets: undefined };
+  const json = JSON.stringify(kept, (_k, v: unknown) => (v instanceof Float64Array ? Array.from(v) : v));
+  let h = 5381;
+  for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+/** Split a breakdown scored under dbScoringCfg into unweighted parts. */
+export function rawTermsOf(bd: Breakdown): RawTerms {
+  const rel: Record<string, number> = {};
+  for (const r of bd.relations) rel[r.key] = r.aggregated;
+  const raw: Record<string, number> = {};
+  raw['bonus:coincidence'] = bd.bonuses.relationCoin.reduce((a, r) => a + r.value, 0);
+  raw['bonus:inkedFraction'] = bd.bonuses.inkedFraction ? bd.bonuses.inkedFraction.relations.reduce((a, r) => a + r.value, 0) : 0;
+  for (const p of bd.penalties) raw[`pen:${p.name}`] = p.value;
+  return { rel, raw };
+}
+
+/** The total under linear weights w (exactly Breakdown.total under withLinearWeights(cfg, w)). */
+export function recombine(t: RawTerms, w: LinearWeights): number {
+  let s = 0;
+  for (const v of Object.values(t.rel)) s += v;
+  for (const [k, v] of Object.entries(t.raw)) {
+    const wk = w[k] ?? 0;
+    if (wk === 0) continue;
+    s += k.startsWith('pen:') ? -wk * v : wk * v;
+  }
+  return s;
+}
+
+/** Score one system on one dataset for the database. */
+export function rawTermsFor(fig: Figure, data: DataSet, cfg: Config): RawTerms {
+  return rawTermsOf(scoreExact(fig, data, dbScoringCfg(cfg)));
+}
+
+// ── the database ───────────────────────────────────────────────────────────────
+
+export interface SetupTable {
+  signature: string;
+  /** When the table was started (ms). */
+  createdAt: number;
+  /** systemId → data seed → raw terms. */
+  entries: Record<string, Record<string, RawTerms>>;
+}
+
+export interface ScoreDbData {
+  version: 1;
+  setups: Record<string, SetupTable>;
+}
+
+export const emptyDb = (): ScoreDbData => ({ version: 1, setups: {} });
+
+export interface RankRow {
+  systemId: string;
+  name: string;
+  /** Datasets this system has entries for (of those asked). */
+  n: number;
+  mean: number;
+  sd: number;
+  /** Fraction of the COMMON datasets on which this system scores highest. */
+  winRate: number;
+}
+
+/** Datasets missing for each system under the setup (what a fill must compute). */
+export function missing(db: ScoreDbData, cfg: Config, systems: readonly RepSystem[], seeds: readonly number[]): { system: RepSystem; seed: number }[] {
+  const t = db.setups[structuralSignature(cfg)];
+  const out: { system: RepSystem; seed: number }[] = [];
+  for (const s of systems) for (const seed of seeds) if (!t?.entries[s.id]?.[seed]) out.push({ system: s, seed });
+  return out;
+}
+
+/**
+ * Fill the database for (systems × seeds) under cfg's structural setup, yielding progress. Only
+ * missing cells are computed; existing ones are reused (so the database only ever grows).
+ */
+export function* fillSteps(
+  db: ScoreDbData,
+  cfg: Config,
+  systems: readonly RepSystem[],
+  seeds: readonly number[],
+  now: () => number = Date.now,
+): Generator<{ done: number; total: number }, void, void> {
+  const sig = structuralSignature(cfg);
+  const todo = missing(db, cfg, systems, seeds);
+  const table = (db.setups[sig] ??= { signature: sig, createdAt: now(), entries: {} });
+  const data = new Map<number, DataSet>();
+  let done = 0;
+  for (const { system, seed } of todo) {
+    let d = data.get(seed);
+    if (!d) data.set(seed, (d = seedToDataSet(seed, cfg)));
+    const fig = system.realize(d, cfg);
+    (table.entries[system.id] ??= {})[seed] = rawTermsFor(fig, d, cfg);
+    yield { done: ++done, total: todo.length };
+  }
+}
+
+/** Rank systems from the database under cfg (its structural setup AND its linear weights, or the
+ *  override `w`). Systems with no entries are left out. */
+export function rank(
+  db: ScoreDbData,
+  cfg: Config,
+  systems: readonly RepSystem[],
+  seeds: readonly number[],
+  w: LinearWeights = linearWeights(cfg),
+): RankRow[] {
+  const t = db.setups[structuralSignature(cfg)];
+  if (!t) return [];
+  const totals = new Map<string, Map<number, number>>();
+  for (const s of systems) {
+    const m = new Map<number, number>();
+    for (const seed of seeds) {
+      const r = t.entries[s.id]?.[seed];
+      if (r) m.set(seed, recombine(r, w));
+    }
+    if (m.size) totals.set(s.id, m);
+  }
+  const ids = [...totals.keys()];
+  const common = seeds.filter((seed) => ids.every((id) => totals.get(id)!.has(seed)));
+  const wins = new Map(ids.map((id) => [id, 0]));
+  for (const seed of common) {
+    let best = ids[0]!;
+    for (const id of ids) if (totals.get(id)!.get(seed)! > totals.get(best)!.get(seed)!) best = id;
+    wins.set(best, wins.get(best)! + 1);
+  }
+  return ids
+    .map((id) => {
+      const v = [...totals.get(id)!.values()];
+      const mean = v.reduce((a, b) => a + b, 0) / v.length;
+      const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length);
+      return {
+        systemId: id,
+        name: systems.find((s) => s.id === id)!.name,
+        n: v.length,
+        mean,
+        sd,
+        winRate: common.length ? wins.get(id)! / common.length : 0,
+      };
+    })
+    .sort((a, b) => b.mean - a.mean || a.systemId.localeCompare(b.systemId));
+}

@@ -10,6 +10,27 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 5: system score database + weight sets (2026-12-05)
+User ask: a broad database of system average scores on the Systems tab, so toggling factors
+re-ranks the systems, in principle per weight too, with globally selectable weight sets "learned
+for various ends".
+- `core/systems/scoreDb.ts`: the score splits EXACTLY into linear weights (each bonus/penalty =
+  weight × raw) and structural settings. The database stores RAW terms (scored with every linear
+  weight on) per (structural signature, system, data seed); `recombine` gives the total under any
+  linear weights, and `rank` the ranking. The structural signature excludes only blocks the static
+  score never reads (optimizer, anneal, seeds, UI) and the census size. A test pins recombined =
+  scoreExact to 1e-9 for every built-in × preset × random weights.
+- `persistence/scoreDb.ts`: a compact localStorage form (term keys once, cells as arrays). On quota
+  it drops the OLDEST setups; export/import merges without overwriting.
+- Systems tab Rankings panel: background fill for the current setup and every weight set; a weight
+  toggle re-ranks instantly; a "Default" rank column; "Ranks under each weight set" matrix; the
+  Scoring panel now also lives on the Systems tab.
+- `src/weightSets.ts`: a weight set IS a scoring preset (built-ins = Default, Neutral) plus saved /
+  learned ones (`persistence/weightSets.ts`). Scoring panel: "＋ save as…" (inline name), user
+  chips with ×, and a dashed chip for learned sets. Selecting a set applies it globally.
+- Finding: with the agreement bonus off (otherwise Default), mirrored bars outrank bars on the mean
+  over 50 datasets. The bars' lead rests on the agreement bonus.
+
 ### ✅ WORKBENCH step 4: extract, idealize, redraw; systems in every tab (2026-12-05)
 User framing: extract the clean system from an instance by zeroing out weak contributions, then
 evolve from there; a system = correspondences (with strength and SCALE) + constants (+ identities).

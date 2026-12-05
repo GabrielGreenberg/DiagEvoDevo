@@ -46,7 +46,6 @@ import {
   completeValues,
   defaultScoringValues,
   readScoringValues,
-  SCORING_PRESETS,
   type ScoringValues,
 } from '../scoringOptions';
 import { seedToDataSet } from '../core/data';
@@ -95,6 +94,8 @@ import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
 import { mountLibrary, updateLibrary, defaultLibraryFilter } from './libraryPanel';
 import { mountSandbox, type SandboxApi } from './sandbox';
+import { BUILTIN_WEIGHT_SETS, makeWeightSet, type WeightSet } from '../weightSets';
+import { loadWeightSets, saveWeightSets } from '../persistence/weightSets';
 import { createSystemLibrary } from './systemLibrary';
 import { mountSystemsTab } from './systemsTab';
 import { mountCompetitionTab } from './competitionTab';
@@ -490,12 +491,23 @@ export function startApp(
     saveScoringValues(next); // persist FIRST: survives Reset, new seeds, and reloads
     store.set({ scoring: next }); // pending only — the live session is untouched
   };
+  // WEIGHT SETS: the built-in presets + the user's saved / learned sets (src/weightSets.ts), one
+  // list shared by the Scoring panel (select / save / delete) and the Systems tab (rank under each)
+  let userSets: WeightSet[] = loadWeightSets();
+  const allWeightSets = (): readonly WeightSet[] => [...BUILTIN_WEIGHT_SETS, ...userSets];
+  const setUserSets = (next: WeightSet[]): void => {
+    userSets = next;
+    saveWeightSets(userSets);
+    store.set({}); // re-render the panel chips and the rankings
+  };
   mountScoringPanel(scoringRoot, {
     onSetValue: (id, value) => setScoring(completeValues({ ...store.get().scoring, [id]: value })),
     onApplyPreset: (presetId) => {
-      const preset = SCORING_PRESETS.find((p) => p.id === presetId);
-      if (preset) setScoring(preset.values);
+      const set = allWeightSets().find((p) => p.id === presetId);
+      if (set) setScoring(completeValues(set.values));
     },
+    onSaveWeightSet: (label) => setUserSets([...userSets, makeWeightSet(label, store.get().scoring)]),
+    onDeleteWeightSet: (id) => setUserSets(userSets.filter((w) => w.id !== id)),
   });
   mountScoringDiagram(scoringRoot); // picture key for the options (after the panel exists)
   mountScoreExplainer(explainerRoot);
@@ -536,7 +548,7 @@ export function startApp(
     });
     // pending = the stored values; live = read back from the SESSION's snapshotted cfg
     const liveScoring = readScoringValues(s.session.cfg);
-    updateScoringPanel(scoringRoot, { pending: s.scoring, live: liveScoring });
+    updateScoringPanel(scoringRoot, { pending: s.scoring, live: liveScoring, sets: allWeightSets() });
     updateScoreExplainer(explainerRoot, liveScoring);
     updateOptimizerPod(optimizerRoot, {
       pending: s.optimizer,
@@ -691,6 +703,11 @@ export function startApp(
       selectTab('sandbox');
     },
     library,
+    getWeightSets: () => allWeightSets(),
+    cfgForValues: (values) => {
+      const st = store.get();
+      return sessionCfg({ disabledCarriers: st.disabledCarriers, scoring: completeValues(values), optimizer: st.optimizer });
+    },
   });
   const competitionTab = mountCompetitionTab(root.querySelector('#competitiontab') as HTMLElement, {
     getData: () => liveData,
@@ -713,6 +730,7 @@ export function startApp(
   ) as Record<TabId, HTMLElement>;
   const evolveSide = root.querySelector('#evolveside') as HTMLElement;
   const sandboxSide = sandboxRoot.querySelector('.sidepane') as HTMLElement;
+  const systemsSide = root.querySelector('#systemstab .sidepane') as HTMLElement;
   const tabs = mountTabs(
     root.querySelector('#tabbar') as HTMLElement,
     sections,
@@ -724,6 +742,8 @@ export function startApp(
           evolve: { parent: evolveSide, before: optimizerRoot },
           // after the comparison (the sandbox's headline), before the full score breakdown
           sandbox: { parent: sandboxSide, before: sandboxSide.querySelector<HTMLElement>('.sbxscore') },
+          // under the Rankings, so toggling an option re-ranks the systems right above it
+          systems: { parent: systemsSide, before: systemsSide.querySelector<HTMLElement>('.syscensus') },
         },
       },
     ],

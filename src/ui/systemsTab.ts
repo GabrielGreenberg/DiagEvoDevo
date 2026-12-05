@@ -11,6 +11,10 @@
 // will read evolved figures — never hand-written.
 
 import type { Config } from '../config';
+import type { ScoringValues } from '../scoringOptions';
+import type { WeightSet } from '../weightSets';
+import { fillSteps, missing, rank, structuralSignature, type RankRow } from '../core/systems/scoreDb';
+import { loadScoreDb, saveScoreDb, exportScoreDb, importScoreDb } from '../persistence/scoreDb';
 import type { DataSet } from '../core/data';
 import type { Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
@@ -26,6 +30,10 @@ export interface SystemsDeps {
   getCfg(): Config;
   openInSandbox(f: Figure): void;
   library: SystemLibrary;
+  /** Every weight set (built-in presets first). The Rankings show a column per set. */
+  getWeightSets(): readonly WeightSet[];
+  /** The full scoring setup a set of values stands for (with the readings currently in use). */
+  cfgForValues(values: ScoringValues): Config;
 }
 
 export interface SystemsApi {
@@ -54,6 +62,17 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
       <div class="sysgrid"></div>
     </section>
     <aside class="sidepane">
+      <div class="panel sysrank">
+        <h3>Rankings</h3>
+        <div class="muted sysrankinfo"></div>
+        <table class="sbxterms sysranktable"><thead><tr><th>#</th><th></th><th>mean score</th><th>spread</th><th>wins</th><th title="rank under the Default scoring setup">Default</th></tr></thead><tbody></tbody></table>
+        <div class="muted sysnote2">Every system's average over the datasets below, from the score database. Change any scoring option (here or on another tab) and the ranking updates: weights re-rank at once; other options are scored once in the background and kept.</div>
+        <details class="sysbysets"><summary class="muted">Ranks under each weight set</summary>
+          <div class="muted sysnote2">Rank of each system under every weight set (hover a rank for its mean score). Save weight sets from the Scoring panel's “save as…”.</div>
+          <div class="syswide"><table class="sbxterms syssettable"><thead></thead><tbody></tbody></table></div>
+        </details>
+        <div class="sysrankbtns"><button class="sysdbexport" title="Download the whole score database as a JSON file">Export database</button> <label class="sysdbimportlbl"><span class="filebtn">Import…</span><input type="file" accept=".json,application/json" class="sysdbimport" hidden></label></div>
+      </div>
       <div class="panel syscensus">
         <h3>Compare across datasets</h3>
         <div class="sysctl">
@@ -71,6 +90,10 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
   const runBtn = root.querySelector('.sysrun') as HTMLButtonElement;
   const progress = root.querySelector('.sysprogress') as HTMLElement;
   const result = root.querySelector('.sysresult') as HTMLElement;
+  const rankInfo = root.querySelector('.sysrankinfo') as HTMLElement;
+  const rankBody = root.querySelector('.sysranktable tbody') as HTMLElement;
+  const setHead = root.querySelector('.syssettable thead') as HTMLElement;
+  const setBody = root.querySelector('.syssettable tbody') as HTMLElement;
   nInput.value = String(deps.getCfg().systems.censusDatasets);
 
   // per-(system, data, cfg) description cache: re-extract only when the data or setup changes
@@ -195,9 +218,133 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
     tick();
   });
 
+  // ── rankings from the score database ────────────────────────────────────────────
+  const db = loadScoreDb();
+  // setups per weight set, memoized on the set list and the base setup they inherit readings from
+  let setCfgMemo: { sets: readonly WeightSet[]; base: Config; cfgs: Config[] } | null = null;
+  const setCfgs = (): { set: WeightSet; cfg: Config }[] => {
+    const sets = deps.getWeightSets();
+    const base = deps.getCfg();
+    const same = setCfgMemo && setCfgMemo.base === base && setCfgMemo.sets.length === sets.length && setCfgMemo.sets.every((w, i) => w === sets[i]);
+    if (!same) setCfgMemo = { sets, base, cfgs: sets.map((w) => deps.cfgForValues(w.values)) };
+    return sets.map((set, i) => ({ set, cfg: setCfgMemo!.cfgs[i]! }));
+  };
+  const defaultCfg = (): Config => setCfgs().find((x) => x.set.id === 'default')?.cfg ?? deps.getCfg();
+  let filling: { sig: string; token: number } | null = null;
+  let fillToken = 0;
+  const seedsNow = (): number[] => defaultSeeds(Math.max(1, Math.min(1000, Math.round(Number(nInput.value) || 1))));
+
+  function renderRanking(): void {
+    const cfg = deps.getCfg();
+    const seeds = seedsNow();
+    const rows: RankRow[] = rank(db, cfg, systems, seeds);
+    const defRank = new Map(rank(db, defaultCfg(), systems, seeds).map((r, i) => [r.systemId, i + 1]));
+    const todo = missing(db, cfg, systems, seeds).length;
+    const total = systems.length * seeds.length;
+    const nSetups = Object.keys(db.setups).length;
+    rankInfo.textContent =
+      `${total - todo} of ${total} results stored for this scoring setup (${systems.length} systems × ${seeds.length} datasets)` +
+      (filling ? ', scoring the rest…' : '.') +
+      ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.`;
+    rankBody.innerHTML = rows
+      .map((r, i) => {
+        const d = defRank.get(r.systemId);
+        const move = d === undefined ? '' : d === i + 1 ? `${d}` : `${d} <span class="${d > i + 1 ? 'pos' : 'neg'}">${d > i + 1 ? '▲' : '▼'}</span>`;
+        return `<tr${r.systemId === 'bars' ? ' class="sysbaseline"' : ''}><td class="num">${i + 1}</td><td>${esc(r.name)}${r.n < seeds.length ? ` <span class="muted">(${r.n})</span>` : ''}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num">±${r.sd.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td></tr>`;
+      })
+      .join('');
+    // one column per weight set: the rank of each system under it (rows in the current order)
+    const cols = setCfgs().map(({ set, cfg: c }) => ({ set, rows: rank(db, c, systems, seeds) }));
+    setHead.innerHTML = `<tr><th></th>${cols.map((c) => `<th title="${esc(c.set.help)}">${esc(c.set.label)}</th>`).join('')}</tr>`;
+    setBody.innerHTML = rows
+      .map((r) => {
+        const cells = cols
+          .map((c) => {
+            const i = c.rows.findIndex((x) => x.systemId === r.systemId);
+            return i < 0 ? '<td class="num muted">…</td>' : `<td class="num" title="mean ${c.rows[i]!.mean.toFixed(3)}">${i + 1}</td>`;
+          })
+          .join('');
+        return `<tr${r.systemId === 'bars' ? ' class="sysbaseline"' : ''}><td>${esc(r.name)}</td>${cells}</tr>`;
+      })
+      .join('');
+  }
+
+  /** Score whatever this setup (and the Default reference) is missing, in slices. */
+  function ensureFilled(): void {
+    const cfg = deps.getCfg();
+    const sig = structuralSignature(cfg);
+    if (filling?.sig === sig) return;
+    const seeds = seedsNow();
+    // the current setup first, then every weight set's (distinct structural setups only)
+    const seen = new Set<string>();
+    const jobs = [cfg, ...setCfgs().map((x) => x.cfg)].filter((c) => {
+      const k = structuralSignature(c);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return missing(db, c, systems, seeds).length > 0;
+    });
+    if (!jobs.length) {
+      filling = null;
+      return;
+    }
+    const token = ++fillToken;
+    filling = { sig, token };
+    const gens = jobs.map((c) => fillSteps(db, c, systems, seeds));
+    let lastSave = Date.now();
+    const tick = (): void => {
+      if (token !== fillToken) return;
+      const t0 = Date.now();
+      while (gens.length && Date.now() - t0 < 30) if (gens[0]!.next().done) gens.shift();
+      if (Date.now() - lastSave > 3000) {
+        saveScoreDb(db);
+        lastSave = Date.now();
+      }
+      if (!gens.length) {
+        filling = null;
+        saveScoreDb(db);
+        ensureFilled(); // systems added (or seeds raised) while this fill ran
+      }
+      if (root.isConnected && !root.hidden) renderRanking();
+      if (gens.length) setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
+  }
+
+  root.querySelector('.sysdbexport')!.addEventListener('click', () => {
+    const blob = new Blob([exportScoreDb(db)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'diagram-evolver-score-database.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  root.querySelector('.sysdbimport')!.addEventListener('change', (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    void file.text().then((txt) => {
+      try {
+        const added = importScoreDb(db, txt);
+        saveScoreDb(db);
+        rankInfo.textContent = `Imported ${added} results.`;
+        renderRanking();
+      } catch {
+        rankInfo.textContent = 'That file is not a score database.';
+      }
+    });
+  });
+  nInput.addEventListener('change', () => render());
+
   function render(): void {
     if (!root.isConnected || root.hidden) return;
     renderCards();
+    // a NEW setup cancels a fill running for an older one; the database keeps what it finished
+    if (filling && filling.sig !== structuralSignature(deps.getCfg())) {
+      fillToken++;
+      filling = null;
+      saveScoreDb(db);
+    }
+    ensureFilled();
+    renderRanking();
   }
   render();
   return { refresh: render };

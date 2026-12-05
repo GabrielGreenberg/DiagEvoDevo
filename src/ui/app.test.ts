@@ -1585,3 +1585,125 @@ describe('app: systems from figures (read, idealize, relax, save)', () => {
     root.remove();
   });
 });
+
+describe('app: the score database (Systems tab rankings)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+    localStorage.removeItem('diagram-evolver:scoredb');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+  const fewDatasets = (root: HTMLElement): void => {
+    const n = q<HTMLInputElement>(root, '.sysn');
+    n.value = '3';
+    n.dispatchEvent(new Event('change'));
+  };
+  const info = (root: HTMLElement): string => q<HTMLElement>(root, '.sysrankinfo').textContent!;
+  const means = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.sysranktable tbody tr')].map((r) => r.children[2]!.textContent!);
+  const full = (n: number) => new RegExp(`^${n} of ${n} results stored`);
+
+  it('fills in the background, ranks every system, and the Scoring panel sits right under it', async () => {
+    const { root } = mount();
+    open(root);
+    fewDatasets(root);
+    const n = BUILTIN_SYSTEMS.length * 3;
+    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
+    const names = [...root.querySelectorAll<HTMLElement>('.sysranktable tbody tr td:nth-child(2)')].map((t) => t.textContent);
+    expect(names.length).toBe(BUILTIN_SYSTEMS.length);
+    expect(names[0]).toBe('Bar chart');
+    expect(q<HTMLElement>(root, '#systemstab .sidepane').contains(q<HTMLElement>(root, '#scoringpanel'))).toBe(true);
+    root.remove();
+  }, 60000);
+
+  it('a weight toggle re-ranks AT ONCE from stored terms (nothing to rescore)', async () => {
+    const { root } = mount();
+    open(root);
+    fewDatasets(root);
+    const n = BUILTIN_SYSTEMS.length * 3;
+    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
+    const before = means(root);
+    q<HTMLButtonElement>(root, '#systemstab .sctoggle[data-opt="agreement"]').click();
+    expect(info(root)).toMatch(full(n)); // same structural setup: everything already stored
+    expect(means(root)).not.toEqual(before);
+    root.remove();
+  }, 60000);
+
+  it('a structural change is scored once in the background, then kept across a reload', async () => {
+    const { root } = mount();
+    open(root);
+    fewDatasets(root);
+    const n = BUILTIN_SYSTEMS.length * 3;
+    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
+    q<HTMLButtonElement>(root, '#systemstab [data-preset="neutral"]').click();
+    expect(info(root)).not.toMatch(full(n));
+    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
+    expect(info(root)).toMatch(/holds 2 scoring setups/);
+    root.remove();
+    const again = mount();
+    open(again.root);
+    fewDatasets(again.root);
+    expect(info(again.root)).toMatch(full(n)); // straight from the stored database
+    again.root.remove();
+  }, 90000);
+});
+
+describe('app: weight sets (save, select globally, rank under each)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:weightsets');
+    localStorage.removeItem('diagram-evolver:scoredb');
+    localStorage.removeItem('diagram-evolver:systems');
+  });
+  const save = (root: HTMLElement, name: string): void => {
+    q<HTMLButtonElement>(root, '#scoringpanel .scsave').click();
+    q<HTMLInputElement>(root, '#scoringpanel .scsavename').value = name;
+    q<HTMLButtonElement>(root, '#scoringpanel .scsaveok').click();
+  };
+
+  it('saves the current setup as a named chip that is selected, survives a reload, re-applies, and deletes', () => {
+    const { root } = mount();
+    q<HTMLButtonElement>(root, '#scoringpanel .sctoggle[data-opt="agreement"]').click(); // now "custom"
+    expect(q<HTMLElement>(root, '#scoringpanel [data-sc="custom"]').hidden).toBe(false);
+    save(root, 'no agreement');
+    const chip = [...root.querySelectorAll<HTMLElement>('#scoringpanel .scuser')].find((c) => c.textContent!.includes('no agreement'))!;
+    expect(chip.classList.contains('sel')).toBe(true);
+    expect(q<HTMLElement>(root, '#scoringpanel [data-sc="custom"]').hidden).toBe(true);
+    // switch to Default, then re-apply the saved set by clicking its chip
+    q<HTMLButtonElement>(root, '#scoringpanel [data-preset="default"]').click();
+    expect(q<HTMLElement>(root, '#scoringpanel .sctoggle[data-opt="agreement"]').textContent).toBe('on');
+    root.remove();
+    const again = mount();
+    const chip2 = [...again.root.querySelectorAll<HTMLElement>('#scoringpanel .scuser')].find((c) => c.textContent!.includes('no agreement'))!;
+    expect(chip2).toBeDefined();
+    chip2.click();
+    expect(q<HTMLElement>(again.root, '#scoringpanel .sctoggle[data-opt="agreement"]').textContent).toBe('off');
+    q<HTMLButtonElement>(again.root, '#scoringpanel .scdel').click();
+    expect(again.root.querySelectorAll('#scoringpanel .scuser').length).toBe(0);
+    again.root.remove();
+  });
+
+  it('the Rankings show a column per weight set, filled from the database', async () => {
+    const { root } = mount();
+    q<HTMLButtonElement>(root, '#scoringpanel [data-preset="neutral"]').click();
+    save(root, 'my neutral');
+    q<HTMLButtonElement>(root, '#scoringpanel [data-preset="default"]').click();
+    q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+    const n = q<HTMLInputElement>(root, '.sysn');
+    n.value = '2';
+    n.dispatchEvent(new Event('change'));
+    const heads = [...root.querySelectorAll<HTMLElement>('.syssettable thead th')].map((t) => t.textContent);
+    expect(heads).toEqual(['', 'Default', 'Neutral', 'my neutral']);
+    await vi.waitFor(
+      () => {
+        const cells = [...root.querySelectorAll<HTMLElement>('.syssettable tbody td.num')];
+        expect(cells.length).toBe(BUILTIN_SYSTEMS.length * 3);
+        expect(cells.every((c) => /^\d+$/.test(c.textContent!))).toBe(true);
+      },
+      { timeout: 30000, interval: 50 },
+    );
+    // the saved copy of Neutral ranks exactly like Neutral (same setup, same database table)
+    const rows = [...root.querySelectorAll<HTMLElement>('.syssettable tbody tr')];
+    for (const r of rows) expect(r.children[2]!.textContent).toBe(r.children[3]!.textContent);
+    root.remove();
+  }, 60000);
+});

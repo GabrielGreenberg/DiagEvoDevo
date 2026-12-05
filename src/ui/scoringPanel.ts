@@ -30,17 +30,24 @@ import {
   type ScoringOption,
   type ScoringValues,
 } from '../scoringOptions';
+import { BUILTIN_WEIGHT_SETS, weightSetMatching, type WeightSet } from '../weightSets';
 
 export interface ScoringPanelState {
   /** Values the NEXT session will use (store / prefs). */
   pending: ScoringValues;
   /** Values the LIVE session runs (read back from its snapshotted cfg). */
   live: ScoringValues;
+  /** Every weight set (built-in presets first, then saved / learned). Defaults to the built-ins. */
+  sets?: readonly WeightSet[];
 }
 
 export interface ScoringPanelCallbacks {
   onSetValue(id: string, value: OptionValue): void;
+  /** Apply a weight set (built-in preset or saved / learned) by id. */
   onApplyPreset(presetId: string): void;
+  /** Save the pending values as a new weight set. */
+  onSaveWeightSet?(label: string): void;
+  onDeleteWeightSet?(id: string): void;
 }
 
 const esc = (s: string): string =>
@@ -100,7 +107,10 @@ export function mountScoringPanel(root: HTMLElement, cb: ScoringPanelCallbacks):
     <div class="rgroup scpresets">
       <span class="rgname muted">preset</span>
       ${presetChips}
-      <span class="chip sccustom" data-sc="custom" hidden title="the settings match no preset">custom</span>
+      <span class="scusersets"></span>
+      <span class="chip sccustom" data-sc="custom" hidden title="the settings match no weight set">custom</span>
+      <button class="chip scsave" title="Save the current settings as a named weight set: it appears here on every tab, and the Systems tab ranks the systems under it">＋ save as…</button>
+      <span class="scsaveform" hidden><input class="scsavename" type="text" placeholder="name this weight set"> <button class="chip scsaveok">Save</button></span>
     </div>
     <div class="scsection" data-section="core">${sectionHtml('core')}</div>
     <details class="scadvanced">
@@ -110,8 +120,33 @@ export function mountScoringPanel(root: HTMLElement, cb: ScoringPanelCallbacks):
     <div class="scwarn" data-sc="warn" hidden></div>
   </details>`;
 
+  const form = root.querySelector<HTMLElement>('.scsaveform')!;
+  const nameIn = root.querySelector<HTMLInputElement>('.scsavename')!;
+  const save = (): void => {
+    cb.onSaveWeightSet?.(nameIn.value);
+    nameIn.value = '';
+    form.hidden = true;
+  };
+  nameIn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') save();
+    if (e.key === 'Escape') form.hidden = true;
+  });
   root.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
+    const del = t.closest<HTMLElement>('.scdel');
+    if (del?.dataset.del) {
+      cb.onDeleteWeightSet?.(del.dataset.del);
+      return;
+    }
+    if (t.closest('.scsave')) {
+      form.hidden = !form.hidden;
+      if (!form.hidden) nameIn.focus();
+      return;
+    }
+    if (t.closest('.scsaveok')) {
+      save();
+      return;
+    }
     const preset = t.closest<HTMLElement>('.scpreset');
     if (preset?.dataset.preset) {
       cb.onApplyPreset(preset.dataset.preset);
@@ -157,7 +192,21 @@ export function updateScoringPanel(root: HTMLElement, s: ScoringPanelState): voi
   for (const g of root.querySelectorAll<HTMLElement>('.scgroup')) {
     g.hidden = [...g.querySelectorAll<HTMLElement>('.scopt')].every((r) => r.hidden);
   }
-  const preset = presetOf(s.pending);
+  const sets = s.sets ?? BUILTIN_WEIGHT_SETS;
+  // saved / learned sets: rebuilt only when the list changes (built-in chips are static)
+  const user = sets.filter((w) => w.origin !== 'builtin');
+  const ids = user.map((w) => w.id + ':' + w.label).join('|');
+  const holder = root.querySelector<HTMLElement>('.scusersets')!;
+  if (holder.dataset.ids !== ids) {
+    holder.dataset.ids = ids;
+    holder.innerHTML = user
+      .map(
+        (w) =>
+          `<span class="chip scpreset scuser${w.origin === 'learned' ? ' sclearned' : ''}" data-preset="${esc(w.id)}" title="${esc(w.help)}">${esc(w.label)}<button class="scdel" data-del="${esc(w.id)}" title="delete this weight set">×</button></span>`,
+      )
+      .join('');
+  }
+  const preset = weightSetMatching(s.pending, sets) ?? (s.sets ? null : presetOf(s.pending));
   for (const chip of root.querySelectorAll<HTMLElement>('.scpreset')) {
     chip.classList.toggle('sel', chip.dataset.preset === preset?.id);
   }
