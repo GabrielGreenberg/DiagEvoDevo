@@ -24,6 +24,7 @@
 
 import type { Breakdown, CarrierScore } from '../core/score';
 import type { RungExact } from '../core/fidelity/rungs';
+import { foldShell } from './fold';
 
 export interface ScorePanelData {
   breakdown: Breakdown;
@@ -66,6 +67,27 @@ const DIM_SALIENCE = 0.5; // rows below this salience render dimmed (sub-legible
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** Plain-language hover text per rung (the three faithfulness questions, easiest first). */
+const RUNG_TITLES: Record<string, string> = {
+  ord: 'order: does this reading put the items in the same order as the data? (↑ same way round, ↓ reversed)',
+  int: 'differences: do equal steps in the data give equal steps in this reading? (1 = a perfect straight-line fit)',
+  ratio: 'proportions: is this reading the data times one scale, measured from zero? (what bar heights do)',
+};
+
+/** Plain names for the registered penalties (the Scoring panel's vocabulary). */
+const PENALTY_LABELS: Record<string, string> = {
+  spuriousness: 'meaningless-variation penalty',
+  offPageInk: 'off-page penalty',
+  frozenDof: 'uneven-baseline penalty',
+  economy: 'economy penalty',
+};
+
+/** What each data relation is, in words. */
+const RELATION_LABELS: Record<string, string> = {
+  sales: 'the values',
+  order: 'the label order A–L',
+};
+
 /** One rung's mini-bar. Ordinal shows the SIGNED τ direction (↑ with, ↓ against the data). */
 function rungBar(r: RungExact, signedTau: number): string {
   const f = Math.max(0, Math.min(1, r.f));
@@ -75,7 +97,7 @@ function rungBar(r: RungExact, signedTau: number): string {
       : r.name === 'int'
         ? `r²${r.f.toFixed(2)}`
         : `∝${r.f.toFixed(2)}`;
-  return `<span class="minibar" title="${r.name} rung fidelity">
+  return `<span class="minibar" title="${RUNG_TITLES[r.name] ?? r.name}">
     <span class="minifill rung-${r.name}" style="width:${(100 * f).toFixed(1)}%"></span>
     <span class="minitxt">${txt}</span>
   </span>`;
@@ -85,13 +107,13 @@ function carrierRow(m: CarrierScore): string {
   const dim = m.salience < DIM_SALIENCE ? ' dim' : '';
   const badge =
     m.aliases.length > 0
-      ? `<span class="cbadge" title="reads the same under the page and the posited frame (merged duplicate cells)">page+frame</span>`
+      ? `<span class="cbadge" title="measured from the page or from the origin, this reading gives the same numbers, so it counts once">page+frame</span>`
       : '';
   return `<div class="crow${dim}">
     <span class="cname">${esc(m.label)}${badge}</span>
-    <span class="salchip" title="salience — the reader-resolution gate">${m.salience.toFixed(2)}</span>
+    <span class="salchip" title="visibility (0–1): how clearly this reading varies across the segments; rows below 0.5 fade because the eye could barely see the differences">${m.salience.toFixed(2)}</span>
     <span class="rungbars">${m.rungs.map((r) => rungBar(r, m.signedTau)).join('')}</span>
-    <span class="cq" title="salience-gated cell q">${m.q.toFixed(2)}</span>
+    <span class="cq" title="this reading's grade (0–1): how well it matches the data, scaled down if the differences are hard to see">${m.q.toFixed(2)}</span>
   </div>`;
 }
 
@@ -106,11 +128,11 @@ function coincidentLine(
   const items = pairs
     .map(
       (p) =>
-        `${esc(p.aLabel)} ≡ ${esc(p.bLabel)} ${p.eq.toFixed(2)}` +
+        `${esc(p.aLabel)} = ${esc(p.bLabel)} ${p.eq.toFixed(2)}` +
         (p.overlap !== undefined ? ` · ink ${p.overlap.toFixed(2)}` : ''),
     )
     .join(' · ');
-  return `<div class="coinline muted" title="coincident pairs — the figure ARRANGES these readings to return the same number in the same page units (equality kernel shown; 'ink' = strong-mode measurement-path overlap × visible-extent gate)">coincident: ${items}</div>`;
+  return `<div class="coinline muted" title="pairs of readings that give the same number in the same units (1.00 = exactly equal). 'ink' = how much the two measurement lines lie on the same drawn ink (1.00 = the same line)">agree: ${items}</div>`;
 }
 
 export function renderScorePanel(root: HTMLElement, d: ScorePanelData): void {
@@ -133,23 +155,22 @@ export function renderScorePanel(root: HTMLElement, d: ScorePanelData): void {
   // best-only softmax-weighted mean — see the config.aggregation.matchBonus comment). Default
   // branch (matchBonus=true) stays byte-identical.
   const arewardTitle = looks
-    ? `look-collapsed relation score (weighted LSE, residue r ${d.looksResidue})`
+    ? `how well the figure shows this: the best reading counts most, readings on the same ink count once, and a repeat on different ink earns ${d.looksResidue} of full credit`
     : d.matchBonus
-      ? 'LSE-aggregated relation score'
-      : 'best-only relation score (softmax-weighted mean — matches off)';
+      ? 'how well the figure shows this: the best reading counts most, and every other faithful reading adds a little'
+      : 'how well the figure shows this: only the best reading counts (extra matches are switched off)';
   const sections = b.relations
     .map((rel) => {
       const nMatch = rel.carriers.filter((m) => m.q >= MATCH).length;
       const rows = rel.carriers.slice(0, TOP_K).map(carrierRow).join('');
       const effLooks =
         looks && rel.effectiveLooks !== undefined
-          ? ` · <span title="Σ of the relation's look weights — a same-look cluster of k readings counts ≈ 1">${rel.effectiveLooks.toFixed(1)} effective looks</span>`
+          ? ` · <span title="readings that lie on the same drawn ink are one act of looking; this is how many separate looks the readings add up to">${rel.effectiveLooks.toFixed(1)} effective looks</span>`
           : '';
       return `<div class="assign">
-        <div class="ahead"><b>${rel.key}</b> (${rel.dataType})
-          <span class="muted">${rel.carriers.length} commensurable</span>
+        <div class="ahead"><b>${rel.key}</b> <span class="muted">${RELATION_LABELS[rel.key] ?? rel.dataType} · ${rel.carriers.length} comparable readings</span>
           <span class="areward" title="${arewardTitle}">${(100 * rel.aggregated).toFixed(0)}%${looks ? ' (looks)' : ''}</span></div>
-        <div class="matchline muted">${nMatch} tracking (q ≥ ${MATCH}) · top ${Math.min(TOP_K, rel.carriers.length)} shown${effLooks}</div>
+        <div class="matchline muted">${nMatch} fit the data well (grade ≥ ${MATCH}) · best ${Math.min(TOP_K, rel.carriers.length)} shown${effLooks}</div>
         ${rows}
         ${coincidentLine(bonuses.pairs.filter((p) => p.key === rel.key))}
       </div>`;
@@ -159,8 +180,8 @@ export function renderScorePanel(root: HTMLElement, d: ScorePanelData): void {
   // Active ⇔ the core computed the term (relationCoin is empty exactly when the weight is 0).
   const bonusRow =
     bonuses.relationCoin.length > 0
-      ? `<div class="penrow bonusrow"><span class="pname">coincidence bonus (${d.coincidenceMode})</span>
-         <span class="muted">w ${d.coincidenceWeight}</span>
+      ? `<div class="penrow bonusrow"><span class="pname">agreement bonus (${d.coincidenceMode === 'strong' ? 'same ink' : 'same number'})</span>
+         <span class="muted">strength ${d.coincidenceWeight}</span>
          <span class="bval">+${bonuses.coincidence.toFixed(3)}</span></div>`
       : '';
 
@@ -179,11 +200,11 @@ export function renderScorePanel(root: HTMLElement, d: ScorePanelData): void {
       .map((c) => `${esc(labelOf.get(c.id) ?? c.id)} ${c.fraction.toFixed(2)}`)
       .join(' · ');
     inkRow =
-      `<div class="penrow bonusrow inkrow"><span class="pname">inked-fraction bonus</span>
-         <span class="muted">w ${d.inkedFractionWeight}</span>
+      `<div class="penrow bonusrow inkrow"><span class="pname">visible-ruler bonus</span>
+         <span class="muted">strength ${d.inkedFractionWeight}</span>
          <span class="bval">+${ink.total.toFixed(3)}</span></div>` +
       (traced
-        ? `<div class="inkline muted" title="self-demonstration — the fraction of each reading's measurement path a reader finds inked (top carriers shown; contributions are fidelity-gated)">inked: ${traced}</div>`
+        ? `<div class="inkline muted" title="for the top readings: how much of the line you would measure along is actually drawn (1.00 = fully drawn). Only readings that already fit the data earn it">ruler drawn: ${traced}</div>`
         : '');
   }
 
@@ -191,20 +212,22 @@ export function renderScorePanel(root: HTMLElement, d: ScorePanelData): void {
     .filter((p) => p.weight > 0)
     .map(
       (p) =>
-        `<div class="penrow"><span class="pname">${p.name === 'spuriousness' ? 'data-ink penalty' : p.name}</span>
-         <span class="muted">w ${p.weight}</span>
+        `<div class="penrow"><span class="pname">${PENALTY_LABELS[p.name] ?? p.name}</span>
+         <span class="muted">strength ${p.weight}</span>
          <span class="pval">−${p.weighted.toFixed(3)}</span></div>`,
     )
     .join('');
 
-  root.innerHTML = `<h3>Score <span class="muted">homomorphism of ⟨order × value⟩ — per-relation smooth-max (LSE)</span></h3>
+  const { sub, body } = foldShell(root, 'score', 'Score');
+  sub.textContent = 'how faithfully the figure shows the data';
+  body.innerHTML = `
     <div class="scoretop">
-      <div class="bignum"><span class="biglabel">quality</span><span class="bigval">${(100 * b.quality).toFixed(0)}%</span></div>
-      <div class="bignum"><span class="biglabel">tracking</span><span class="bigval">${trackingIds.size}/${b.distinctCarriers}</span></div>
-      <div class="bignum"><span class="biglabel">total</span><span class="bigval">${b.total.toFixed(3)}</span></div>
+      <div class="bignum" title="how faithfully the figure shows the values and the label order: 0% for a random scribble, 100% for perfect"><span class="biglabel">quality</span><span class="bigval">${(100 * b.quality).toFixed(0)}%</span></div>
+      <div class="bignum" title="how many of the distinct readings fit the data well (grade ≥ ${MATCH})"><span class="biglabel">tracking</span><span class="bigval">${trackingIds.size}/${b.distinctCarriers}</span></div>
+      <div class="bignum" title="the number the evolver climbs: faithfulness plus bonuses minus penalties"><span class="biglabel">total</span><span class="bigval">${b.total.toFixed(3)}</span></div>
     </div>
     <div class="qualtrack"><span class="qualbar" style="width:${(100 * Math.max(0, Math.min(1, b.quality))).toFixed(1)}%"></span></div>
-    <div class="comphdr muted">${b.distinctCarriers} distinct carriers (census ${b.censusSize}); dim rows are below reader resolution</div>
+    <div class="comphdr muted">${b.distinctCarriers} distinct readings (out of ${b.censusSize} raw measurements, with duplicates merged). Faded rows vary too little to see.</div>
     ${sections}
     ${bonusRow}${inkRow}
     ${penaltyRows}

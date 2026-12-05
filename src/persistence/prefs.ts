@@ -24,6 +24,7 @@ const AGGREGATION_UNIT_KEY = 'diagram-evolver:prefs:aggregationUnit';
 const INKED_FRACTION_KEY = 'diagram-evolver:prefs:inkedFraction';
 const OPTIMIZER_KEY = 'diagram-evolver:prefs:optimizer';
 const SCORING_KEY = 'diagram-evolver:prefs:scoring';
+const FOLDED_KEY = 'diagram-evolver:prefs:foldedPanels';
 
 /** The persisted per-trajectory step cap, or null if absent/garbage/unavailable. */
 export function loadMaxSteps(): number | null {
@@ -186,4 +187,25 @@ export function saveOptimizer(mode: OptimizerSetting): void {
 /** Remove the stored toggle (tests / explicit "back to default"). */
 export function clearOptimizer(): void {
   storage()?.removeItem(OPTIMIZER_KEY);
+}
+
+/** The panels the user has FOLDED UP (ui/fold.ts keys, e.g. 'data', 'score'), or [] if
+ *  absent/garbage/unavailable. Garbage = anything but a JSON array of strings. */
+export function loadFoldedPanels(): string[] {
+  const raw = storage()?.getItem(FOLDED_KEY);
+  if (raw === null || raw === undefined) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) && v.every((x) => typeof x === 'string') ? [...new Set(v)] : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Record one panel's fold state (folded ⇒ in the set). */
+export function saveFoldedPanel(key: string, folded: boolean): void {
+  const set = new Set(loadFoldedPanels());
+  if (folded) set.add(key);
+  else set.delete(key);
+  storage()?.setItem(FOLDED_KEY, JSON.stringify([...set]));
 }

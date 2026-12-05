@@ -164,7 +164,7 @@ describe('score panel v2', () => {
     // penalty rows: only weight > 0 terms, labeled data-ink
     const pens = [...root.querySelectorAll('.penrow')];
     expect(pens.length).toBe(1);
-    expect(pens[0]!.textContent).toContain('data-ink penalty');
+    expect(pens[0]!.textContent).toContain('meaningless-variation penalty');
     expect(pens[0]!.textContent).toContain('−0.100');
     expect(root.querySelector('.statusrow')!.textContent).toContain('step 42');
     expect(root.querySelector('.statusrow')!.textContent).toContain('2 capped');
@@ -218,13 +218,13 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
     panel(root, { breakdown: withBonus(), steps: 1, status: 'running', coincidenceWeight: 0.3 });
     const row = root.querySelector('.bonusrow')!;
     expect(row).not.toBeNull();
-    expect(row.textContent).toContain('coincidence bonus (weak)'); // names the running formula
-    expect(row.textContent).toContain('w 0.3');
+    expect(row.textContent).toContain('agreement bonus (same number)'); // names the running formula
+    expect(row.textContent).toContain('strength 0.3');
     expect(row.textContent).toContain('+0.320'); // the WEIGHTED term that enters total, shown +
     // …and the data-ink penalty row is still there, untouched
     const pens = [...root.querySelectorAll('.penrow')].filter((p) => !p.classList.contains('bonusrow'));
     expect(pens.length).toBe(1);
-    expect(pens[0]!.textContent).toContain('data-ink penalty');
+    expect(pens[0]!.textContent).toContain('meaningless-variation penalty');
   });
 
   it('names STRONG mode on the bonus row when the breakdown was scored under it', () => {
@@ -237,9 +237,9 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
       coincidenceMode: 'strong',
     });
     const row = root.querySelector('.bonusrow')!;
-    expect(row.textContent).toContain('coincidence bonus (strong)');
+    expect(row.textContent).toContain('agreement bonus (same ink)');
     expect(row.textContent).not.toContain('(weak)');
-    expect(row.textContent).toContain('w 0.2');
+    expect(row.textContent).toContain('strength 0.2');
   });
 
   it('lists each relation\'s top pairs as "aLabel ≡ bLabel eq" under THAT relation only', () => {
@@ -249,13 +249,13 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
     const sales = sections[0]!;
     const order = sections[1]!;
     const salesLine = sales.querySelector('.coinline')!;
-    expect(salesLine.textContent).toContain('coincident:');
-    expect(salesLine.textContent).toContain('upper y ≡ length 0.98');
-    expect(salesLine.textContent).toContain('|rise| ≡ length 0.91');
+    expect(salesLine.textContent).toContain('agree:');
+    expect(salesLine.textContent).toContain('upper y = length 0.98');
+    expect(salesLine.textContent).toContain('|rise| = length 0.91');
     // ADVERSARIAL: the order relation's pair must NOT leak into the sales line (key filter)
     expect(salesLine.textContent).not.toContain('left x');
     const orderLine = order.querySelector('.coinline')!;
-    expect(orderLine.textContent).toContain('left x ≡ right x 1.00');
+    expect(orderLine.textContent).toContain('left x = right x 1.00');
     expect(orderLine.textContent).not.toContain('length');
   });
 
@@ -275,10 +275,10 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
       coincidenceMode: 'strong',
     });
     const salesLine = root.querySelectorAll('.coinline')[0]!;
-    expect(salesLine.textContent).toContain('upper y ≡ length 0.98 · ink 0.97');
-    expect(salesLine.textContent).toContain('|rise| ≡ length 0.91 · ink 0.12'); // shown even when low
+    expect(salesLine.textContent).toContain('upper y = length 0.98 · ink 0.97');
+    expect(salesLine.textContent).toContain('|rise| = length 0.91 · ink 0.12'); // shown even when low
     const orderLine = root.querySelectorAll('.coinline')[1]!;
-    expect(orderLine.textContent).toContain('left x ≡ right x 1.00');
+    expect(orderLine.textContent).toContain('left x = right x 1.00');
     expect(orderLine.textContent).not.toContain('ink'); // no fabricated overlap on fallback pairs
   });
 
@@ -293,7 +293,7 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
       `+${b.bonuses.coincidence.toFixed(3)}`,
     );
     expect(root.querySelectorAll('.coinline').length).toBeGreaterThan(0);
-    expect(root.querySelector('.coinline')!.textContent).toContain('≡');
+    expect(root.querySelector('.coinline')!.textContent).toContain(' = ');
   });
 
   it('a REAL STRONG-mode scoreExact breakdown renders overlaps on its pair lines (no core drift)', () => {
@@ -316,11 +316,11 @@ describe('score panel: coincidence bonus (config.bonuses.coincidence)', () => {
       coincidenceWeight: cfg.bonuses.coincidence.weight,
       coincidenceMode: 'strong',
     });
-    expect(root.querySelector('.bonusrow')!.textContent).toContain('coincidence bonus (strong)');
+    expect(root.querySelector('.bonusrow')!.textContent).toContain('agreement bonus (same ink)');
     const lines = [...root.querySelectorAll('.coinline')].map((l) => l.textContent!).join('\n');
     for (const p of withOverlap) {
       // every displayed overlap is the CORE's number, verbatim at 2 decimals
-      expect(lines).toContain(`${p.aLabel} ≡ ${p.bLabel} ${p.eq.toFixed(2)} · ink ${p.overlap!.toFixed(2)}`);
+      expect(lines).toContain(`${p.aLabel} = ${p.bLabel} ${p.eq.toFixed(2)} · ink ${p.overlap!.toFixed(2)}`);
     }
   });
 
@@ -353,7 +353,7 @@ describe('score panel: look-based aggregation naming (config.aggregation.unit)',
     panel(root, { breakdown: fakeBreakdown(), steps: 1, status: 'running' });
     expect(root.innerHTML).not.toContain('(looks)');
     expect(root.innerHTML).not.toContain('effective looks');
-    expect(root.querySelector('.areward')!.getAttribute('title')).toBe('LSE-aggregated relation score');
+    expect(root.querySelector('.areward')!.getAttribute('title')).toContain('every other faithful reading adds');
   });
 
   it('matchBonus=false: the aggregate tooltip names the best-only softmax mean, never "LSE" (2026-07-21 fix)', () => {
@@ -364,8 +364,8 @@ describe('score panel: look-based aggregation naming (config.aggregation.unit)',
     const root = document.createElement('div');
     panel(root, { breakdown: fakeBreakdown(), steps: 1, status: 'running', matchBonus: false });
     const title = root.querySelector('.areward')!.getAttribute('title')!;
-    expect(title).toContain('softmax');
-    expect(title).toContain('matches off');
+    expect(title).toContain('only the best reading counts');
+    expect(title).toContain('extra matches are switched off');
     expect(title).not.toContain('LSE');
     // everything else about the carriers rendering is unchanged — no look vocabulary appears
     expect(root.innerHTML).not.toContain('(looks)');
@@ -379,8 +379,8 @@ describe('score panel: look-based aggregation naming (config.aggregation.unit)',
     expect(rewards.length).toBe(2);
     for (const r of rewards) {
       expect(r.textContent).toContain('(looks)'); // the aggregate names the unit that produced it
-      expect(r.getAttribute('title')).toContain('look-collapsed');
-      expect(r.getAttribute('title')).toContain('residue r 1'); // the knob shown like a weight
+      expect(r.getAttribute('title')).toContain('same ink count once');
+      expect(r.getAttribute('title')).toContain('earns 1 of full credit'); // the knob shown like a weight
     }
     const lines = [...root.querySelectorAll('.matchline')].map((l) => l.textContent!);
     expect(lines[0]).toContain('2.4 effective looks'); // sales: the core's Σc_i, 1 decimal
@@ -396,7 +396,7 @@ describe('score panel: look-based aggregation naming (config.aggregation.unit)',
       aggregationUnit: 'looks',
       looksResidue: 0.5,
     });
-    expect(root.querySelector('.areward')!.getAttribute('title')).toContain('residue r 0.5');
+    expect(root.querySelector('.areward')!.getAttribute('title')).toContain('earns 0.5 of full credit');
   });
 
   it('ADVERSARIAL: a breakdown carrying effectiveLooks must NOT be named looks under a carriers cfg', () => {
@@ -459,7 +459,7 @@ describe('score panel: inked-fraction bonus row (config.bonuses.inkedFraction)',
     panel(root, { breakdown: fakeBreakdown(), steps: 1, status: 'running' });
     expect(root.querySelector('.inkrow')).toBeNull();
     expect(root.querySelector('.inkline')).toBeNull();
-    expect(root.innerHTML).not.toContain('inked-fraction bonus');
+    expect(root.innerHTML).not.toContain('visible-ruler bonus');
   });
 
   it('renders the bonus row (name + weight + weighted value) and the top-carrier fractions', () => {
@@ -467,17 +467,17 @@ describe('score panel: inked-fraction bonus row (config.bonuses.inkedFraction)',
     panel(root, { breakdown: withInk(), steps: 1, status: 'running', inkedFractionWeight: 0.3 });
     const row = root.querySelector('.inkrow')!;
     expect(row).not.toBeNull();
-    expect(row.textContent).toContain('inked-fraction bonus');
-    expect(row.textContent).toContain('w 0.3');
+    expect(row.textContent).toContain('visible-ruler bonus');
+    expect(row.textContent).toContain('strength 0.3');
     expect(row.textContent).toContain('+0.123'); // the WEIGHTED term that enters total, shown +
     // the carriers line resolves ids to the plain-English labels of the relation rows
     const line = root.querySelector('.inkline')!;
-    expect(line.textContent).toContain('inked: length 0.98 · right x 0.72');
+    expect(line.textContent).toContain('ruler drawn: length 0.98 · right x 0.72');
     // …and the coincidence machinery / penalty rows are untouched by the new row
     expect(root.querySelector('.bonusrow:not(.inkrow)')).toBeNull(); // coincidence still inactive
     const pens = [...root.querySelectorAll('.penrow')].filter((p) => !p.classList.contains('bonusrow'));
     expect(pens.length).toBe(1);
-    expect(pens[0]!.textContent).toContain('data-ink penalty');
+    expect(pens[0]!.textContent).toContain('meaningless-variation penalty');
   });
 
   it('degrades an unknown carrier id to the id itself (stale saves never crash the line)', () => {
@@ -504,7 +504,7 @@ describe('score panel: inked-fraction bonus row (config.bonuses.inkedFraction)',
     const root = document.createElement('div');
     panel(root, { breakdown: b, steps: 0, status: 'idle', inkedFractionWeight: 0.25 });
     const row = root.querySelector('.inkrow')!;
-    expect(row.textContent).toContain('w 0.25');
+    expect(row.textContent).toContain('strength 0.25');
     expect(row.textContent).toContain(`+${b.bonuses.inkedFraction!.total.toFixed(3)}`);
     const line = root.querySelector('.inkline')!.textContent!;
     for (const c of b.bonuses.inkedFraction!.carriers) {
