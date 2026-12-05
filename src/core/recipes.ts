@@ -9,9 +9,9 @@
 // The geometries are the pinned test fixtures (core/fixtures.ts) — the same shapes the acceptance
 // gates rank — re-laid onto the FINITE PAGE (W3.1): the fixtures' legacy layout (x = 5 + 10·i,
 // heights ∝ value up to 100) predates the page and runs off its right edge, which would charge
-// every rival an off-page penalty the bars don't pay. Here every recipe is centered on the frame
-// origin with the value scale set to fill the same headroom as the page-era golden, so the
-// comparison is like-for-like. The fixtures themselves are untouched (they pin tests).
+// every rival an off-page penalty the bars don't pay. Here every row-of-items recipe uses the
+// reference bars' own x layout (A on the origin, L at the right pad) and a value scale filling
+// the same headroom, so the comparison is like-for-like. The fixtures themselves are untouched.
 
 import { config, type Config, N_ITEMS } from '../config';
 import type { DataSet } from './data';
@@ -48,16 +48,23 @@ function pageK(data: DataSet, cfg: Config): number {
   return valueScale(data, HEADROOM * cfg.pageBounds.y1);
 }
 
-/** Re-lay a legacy fixture laid out at x = 5 + 10·i onto the page: shift so the item row is
- *  centered on the frame origin's x. A pure x-translation — every shape relation is preserved. */
-function centerX(f: Figure, cfg: Config): Figure {
-  const legacyCenter = 5 + (10 * (N_ITEMS - 1)) / 2;
-  const dx = cfg.frame.origin[0] - legacyCenter;
+/** Re-lay a legacy fixture (items at x = 5 + 10·i) onto EXACTLY the reference bars' x layout:
+ *  item A on the frame origin, item L at the right page pad (fixtures.pageGoldenBarChart with the
+ *  'origin' anchor). An affine map of x only, so whatever x carried (label order, or value rank)
+ *  it still carries; rivals then differ from the bars ONLY in the dimension that makes them
+ *  rivals. (A centered layout would make every radial reading V-shaped for the rivals but not the
+ *  bars — a layout artifact, not a property of the figure kind.) */
+function alignX(f: Figure, cfg: Config): Figure {
+  const pb = cfg.pageBounds;
+  const pad = 0.04 * (pb.x1 - pb.x0);
+  const x0 = cfg.frame.origin[0];
+  const spacing = (pb.x1 - pad - x0) / (N_ITEMS - 1);
+  const map = (x: number): number => x0 + ((x - 5) / 10) * spacing;
   const out = Float64Array.from(f);
   for (let i = 0; i < N_ITEMS; i++) {
     const b = segBase(i);
-    out[b] = out[b]! + dx;
-    out[b + 2] = out[b + 2]! + dx;
+    out[b] = map(out[b]!);
+    out[b + 2] = map(out[b + 2]!);
   }
   return out;
 }
@@ -79,25 +86,25 @@ export const RECIPES: readonly Recipe[] = [
     id: 'floating-bars',
     label: 'Floating bars',
     note: 'Proportional bars lifted off the axis. Lengths still read value, but the zero is no longer shown.',
-    build: (d, cfg = config) => centerX(floatingGoldenBarChart(d, pageK(d, cfg) * 0.6, 30), cfg),
+    build: (d, cfg = config) => alignX(floatingGoldenBarChart(d, pageK(d, cfg) * 0.85, 15), cfg),
   },
   {
     id: 'value-sorted-bars',
     label: 'Value-sorted bars',
     note: 'Bars sorted by value instead of label: value is carried twice, the label order is lost.',
-    build: (d, cfg = config) => centerX(valueSortedBars(d, pageK(d, cfg)), cfg),
+    build: (d, cfg = config) => alignX(valueSortedBars(d, pageK(d, cfg)), cfg),
   },
   {
     id: 'mid-anchored-bars',
     label: 'Mid-anchored bars',
     note: 'Bars floating at half their own height, so mid-height equals length (a known agreement trap).',
-    build: (d, cfg = config) => centerX(midAnchorTrap(d, pageK(d, cfg) * 0.6), cfg),
+    build: (d, cfg = config) => alignX(midAnchorTrap(d, pageK(d, cfg) * 0.75), cfg),
   },
   {
     id: 'dot-plot',
     label: 'Dot plot (collapsed)',
     note: 'Every segment shrunk to a point at the bar tip. Readable as a dot plot, but the ink is gone.',
-    build: (d, cfg = config) => centerX(dotCollapseChart(d, pageK(d, cfg)), cfg),
+    build: (d, cfg = config) => alignX(dotCollapseChart(d, pageK(d, cfg)), cfg),
   },
   {
     id: 'spokes',

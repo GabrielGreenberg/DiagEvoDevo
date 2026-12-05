@@ -1,0 +1,61 @@
+// src/core/systems/system.ts
+//
+// REPRESENTATIONAL SYSTEMS (design doc §"Representational systems", user framing 2026-12-04): the
+// TYPE a figure is a token of. A system is three lists over the distinct readings (carriers):
+//
+//   correspondences — data relation ↔ reading, at a strength (the highest ladder rung it passes),
+//                     with a direction (same way round as the data, or reversed);
+//   constants       — readings that must NOT vary (a bar chart is defined as much by its fixed
+//                     baseline and tilt as by what varies);
+//   identities      — groups of readings that return the same numbers (tip height ≡ length). These
+//                     mostly FOLLOW from the first two; they are recorded because they are what the
+//                     agreement bonus pays for and what makes a system compact to state.
+//
+// A system can be DRAWN for any dataset (`realize`), which is what lets the census score it across
+// many datasets: "bars are best" becomes a claim about systems, not about one figure on one seed.
+// Built-in systems realize through their exact figure recipe; extracted systems (from evolved
+// figures) will realize through the general solver (design doc build step 4).
+
+import type { Config } from '../../config';
+import type { DataSet } from '../data';
+import type { Figure } from '../figure';
+import type { RungName } from '../fidelity/rungs';
+
+export type RelationKey = 'sales' | 'order';
+
+export interface Correspondence {
+  relation: RelationKey;
+  /** Canonical carrier ids that return the SAME numbers and all carry this relation (an identity
+   *  group, best first). The first is the representative. */
+  readings: string[];
+  /** The strongest rung passed (ordinal ⊂ interval ⊂ ratio), capped by the data's scale type. */
+  strength: RungName;
+  /** +1 = same way round as the data; −1 = reversed (still readable: τ_sym is direction-free). */
+  direction: 1 | -1;
+  /** The cell quality q ∈ [0,1] of the representative on the source figure (how cleanly it holds). */
+  quality: number;
+}
+
+export interface ConstantReading {
+  /** Canonical carrier ids held at the same constant value (an identity group). */
+  readings: string[];
+  /** The shared value on the source figure (page units, or radians for angles). */
+  value: number;
+}
+
+export type SystemSource =
+  | { kind: 'builtin'; recipe: string }
+  | { kind: 'extracted'; figure: number[]; dataSeed: number; note?: string };
+
+export interface RepSystem {
+  id: string;
+  name: string;
+  note: string;
+  source: SystemSource;
+  correspondences: Correspondence[];
+  constants: ConstantReading[];
+  /** Readings that vary visibly but carry nothing (what idealization freezes). */
+  free: string[];
+  /** Draw the system for a dataset. */
+  realize(data: DataSet, cfg: Config): Figure;
+}

@@ -659,6 +659,21 @@ export const config = {
     direction: [1, 0] as [number, number], // ∥ page in v1 (so run/rise/tilt coincide)
   },
 
+  // ── Representational systems (core/systems; design doc 2026-12-04) ──────────────
+  // How a figure's system is READ OFF its breakdown (core/systems/extract.ts). These thresholds
+  // are the "simplify" knob: higher carryQ / lower quietSalience keep fewer, cleaner terms.
+  systems: {
+    carryQ: 0.8, // a reading CARRIES a relation when its cell q ≥ this
+    strengthF: 0.9, // a ladder rung counts as passed when its fidelity f ≥ this
+    quietSalience: 0.1, // a non-carrying reading is CONSTANT when its salience ≤ this (else free)
+    // Identity grouping tolerance (RMS difference) — reuses the agreement bonus's "same number"
+    // tolerances (bonuses.coincidence.sigmaEqLen / sigmaEqAngle) so the two notions of
+    // "returns the same numbers" can never drift apart.
+    // The system CENSUS (core/systems/census.ts; Systems tab "Compare across datasets",
+    // `npm run census`): random data seeds per comparison (seeds 1..N).
+    censusDatasets: 50,
+  },
+
   // ── GUI / render loop ─────────────────────────────────────────────────────
   stepsPerFrame: 4, // inner optimizer steps per animation frame (comprehensive score is ~10× heavier)
 

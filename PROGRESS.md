@@ -10,7 +10,25 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
-### ✅ WORKBENCH step 1+2: tabs + Sandbox (2026-12-04, user request: "tabs for the different app functions… a sandbox where I can construct diagrams and see their score dynamically")
+### ✅ WORKBENCH step 2: representational systems + Systems tab + census (2026-12-04)
+User framing: a system = correspondences (relation ↔ reading, strength, direction) + constants
+(readings held still) + identities (readings returning the same numbers).
+- `core/systems/`: `system.ts` (RepSystem type), `extract.ts` (read a figure's system off its
+  breakdown: q ≥ systems.carryQ carries; strength = strongest rung with f ≥ strengthF; quiet
+  salience ≤ quietSalience = constant; identity groups by the agreement bonus's σ_eq), `builtins.ts`
+  (one system per recipe, described by the SAME extractor), `describe.ts`, `census.ts` (generator
+  over datasets: ranking, per-rival term gaps that sum to the total gap, reading-level q gaps).
+- `core/terms.ts`: the score as a signed term list summing exactly to total (Sandbox + census).
+- Recipes now use the reference bars' own x layout (A on origin, L at right pad) — a centered
+  layout made every radial reading V-shaped for the rivals only (layout artifact).
+- Systems tab: cards (described under the PENDING setup and readings — a reading switched off
+  disappears from every card), Compare across datasets (sliced, progress), Open in Sandbox.
+- `npm run census [-- --datasets N --baseline ID]`: 50 datasets in 0.4 s.
+- First census (defaults, 50 datasets): bars 1.420 win 100%; mirrored 1.407; mid-anchored 1.305;
+  dot plot 1.276; floating 1.254; spokes 0.775; …; dial 0.489. Gabriel's "odd winners" are not in
+  this set yet — Competition + extraction will bring them.
+
+### ✅ WORKBENCH step 1: tabs + Sandbox (2026-12-04, user request: "tabs for the different app functions… a sandbox where I can construct diagrams and see their score dynamically")
 Design doc (Claude Doc, project thread "Test scoring with sandbox and census"): tabs → sandbox →
 constraints/Relax → census → gallery, one PR per step. This step:
 - **Tabs** (`ui/tabs.ts` registry): Evolve · Sandbox · Library · Reference; active tab in the URL

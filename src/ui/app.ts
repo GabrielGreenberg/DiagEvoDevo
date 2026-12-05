@@ -95,6 +95,7 @@ import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
 import { mountLibrary, updateLibrary, defaultLibraryFilter } from './libraryPanel';
 import { mountSandbox, type SandboxApi } from './sandbox';
+import { mountSystemsTab } from './systemsTab';
 import { mountTabs, tabFromHash, type TabId } from './tabs';
 
 const randomSeed = (): number => Math.floor(Math.random() * 1_000_000) + 1;
@@ -151,6 +152,7 @@ export function startApp(
       </aside>
     </main>
     <main class="main" data-tab="sandbox" id="sandboxtab" hidden></main>
+    <main class="main" data-tab="systems" id="systemstab" hidden></main>
     <main class="main tabpage" data-tab="library" hidden>
       <div class="tabcol"><div class="panel librarypanel" id="librarypanel"></div></div>
     </main>
@@ -672,12 +674,22 @@ export function startApp(
     getCfg: pendingCfg,
     getEvolveFigure: evolveFigure,
   });
+  // late-bound: the Systems tab's "Open in Sandbox" needs the tab switcher, built just below
+  let selectTab: (id: TabId) => void = () => {};
+  const systemsTab = mountSystemsTab(root.querySelector('#systemstab') as HTMLElement, {
+    getData: () => liveData,
+    getCfg: pendingCfg,
+    openInSandbox: (f) => {
+      sandbox.setFigure(f);
+      selectTab('sandbox');
+    },
+  });
   const sections = Object.fromEntries(
     [...root.querySelectorAll<HTMLElement>('main[data-tab]')].map((el) => [el.dataset.tab, el]),
   ) as Record<TabId, HTMLElement>;
   const evolveSide = root.querySelector('#evolveside') as HTMLElement;
   const sandboxSide = sandboxRoot.querySelector('.sidepane') as HTMLElement;
-  mountTabs(
+  const tabs = mountTabs(
     root.querySelector('#tabbar') as HTMLElement,
     sections,
     [
@@ -693,11 +705,16 @@ export function startApp(
     ],
     (id) => {
       if (id === 'sandbox') sandbox.refresh();
+      if (id === 'systems') systemsTab.refresh();
     },
     typeof location !== 'undefined' ? tabFromHash(location.hash) : 'evolve',
   );
-  // a scoring / data change re-scores the sandbox (a no-op while its tab is hidden)
-  store.subscribe(() => sandbox.refresh());
+  selectTab = tabs.select;
+  // a scoring / data change re-scores the sandbox and re-reads the systems (no-ops while hidden)
+  store.subscribe(() => {
+    sandbox.refresh();
+    systemsTab.refresh();
+  });
 
   store.set({}); // first structural render
   renderFrame();

@@ -24,6 +24,8 @@ import { seedToFigure } from '../core/figure';
 import { pageGoldenBarChart } from '../core/fixtures';
 import { scoreExact } from '../core/score';
 import { applyScoringValues, SCORING_PRESETS } from '../scoringOptions';
+import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
+import { TABS } from './tabs';
 import { allCarriers } from '../core/measurements/registry';
 import { REFERENCE_ID } from './reference';
 import { makeFakeSession, type FakeSession, type FakeSessionOptions } from './fixtures';
@@ -1238,14 +1240,11 @@ describe('app: tabs and the sandbox (2026-12-04 workbench design)', () => {
 
   it('renders one tab per registry entry; Evolve is shown by default and the others hidden', () => {
     const { root } = mount();
-    expect([...root.querySelectorAll<HTMLElement>('[data-tab-btn]')].map((b) => b.dataset.tabBtn)).toEqual([
-      'evolve',
-      'sandbox',
-      'library',
-      'reference',
-    ]);
+    expect([...root.querySelectorAll<HTMLElement>('[data-tab-btn]')].map((b) => b.dataset.tabBtn)).toEqual(
+      TABS.map((t) => t.id),
+    );
     expect(section(root, 'evolve').hidden).toBe(false);
-    for (const id of ['sandbox', 'library', 'reference']) expect(section(root, id).hidden).toBe(true);
+    for (const t of TABS.slice(1)) expect(section(root, t.id).hidden).toBe(true);
     expect(tabBtn(root, 'evolve').classList.contains('active')).toBe(true);
     root.remove();
   });
@@ -1321,6 +1320,70 @@ describe('app: tabs and the sandbox (2026-12-04 workbench design)', () => {
     q<HTMLSelectElement>(root, '.sbxstart').value = 'recipe:dot-plot';
     q<HTMLButtonElement>(root, '.sbxload').click();
     expect(q<HTMLElement>(root, '.sbxsummary').textContent).toMatch(/(below|above) the bar chart, mostly from /);
+    root.remove();
+  });
+});
+
+describe('app: the Systems tab (cards + census)', () => {
+  beforeEach(() => history.replaceState(null, '', '#'));
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+
+  it('shows one card per built-in system, each stating what it carries', () => {
+    const { root } = mount();
+    open(root);
+    const cards = [...root.querySelectorAll<HTMLElement>('.syscard')];
+    expect(cards.length).toBe(BUILTIN_SYSTEMS.length);
+    const bars = cards.find((c) => c.dataset.id === 'bars')!;
+    expect(bars.textContent).toMatch(/values → length/);
+    expect(bars.textContent).toMatch(/tilt held vertical/);
+    root.remove();
+  });
+
+  it('a reading switched off disappears from every card (cards follow the readings in use)', () => {
+    const { root } = mount();
+    open(root);
+    expect(q<HTMLElement>(root, '.syscard[data-id="bars"]').textContent).toMatch(/fr·near dist/);
+    // switch the reading off through the Readings strip (the same control the user uses)
+    q<HTMLButtonElement>(root, '[data-tab-btn="evolve"]').click();
+    const chip = q<HTMLButtonElement>(root, '#readingspanel [data-cid="frame.lo.magnitude"]');
+    chip.click();
+    open(root);
+    for (const card of root.querySelectorAll<HTMLElement>('.syscard')) expect(card.textContent).not.toMatch(/fr·near dist/);
+    root.remove();
+  });
+
+  it('Compare across datasets produces a ranking whose win rates are percentages of the run', async () => {
+    const { root } = mount();
+    open(root);
+    q<HTMLInputElement>(root, '.sysn').value = '3';
+    q<HTMLButtonElement>(root, '.sysrun').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysresult').textContent).toMatch(/Ranking/), { timeout: 10000 });
+    const rows = [...root.querySelectorAll<HTMLElement>('.sysresult table')[0]!.querySelectorAll<HTMLElement>('tbody tr')];
+    expect(rows.length).toBe(BUILTIN_SYSTEMS.length);
+    const wins = rows.map((r) => Number(r.lastElementChild!.textContent!.replace('%', '')));
+    expect(wins.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(99);
+    expect(wins.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(101);
+    root.remove();
+  });
+
+  it('refuses a comparison whose baseline is unticked (no silent wrong report)', () => {
+    const { root } = mount();
+    open(root);
+    const box = q<HTMLInputElement>(root, '.syspick[data-id="bars"]');
+    box.checked = false;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    q<HTMLButtonElement>(root, '.sysrun').click();
+    expect(q<HTMLElement>(root, '.sysprogress').textContent).toMatch(/Tick the system/);
+    expect(q<HTMLElement>(root, '.sysresult').textContent).toBe('');
+    root.remove();
+  });
+
+  it('"Open in Sandbox" carries the system figure over and switches tab', () => {
+    const { root } = mount();
+    open(root);
+    q<HTMLButtonElement>(root, '.sysopen[data-id="dot-plot"]').click();
+    expect(q<HTMLElement>(root, 'main[data-tab="sandbox"]').hidden).toBe(false);
+    expect(q<HTMLElement>(root, '.sbxsummary').textContent).toMatch(/below the bar chart/);
     root.remove();
   });
 });

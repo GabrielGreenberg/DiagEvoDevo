@@ -7,6 +7,7 @@
 
 import { N_SEGMENTS, segBase, type Figure } from '../core/figure';
 import type { Breakdown } from '../core/score';
+import { termsOf } from '../core/terms';
 
 /** What a pointer grabbed: one endpoint of a segment, or the whole segment (its body). */
 export interface Handle {
@@ -95,44 +96,19 @@ export interface TermRow {
   delta: number;
 }
 
-const RELATION_LABEL: Record<string, string> = {
-  sales: 'Values read',
-  order: 'Label order read',
-};
-
-const PENALTY_LABEL: Record<string, string> = {
-  spuriousness: 'Meaningless-variation penalty',
-  offPageInk: 'Off-page penalty',
-  frozenDof: 'Uneven-baseline penalty',
-  economy: 'Economy penalty',
-};
-
 /**
- * Every term of the total, signed as it enters it, for the figure and the bars side by side. The
- * rows sum EXACTLY to the totals (reward rows + bonus rows − penalty rows = total), which the tests
- * pin: the comparison can never show a gap the score doesn't have. Terms that are zero on both
- * sides (switched-off penalties/bonuses) are omitted.
+ * Every term of the total, signed as it enters it, for the figure and the bars side by side —
+ * core/terms.termsOf on both, so the rows sum EXACTLY to the totals (pinned by the tests): the
+ * comparison can never show a gap the score doesn't have. Terms that are zero on both sides
+ * (switched-off penalties/bonuses) are omitted.
  */
 export function compareTerms(fig: Breakdown, bars: Breakdown): TermRow[] {
+  const barsTerms = new Map(termsOf(bars).map((t) => [t.key, t]));
   const rows: TermRow[] = [];
-  const push = (key: string, label: string, a: number, b: number): void => {
-    if (a === 0 && b === 0) return;
-    rows.push({ key, label, figure: a, bars: b, delta: a - b });
-  };
-  for (const rel of fig.relations) {
-    const other = bars.relations.find((r) => r.key === rel.key);
-    push(`rel:${rel.key}`, RELATION_LABEL[rel.key] ?? rel.key, rel.aggregated, other?.aggregated ?? 0);
-  }
-  push('bonus:coincidence', 'Agreement bonus', fig.bonuses.coincidence, bars.bonuses.coincidence);
-  push(
-    'bonus:inkedFraction',
-    'Visible-ruler bonus',
-    fig.bonuses.inkedFraction?.total ?? 0,
-    bars.bonuses.inkedFraction?.total ?? 0,
-  );
-  for (const p of fig.penalties) {
-    const other = bars.penalties.find((q) => q.name === p.name);
-    push(`pen:${p.name}`, PENALTY_LABEL[p.name] ?? p.name, -p.weighted, -(other?.weighted ?? 0));
+  for (const t of termsOf(fig)) {
+    const b = barsTerms.get(t.key)?.value ?? 0;
+    if (t.value === 0 && b === 0) continue;
+    rows.push({ key: t.key, label: t.label, figure: t.value, bars: b, delta: t.value - b });
   }
   return rows;
 }
