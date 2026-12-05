@@ -6,6 +6,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { mountControls, updateControls, type ControlCallbacks } from './controls';
+import { defaultScoringValues } from '../scoringOptions';
 import { config } from '../config';
 import type { RunSummary } from '../persistence/archive';
 import { makeFakeSession } from './fixtures';
@@ -65,10 +66,7 @@ function state(patch: Partial<AppState> = {}): AppState {
     maxSteps: config.converge.maxSteps,
     plateauRelEps: config.converge.plateauRelEps,
     disabledCarriers: config.carriers.disabled,
-    matchBonus: config.aggregation.matchBonus,
-    coincidence: config.bonuses.coincidence.weight !== 0 ? config.bonuses.coincidence.mode : 'off',
-    aggregationUnit: config.aggregation.unit,
-    inkedFraction: config.bonuses.inkedFraction.weight !== 0 ? 'on' : 'off',
+    scoring: defaultScoringValues(),
     optimizer: config.optimizer,
     selectedId: 0,
     loaded: null,

@@ -15,19 +15,11 @@ import {
   loadDisabledCarriers,
   saveDisabledCarriers,
   clearDisabledCarriers,
-  loadMatchBonus,
-  saveMatchBonus,
-  clearMatchBonus,
-  loadCoincidence,
-  saveCoincidence,
-  clearCoincidence,
-  loadAggregationUnit,
-  saveAggregationUnit,
-  clearAggregationUnit,
-  loadInkedFraction,
-  saveInkedFraction,
-  clearInkedFraction,
+  loadScoringValues,
+  saveScoringValues,
+  clearScoringValues,
 } from './prefs';
+import { completeValues, defaultScoringValues } from '../scoringOptions';
 
 function memoryStorage(): Storage {
   const m = new Map<string, string>();
@@ -48,10 +40,7 @@ beforeEach(() => {
   clearMaxSteps();
   clearPlateauRelEps();
   clearDisabledCarriers();
-  clearMatchBonus();
-  clearCoincidence();
-  clearAggregationUnit();
-  clearInkedFraction();
+  clearScoringValues();
 });
 
 describe('prefs: persistent maxSteps', () => {
@@ -167,141 +156,74 @@ describe('prefs: persistent disabledCarriers (readings toggles)', () => {
   });
 });
 
-describe('prefs: persistent reinforcement controls (matchBonus / coincidence)', () => {
-  const COIN_KEY = 'diagram-evolver:prefs:coincidence';
+describe('prefs: persistent scoring values (one JSON key of overrides, legacy keys migrated)', () => {
+  const KEY = 'diagram-evolver:prefs:scoring';
+  const LEGACY = {
+    matchBonus: 'diagram-evolver:prefs:matchBonus',
+    coincidence: 'diagram-evolver:prefs:coincidence',
+    unit: 'diagram-evolver:prefs:aggregationUnit',
+    ink: 'diagram-evolver:prefs:inkedFraction',
+  };
+  beforeEach(() => clearScoringValues());
 
-  it('matchBonus round-trips BOTH boolean values exactly (reload semantics)', () => {
-    expect(loadMatchBonus()).toBeNull(); // absent → caller falls back to config default
-    saveMatchBonus(false); // false is a REAL stored state, never confused with absence
-    expect(loadMatchBonus()).toBe(false);
-    saveMatchBonus(true);
-    expect(loadMatchBonus()).toBe(true); // last write wins
-    clearMatchBonus();
-    expect(loadMatchBonus()).toBeNull();
+  it('is null when nothing is stored', () => {
+    expect(loadScoringValues()).toBeNull();
   });
 
-  it('coincidence round-trips ALL THREE settings exactly (reload semantics)', () => {
-    expect(loadCoincidence()).toBeNull(); // absent → caller falls back to config default
-    for (const mode of ['off', 'weak', 'strong'] as const) {
-      saveCoincidence(mode); // each setting is a REAL stored state, never confused with absence
-      expect(loadCoincidence()).toBe(mode);
+  it('round-trips, storing ONLY the overrides', () => {
+    const v = completeValues({ ...defaultScoringValues(), agreement: false, proportionTolerance: 3 });
+    saveScoringValues(v);
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ agreement: false, proportionTolerance: 3 });
+    expect(loadScoringValues()).toEqual(v);
+  });
+
+  it('garbage JSON / non-objects / bad values never load as garbage', () => {
+    for (const junk of ['{', '[1,2]', '"x"', 'null', '42']) {
+      localStorage.setItem(KEY, junk);
+      expect(loadScoringValues()).toBeNull();
     }
-    saveCoincidence('weak');
-    expect(loadCoincidence()).toBe('weak'); // last write wins
-    clearCoincidence();
-    expect(loadCoincidence()).toBeNull();
+    localStorage.setItem(KEY, JSON.stringify({ extraMatches: 'yes', agreementStrength: -5, zzz: 1 }));
+    const v = loadScoringValues()!;
+    expect(v.extraMatches).toBe(defaultScoringValues().extraMatches);
+    expect(v.agreementStrength).toBe(0.05); // clamped into range
+    expect('zzz' in v).toBe(false);
   });
 
-  it('MIGRATES the legacy boolean pref: stored "true" reads as weak, "false" as off', () => {
-    // Through v2.2 the pref was a boolean and 'on' meant the weak formula — the only mode then.
-    localStorage.setItem(COIN_KEY, 'true');
-    expect(loadCoincidence()).toBe('weak');
-    localStorage.setItem(COIN_KEY, 'false');
-    expect(loadCoincidence()).toBe('off');
-    // a save in the new scheme overwrites the legacy serialization for good
-    saveCoincidence('strong');
-    expect(localStorage.getItem(COIN_KEY)).toBe('strong');
-    expect(loadCoincidence()).toBe('strong');
+  it('MIGRATES the four legacy per-control keys (incl. the pre-mode boolean coincidence)', () => {
+    localStorage.setItem(LEGACY.matchBonus, 'false');
+    localStorage.setItem(LEGACY.coincidence, 'true'); // legacy boolean: on meant weak
+    localStorage.setItem(LEGACY.unit, 'looks');
+    localStorage.setItem(LEGACY.ink, 'off');
+    const v = loadScoringValues()!;
+    expect(v.extraMatches).toBe(false);
+    expect(v.agreement).toBe(true);
+    expect(v.agreementKind).toBe('weak');
+    expect(v.countLooks).toBe(true);
+    expect(v.visibleRuler).toBe(false);
+    localStorage.setItem(LEGACY.coincidence, 'off');
+    expect(loadScoringValues()!.agreement).toBe(false);
+    localStorage.setItem(LEGACY.coincidence, 'strong');
+    expect(loadScoringValues()!.agreementKind).toBe('strong');
   });
 
-  it('refuses to persist garbage: non-setting values leave the store untouched', () => {
-    saveMatchBonus(false);
-    saveCoincidence('strong');
-    saveMatchBonus('yes' as unknown as boolean);
-    saveMatchBonus(1 as unknown as boolean);
-    saveCoincidence('sorta' as never); // not a setting
-    saveCoincidence('OFF' as never); // case matters: only the canonical serialization counts
-    saveCoincidence(true as never); // the OLD boolean API shape must not sneak back in
-    saveCoincidence(null as never);
-    expect(loadMatchBonus()).toBe(false);
-    expect(loadCoincidence()).toBe('strong');
+  it('legacy garbage is ignored; legacy inked "on" carries no information', () => {
+    localStorage.setItem(LEGACY.matchBonus, 'maybe');
+    localStorage.setItem(LEGACY.ink, 'on');
+    expect(loadScoringValues()).toBeNull();
   });
 
-  it('garbage IN storage reads as null (fallback to config default)', () => {
-    localStorage.setItem('diagram-evolver:prefs:matchBonus', 'TRUE'); // only canonical counts
-    expect(loadMatchBonus()).toBeNull();
-    localStorage.setItem('diagram-evolver:prefs:matchBonus', '1');
-    expect(loadMatchBonus()).toBeNull();
-    for (const junk of ['TRUE', '1', 'Strong', 'WEAK', 'medium', 'not-a-mode', '']) {
-      localStorage.setItem(COIN_KEY, junk);
-      expect(loadCoincidence()).toBeNull();
-    }
+  it('the scoring key wins over legacy keys, and a save removes the legacy keys', () => {
+    localStorage.setItem(LEGACY.matchBonus, 'false');
+    saveScoringValues(defaultScoringValues());
+    expect(localStorage.getItem(LEGACY.matchBonus)).toBeNull();
+    expect(loadScoringValues()).toEqual(defaultScoringValues());
   });
 
-  it('the two controls are independent of each other AND of the other preferences', () => {
-    saveMatchBonus(false);
-    saveCoincidence('off');
-    saveMaxSteps(777);
-    clearMatchBonus();
-    expect(loadCoincidence()).toBe('off'); // clearing one never clobbers the other
-    expect(loadMatchBonus()).toBeNull();
-    clearCoincidence();
-    expect(loadMaxSteps()).toBe(777); // …and the unrelated prefs survive both
-  });
-});
-
-describe('prefs: persistent look-based scoring controls (aggregationUnit / inkedFraction)', () => {
-  const UNIT_KEY = 'diagram-evolver:prefs:aggregationUnit';
-  const INK_KEY = 'diagram-evolver:prefs:inkedFraction';
-
-  it('aggregationUnit round-trips BOTH settings exactly (reload semantics)', () => {
-    expect(loadAggregationUnit()).toBeNull(); // absent → caller falls back to config default
-    for (const unit of ['carriers', 'looks'] as const) {
-      saveAggregationUnit(unit); // each setting is a REAL stored state, never confused with absence
-      expect(loadAggregationUnit()).toBe(unit);
-    }
-    saveAggregationUnit('carriers');
-    expect(loadAggregationUnit()).toBe('carriers'); // last write wins
-    clearAggregationUnit();
-    expect(loadAggregationUnit()).toBeNull();
-  });
-
-  it('inkedFraction round-trips BOTH settings exactly (reload semantics)', () => {
-    expect(loadInkedFraction()).toBeNull(); // absent → caller falls back to config default
-    for (const setting of ['off', 'on'] as const) {
-      saveInkedFraction(setting);
-      expect(loadInkedFraction()).toBe(setting);
-    }
-    saveInkedFraction('off');
-    expect(loadInkedFraction()).toBe('off'); // last write wins
-    clearInkedFraction();
-    expect(loadInkedFraction()).toBeNull();
-  });
-
-  it('refuses to persist garbage: non-setting values leave the store untouched', () => {
-    saveAggregationUnit('looks');
-    saveInkedFraction('on');
-    saveAggregationUnit('carrier' as never); // not a setting
-    saveAggregationUnit('LOOKS' as never); // case matters: only the canonical serialization counts
-    saveAggregationUnit(true as never); // a boolean API shape must not sneak in
-    saveAggregationUnit(null as never);
-    saveInkedFraction('ON' as never);
-    saveInkedFraction('yes' as never);
-    saveInkedFraction(true as never); // the matchBonus boolean shape is a DIFFERENT pref
-    saveInkedFraction(0 as never);
-    expect(loadAggregationUnit()).toBe('looks');
-    expect(loadInkedFraction()).toBe('on');
-  });
-
-  it('garbage IN storage reads as null (fallback to config default)', () => {
-    for (const junk of ['LOOKS', 'Carriers', 'carrier', 'weak', 'true', '1', '']) {
-      localStorage.setItem(UNIT_KEY, junk);
-      expect(loadAggregationUnit()).toBeNull();
-    }
-    for (const junk of ['ON', 'Off', 'true', 'false', '1', 'weak', '']) {
-      localStorage.setItem(INK_KEY, junk);
-      expect(loadInkedFraction()).toBeNull();
-    }
-  });
-
-  it('the two controls are independent of each other AND of the reinforcement prefs', () => {
-    saveAggregationUnit('looks');
-    saveInkedFraction('on');
-    saveCoincidence('weak');
-    clearAggregationUnit();
-    expect(loadInkedFraction()).toBe('on'); // clearing one never clobbers the other
-    expect(loadAggregationUnit()).toBeNull();
-    clearInkedFraction();
-    expect(loadCoincidence()).toBe('weak'); // …and the unrelated prefs survive both
+  it('is independent of the other prefs', () => {
+    saveMaxSteps(1234);
+    saveScoringValues(completeValues({ agreement: false }));
+    clearScoringValues();
+    expect(loadMaxSteps()).toBe(1234);
+    clearMaxSteps();
   });
 });

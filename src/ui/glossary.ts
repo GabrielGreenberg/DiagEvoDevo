@@ -1,8 +1,8 @@
 // src/ui/glossary.ts
 //
 // The GLOSSARY panel: a read-only, newcomer-friendly key to every term the UI puts on screen — the
-// 14 readings, the score terms, the reinforcement controls, and the run vocabulary. It sits between
-// the Reinforcement panel and the Score panel, and reuses the Readings strip's fold mechanism
+// 14 readings, the score terms, the scoring options, and the run vocabulary. It sits between
+// the Scoring panels and the Score panel, and reuses the Readings strip's fold mechanism
 // EXACTLY (a <details class="readings"> with the ▸/▾ summary; see carrierStrip.ts / index.html CSS)
 // so it looks and folds like its siblings. Collapsed by default (no `open` attribute).
 //
@@ -16,6 +16,8 @@
 // measurement registry emits (registry.labelOf / carriers(cfg).label); an adversarial test iterates
 // carriers(config) and asserts every live carrier label appears here, so a new/renamed reading that
 // slips past the glossary fails CI rather than silently going undocumented.
+
+import { SCORING_OPTIONS, SCORING_PRESETS } from '../scoringOptions';
 
 /** One glossary entry: a term exactly as it appears in the UI, and a one- (max two-) line gloss. */
 export interface GlossaryEntry {
@@ -82,11 +84,16 @@ export const GLOSSARY: readonly GlossaryGroup[] = [
     ],
   },
   {
-    title: 'Reinforcement',
+    // The Scoring panel's switches come straight from the options registry (label + help), so
+    // the glossary can never drift from the panel; presets likewise.
+    title: 'Scoring options',
     entries: [
-      { term: 'matches', def: "Several independent readings agreeing on the same relation — counted so redundant confirmation strengthens it, not just the single best reading." },
-      { term: 'coincidence weak', def: "Two readings the figure arranges to return the same number in the same units earn a bonus: same-magnitude equality." },
-      { term: 'coincidence strong', def: "A stricter bonus: the two readings must lie on the same drawn ink path (the ruler rests on the ink — the 'ink' factor), and the segment must have real extent." },
+      ...SCORING_OPTIONS.filter((o) => o.section === 'core' && o.kind.type !== 'number').map(
+        (o) => ({ term: o.label, def: o.help }),
+      ),
+      ...SCORING_PRESETS.map((p) => ({ term: `${p.label} preset`, def: p.help })),
+      { term: 'coincidence weak', def: "The score panel's name for the agreement bonus when equal numbers are enough." },
+      { term: 'coincidence strong', def: "The score panel's name for the agreement bonus when the two readings must also lie on the same drawn ink (the 'ink' factor), and the segment must have real extent." },
       { term: 'enacted equations', def: "Equalities the figure physically enacts — like an axis identity — grounding the score in relations the drawing itself makes true." },
     ],
   },

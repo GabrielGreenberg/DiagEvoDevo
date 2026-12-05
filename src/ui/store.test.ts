@@ -2,6 +2,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { createStore, type AppState } from './store';
+import { defaultScoringValues } from '../scoringOptions';
 import { config } from '../config';
 import { defaultLibraryFilter } from './libraryPanel';
 import { makeFakeSession } from './fixtures';
@@ -15,10 +16,7 @@ const initial = (): AppState => ({
   maxSteps: config.converge.maxSteps,
   plateauRelEps: config.converge.plateauRelEps,
   disabledCarriers: config.carriers.disabled,
-  matchBonus: config.aggregation.matchBonus,
-  coincidence: config.bonuses.coincidence.weight !== 0 ? config.bonuses.coincidence.mode : 'off',
-  aggregationUnit: config.aggregation.unit,
-  inkedFraction: config.bonuses.inkedFraction.weight !== 0 ? 'on' : 'off',
+  scoring: defaultScoringValues(),
   optimizer: config.optimizer,
   selectedId: 0,
   loaded: null,

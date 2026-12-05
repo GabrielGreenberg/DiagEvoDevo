@@ -18,18 +18,14 @@
 //     but applies at the NEXT session only: newSession composes {...config, carriers: {disabled}}
 //     for session construction, while the panel/chips read the LIVE objective from the SESSION's
 //     snapshotted cfg, so the display never lies about the running objective.
-//   • REINFORCEMENT CONTROLS (reinforcement mini-panel) — "matches" (aggregation.matchBonus,
-//     a toggle) and the coincidence 3-state selector (off ⇒ weight 0; weak/strong ⇒ the config
-//     default weight with that bonuses.coincidence.mode — CONCEPT §7). Exactly the carrier-toggle
-//     pattern: persisted immediately (prefs, with legacy-boolean migration), composed into the
-//     NEXT session's cfg, live values read back from session.cfg (pending chips + hint while
-//     they differ).
-//   • LOOK-BASED CONTROLS (same panel, same pattern — the 2026-07-20 optionality mandate):
-//     the aggregation-unit selector carriers|looks (aggregation.unit — what a relation's
-//     multiplicity counts) and the inked-fraction off/on pair ('on' ⇒ the config weight
-//     verbatim, registered default 0; 'off' ⇒ weight 0). The score panel names the objective a
-//     breakdown actually ran ("(looks)" + effective looks; the inked-fraction bonus row) through
-//     defensive readers that let STALE persisted snapshots read as the certified defaults.
+//   • SCORING PANEL (2026-12-04) — every user-facing scoring choice comes from ONE registry
+//     (src/scoringOptions.ts): core/advanced sections, gated dependents, presets. Exactly the
+//     carrier-toggle pattern: persisted immediately (prefs, one JSON key of overrides, legacy
+//     per-control keys migrated), composed into the NEXT session's cfg by applyScoringValues,
+//     live values read back from session.cfg with readScoringValues (pending marks + hint while
+//     they differ). The "How the score works" panel narrates the LIVE values.
+//     The score panel names the objective a breakdown actually ran through the defensive
+//     configReaders, so STALE persisted snapshots read as the certified defaults.
 //   • REFERENCE CELL (config.ui.showReferenceBars) — a permanent benchmark FIRST in the gallery:
 //     the golden bars of the session's dataset, scored ONCE per session under the SESSION's
 //     snapshotted cfg (so toggles/knobs apply) and rebuilt on Reset / new seeds. Selectable via
@@ -40,15 +36,19 @@ import { config, type Config } from '../config';
 import {
   coinWeightOf,
   coinModeOf,
-  coinSettingOf,
-  unitSettingOf,
   unitOf,
   matchBonusOf,
   looksResidueOf,
   inkWeightOf,
-  inkWeightFor,
-  inkSettingOf,
 } from '../configReaders';
+import {
+  applyScoringValues,
+  completeValues,
+  defaultScoringValues,
+  readScoringValues,
+  SCORING_PRESETS,
+  type ScoringValues,
+} from '../scoringOptions';
 import { seedToDataSet } from '../core/data';
 import { scoreExact } from '../core/score';
 import { frameFromConfig } from '../core/frame';
@@ -72,19 +72,10 @@ import {
   savePlateauRelEps,
   loadDisabledCarriers,
   saveDisabledCarriers,
-  loadMatchBonus,
-  saveMatchBonus,
-  loadCoincidence,
-  saveCoincidence,
-  loadAggregationUnit,
-  saveAggregationUnit,
-  loadInkedFraction,
-  saveInkedFraction,
+  loadScoringValues,
+  saveScoringValues,
   loadOptimizer,
   saveOptimizer,
-  type AggregationUnitSetting,
-  type CoincidenceSetting,
-  type InkedFractionSetting,
   type OptimizerSetting,
 } from '../persistence/prefs';
 import { createStore, type AppState } from './store';
@@ -97,7 +88,8 @@ import { renderScorePanel } from './scorePanel';
 import { mountControls, updateControls, type ControlCallbacks } from './controls';
 import { mountCarrierStrip, updateCarrierStrip } from './carrierStrip';
 import { mountReadingsDiagram } from './readingsDiagram';
-import { mountReinforcement, updateReinforcement } from './reinforcement';
+import { mountScoringPanel, updateScoringPanel } from './scoringPanel';
+import { mountScoreExplainer, updateScoreExplainer } from './scoreExplainer';
 import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
 import { mountLibrary, updateLibrary, defaultLibraryFilter } from './libraryPanel';
@@ -109,43 +101,23 @@ const randomSeed = (): number => Math.floor(Math.random() * 1_000_000) + 1;
 const defaultFactory: SessionFactory = (figureSeed, dataSeed, cfg) =>
   createSession(figureSeed, dataSeed, cfg);
 
-/** The pending toggle state a session cfg is composed from (store fields, prefs-backed). */
+/** The pending state a session cfg is composed from (store fields, prefs-backed). */
 interface PendingToggles {
   disabledCarriers: readonly string[];
-  matchBonus: boolean;
-  coincidence: CoincidenceSetting;
-  aggregationUnit: AggregationUnitSetting;
-  inkedFraction: InkedFractionSetting;
+  scoring: ScoringValues;
   optimizer: OptimizerSetting;
 }
 
-/** The per-session config: base config plus the pending carrier + reinforcement toggles
- *  (sessions snapshot it at construction). The coincidence setting maps to {weight, mode}:
- *  'off' ⇒ weight 0 (the core skips the term entirely; the mode is then irrelevant and keeps the
- *  config default), 'weak'/'strong' ⇒ the config default weight with that mode (CONCEPT §7).
- *  The look-based controls map likewise: aggregationUnit → aggregation.unit verbatim, and the
- *  inked-fraction setting → bonuses.inkedFraction.weight via inkWeightFor. */
+/** The per-session config: base config + the pending scoring values (scoringOptions registry)
+ *  + the pending carrier toggles + the optimizer stamp (sessions snapshot it at construction). */
 function sessionCfg(t: PendingToggles): Config {
   return {
-    ...config,
+    ...applyScoringValues(config, t.scoring),
     // Stamp the ACTUAL optimizer (run-library pass, 2026-08-05): the factory choice used to live
     // only in app state, so every configSnapshot carried the config default — a lie in saved
     // memos and archive records. Score-inert: nothing in core/optim reads cfg.optimizer.
     optimizer: t.optimizer,
     carriers: { disabled: [...t.disabledCarriers] },
-    aggregation: { ...config.aggregation, matchBonus: t.matchBonus, unit: t.aggregationUnit },
-    bonuses: {
-      ...config.bonuses,
-      coincidence: {
-        ...config.bonuses.coincidence,
-        weight: t.coincidence === 'off' ? 0 : config.bonuses.coincidence.weight,
-        mode: t.coincidence === 'off' ? config.bonuses.coincidence.mode : t.coincidence,
-      },
-      inkedFraction: {
-        ...config.bonuses.inkedFraction,
-        weight: inkWeightFor(t.inkedFraction),
-      },
-    },
   };
 }
 
@@ -169,7 +141,8 @@ export function startApp(
       <aside class="sidepane">
         <div class="panel datapanel" id="datapanel"></div>
         <div class="panel readingspanel" id="readingspanel"></div>
-        <div class="panel reinforcepanel" id="reinforcepanel"></div>
+        <div class="panel scoringpanel" id="scoringpanel"></div>
+        <div class="panel explainerpanel" id="explainerpanel"></div>
         <div class="panel optimizerpanel" id="optimizerpanel"></div>
         <div class="panel glossarypanel" id="glossarypanel"></div>
         <div class="panel scorepanel" id="scorepanel"></div>
@@ -182,7 +155,8 @@ export function startApp(
   const controlsRoot = root.querySelector('#controls') as HTMLElement;
   const dataRoot = root.querySelector('#datapanel') as HTMLElement;
   const readingsRoot = root.querySelector('#readingspanel') as HTMLElement;
-  const reinforceRoot = root.querySelector('#reinforcepanel') as HTMLElement;
+  const scoringRoot = root.querySelector('#scoringpanel') as HTMLElement;
+  const explainerRoot = root.querySelector('#explainerpanel') as HTMLElement;
   const optimizerRoot = root.querySelector('#optimizerpanel') as HTMLElement;
   const glossaryRoot = root.querySelector('#glossarypanel') as HTMLElement;
   const scoreRoot = root.querySelector('#scorepanel') as HTMLElement;
@@ -201,7 +175,7 @@ export function startApp(
   const makeReference = (dataSeed: number, session: SessionApi): ReferenceView | null =>
     config.ui.showReferenceBars ? buildReference(dataSeed, session.cfg) : null;
 
-  // maxSteps / plateauRelEps / disabled-readings / reinforcement precedence: localStorage >
+  // maxSteps / plateauRelEps / disabled-readings / scoring precedence: localStorage >
   // config default (the coincidence default is "the config weight is nonzero", i.e. ON).
   const initialMaxSteps = loadMaxSteps() ?? config.converge.maxSteps;
   const initialPlateauRelEps = loadPlateauRelEps() ?? config.converge.plateauRelEps;
@@ -209,15 +183,8 @@ export function startApp(
   // merged-away ALIASES (the census filter is lenient) or stale garbage — the strip keys chips by
   // canonical id, so the pending set must be canonical or the chips would lie about the census.
   const initialDisabled = canonicalDisabledIds(loadDisabledCarriers() ?? config.carriers.disabled);
-  const initialMatchBonus = loadMatchBonus() ?? config.aggregation.matchBonus;
-  // coincidence default = the config's own {weight, mode} read as a setting (weight 0 ⇒ 'off');
-  // stored legacy boolean prefs are migrated inside loadCoincidence ('true' → 'weak').
-  const initialCoincidence = loadCoincidence() ?? coinSettingOf(config);
-  // look-based controls: same precedence — the config's own unit / weight read as settings
-  // ('carriers' and — at the registered weight 0 — 'off').
-  const initialUnit = loadAggregationUnit() ?? unitSettingOf(config);
-  const initialInked =
-    loadInkedFraction() ?? (config.bonuses.inkedFraction.weight !== 0 ? 'on' : 'off');
+  // scoring values: stored overrides (legacy per-control keys migrated inside) > config defaults
+  const initialScoring = loadScoringValues() ?? defaultScoringValues();
   const initialOptimizer = loadOptimizer() ?? config.optimizer;
   /** The factory for a given optimizer layer: injected multistart factory, or the hop layer.
    *  (Tests inject both; production defaults are createSession / createHopSession.) */
@@ -228,10 +195,7 @@ export function startApp(
     config.seeds.data,
     sessionCfg({
       disabledCarriers: initialDisabled,
-      matchBonus: initialMatchBonus,
-      coincidence: initialCoincidence,
-      aggregationUnit: initialUnit,
-      inkedFraction: initialInked,
+      scoring: initialScoring,
       optimizer: initialOptimizer,
     }),
   );
@@ -250,10 +214,7 @@ export function startApp(
     maxSteps: initialMaxSteps,
     plateauRelEps: initialPlateauRelEps,
     disabledCarriers: initialDisabled,
-    matchBonus: initialMatchBonus,
-    coincidence: initialCoincidence,
-    aggregationUnit: initialUnit,
-    inkedFraction: initialInked,
+    scoring: initialScoring,
     optimizer: initialOptimizer,
     selectedId: firstId(initialSession), // sticky selection defaults to the first trajectory
     loaded: null,
@@ -269,17 +230,14 @@ export function startApp(
   }
 
   /** Fresh session for (possibly new) seeds. This is the ONLY full display clear (explicit Reset /
-   *  seed change); maxSteps, plateauRelEps AND the carrier/reinforcement toggles PERSIST across it
+   *  seed change); maxSteps, plateauRelEps AND the carrier toggles + scoring values PERSIST across it
    *  (store + localStorage) — this is also where pending toggles finally BITE (snapshotted cfg). */
   function newSession(figureSeed: number, dataSeed: number): void {
-    const {
-      maxSteps, plateauRelEps, disabledCarriers, matchBonus, coincidence,
-      aggregationUnit, inkedFraction, optimizer,
-    } = store.get();
+    const { maxSteps, plateauRelEps, disabledCarriers, scoring, optimizer } = store.get();
     const session = factoryFor(optimizer)(
       figureSeed,
       dataSeed,
-      sessionCfg({ disabledCarriers, matchBonus, coincidence, aggregationUnit, inkedFraction, optimizer }),
+      sessionCfg({ disabledCarriers, scoring, optimizer }),
     );
     session.setMaxSteps(maxSteps);
     session.setPlateauRelEps(plateauRelEps);
@@ -509,27 +467,20 @@ export function startApp(
   // Mounted once AFTER the strip (it appends into the strip's <details>); self-contained.
   mountReadingsDiagram(readingsRoot);
 
-  // REINFORCEMENT controls: same pattern as the readings strip — persist immediately (prefs),
-  // pending in the store, bite at the NEXT session (sessions snapshot their cfg).
-  mountReinforcement(reinforceRoot, {
-    onToggleMatchBonus: () => {
-      const next = !store.get().matchBonus;
-      saveMatchBonus(next); // persist FIRST: survives Reset, new seeds, and reloads
-      store.set({ matchBonus: next }); // pending only — the live session is untouched
-    },
-    onSelectCoincidence: (mode) => {
-      saveCoincidence(mode); // persist FIRST: survives Reset, new seeds, and reloads
-      store.set({ coincidence: mode }); // pending only — the live session is untouched
-    },
-    onSelectUnit: (unit) => {
-      saveAggregationUnit(unit); // persist FIRST: survives Reset, new seeds, and reloads
-      store.set({ aggregationUnit: unit }); // pending only — the live session is untouched
-    },
-    onSelectInkedFraction: (setting) => {
-      saveInkedFraction(setting); // persist FIRST: survives Reset, new seeds, and reloads
-      store.set({ inkedFraction: setting }); // pending only — the live session is untouched
+  // SCORING panel: same pattern as the readings strip — persist immediately (prefs), pending in
+  // the store, bite at the NEXT session (sessions snapshot their cfg).
+  const setScoring = (next: ScoringValues): void => {
+    saveScoringValues(next); // persist FIRST: survives Reset, new seeds, and reloads
+    store.set({ scoring: next }); // pending only — the live session is untouched
+  };
+  mountScoringPanel(scoringRoot, {
+    onSetValue: (id, value) => setScoring(completeValues({ ...store.get().scoring, [id]: value })),
+    onApplyPreset: (presetId) => {
+      const preset = SCORING_PRESETS.find((p) => p.id === presetId);
+      if (preset) setScoring(preset.values);
     },
   });
+  mountScoreExplainer(explainerRoot);
 
   // OPTIMIZER pod: same pending/live pattern — persist immediately, bite at the NEXT session.
   mountOptimizerPod(optimizerRoot, {
@@ -565,16 +516,10 @@ export function startApp(
       pendingDisabled: new Set(s.disabledCarriers),
       liveDisabled: new Set(s.session.cfg.carriers?.disabled ?? []),
     });
-    updateReinforcement(reinforceRoot, {
-      pendingMatchBonus: s.matchBonus,
-      pendingCoincidence: s.coincidence,
-      pendingUnit: s.aggregationUnit,
-      pendingInked: s.inkedFraction,
-      liveMatchBonus: s.session.cfg.aggregation?.matchBonus ?? true,
-      liveCoincidence: coinSettingOf(s.session.cfg),
-      liveUnit: unitSettingOf(s.session.cfg),
-      liveInked: inkSettingOf(s.session.cfg, s.inkedFraction),
-    });
+    // pending = the stored values; live = read back from the SESSION's snapshotted cfg
+    const liveScoring = readScoringValues(s.session.cfg);
+    updateScoringPanel(scoringRoot, { pending: s.scoring, live: liveScoring });
+    updateScoreExplainer(explainerRoot, liveScoring);
     updateOptimizerPod(optimizerRoot, {
       pending: s.optimizer,
       // the LIVE layer is a fact about the session INSTANCE, never a stored setting
