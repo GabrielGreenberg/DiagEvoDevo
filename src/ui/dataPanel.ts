@@ -5,6 +5,7 @@
 // separate from the evolving figure (ARCHITECTURE.md GUI spec).
 
 import type { DataSet } from '../core/data';
+import { foldShell } from './fold';
 
 const money = (v: number): string => `$${Math.round(v).toLocaleString()}`;
 
@@ -21,6 +22,7 @@ export function renderDataPanel(root: HTMLElement, data: DataSet): void {
       </div>`;
     })
     .join('');
-  root.innerHTML = `<h3>Target dataset <span class="muted">seed ${data.seed} · ratio scale</span></h3>
-    <div class="dtable">${rows}</div>`;
+  const { sub, body } = foldShell(root, 'data', 'Target dataset');
+  sub.textContent = `seed ${data.seed} · the values the figure must show, in label order`;
+  body.innerHTML = `<div class="dtable">${rows}</div>`;
 }

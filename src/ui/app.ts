@@ -89,6 +89,7 @@ import { mountControls, updateControls, type ControlCallbacks } from './controls
 import { mountCarrierStrip, updateCarrierStrip } from './carrierStrip';
 import { mountReadingsDiagram } from './readingsDiagram';
 import { mountScoringPanel, updateScoringPanel } from './scoringPanel';
+import { mountScoringDiagram } from './scoringDiagram';
 import { mountScoreExplainer, updateScoreExplainer } from './scoreExplainer';
 import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
@@ -480,6 +481,7 @@ export function startApp(
       if (preset) setScoring(preset.values);
     },
   });
+  mountScoringDiagram(scoringRoot); // picture key for the options (after the panel exists)
   mountScoreExplainer(explainerRoot);
 
   // OPTIMIZER pod: same pending/live pattern — persist immediately, bite at the NEXT session.

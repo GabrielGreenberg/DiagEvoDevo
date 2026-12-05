@@ -934,7 +934,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
   /** The reference's expected displayed total: golden bars of the dataset, scored under cfg. */
   const refTotal = (dataSeed: number, cfg: Config = config): string => {
     const d = seedToDataSet(dataSeed);
-    return scoreExact(pageGoldenBarChart(d, cfg), d, cfg).total.toFixed(3);
+    return scoreExact(pageGoldenBarChart(d, cfg, 1, cfg.ui.referenceAnchor), d, cfg).total.toFixed(3);
   };
 
   it('renders FIRST with the "bars" badge (no status badge, no kind tag) and its exact total', () => {
@@ -997,7 +997,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     click(refCell(root));
     expect(displayedTotal(root)).toBe(after);
     expect(q<HTMLElement>(root, '.comphdr').textContent).toContain(
-      `${allCarriers(config).length - 1} distinct carriers`,
+      `${allCarriers(config).length - 1} distinct readings`,
     );
     const names = [...root.querySelectorAll<HTMLElement>('.scorepanel .cname')];
     expect(names.some((n) => n.textContent!.startsWith('length'))).toBe(false);
@@ -1048,7 +1048,7 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     // its breakdown census shrank by exactly the one disabled reading
     click(refCell(root));
     expect(q<HTMLElement>(root, '.comphdr').textContent).toContain(
-      `${allCarriers(config).length - 1} distinct carriers`,
+      `${allCarriers(config).length - 1} distinct readings`,
     );
     root.remove();
   });
@@ -1076,23 +1076,23 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     click(refCell(root));
     // the bonus row shows the exact weighted term of an independent rescoring under session cfg
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg).bonuses.coincidence;
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg, 1, sessions[0]!.cfg.ui.referenceAnchor), d, sessions[0]!.cfg).bonuses.coincidence;
     expect(want).toBeGreaterThan(0); // grounded vertical bars really earn the bonus
     const row = root.querySelector('.bonusrow')!;
     expect(row).not.toBeNull();
-    expect(row.textContent).toContain('coincidence bonus');
-    expect(row.textContent).toContain(`w ${config.bonuses.coincidence.weight}`);
+    expect(row.textContent).toContain('agreement bonus');
+    expect(row.textContent).toContain(`strength ${config.bonuses.coincidence.weight}`);
     expect(row.textContent).toContain(`+${want.toFixed(3)}`);
     // grounding + verticality make upper-y ≡ |rise| ≡ length (sorted census 2026-07-17): all
     // three pairs, eq 1.00 at display precision, under sales
     const salesLine = root.querySelectorAll('.scorepanel .coinline')[0]!; // sections: sales first
-    expect(salesLine.textContent).toContain('coincident:');
-    for (const pair of ['upper y ≡ |rise| 1.00', 'upper y ≡ length 1.00', '|rise| ≡ length 1.00']) {
+    expect(salesLine.textContent).toContain('agree:');
+    for (const pair of ['upper y = |rise| 1.00', 'upper y = length 1.00', '|rise| = length 1.00']) {
       expect(salesLine.textContent).toContain(pair);
     }
     // strong is the DEFAULT since the 2026-07-03 promotion: the bonus row names the mode and
     // the path pairs carry their ink factor
-    expect(root.querySelector('.bonusrow')!.textContent).toContain('coincidence bonus (strong)');
+    expect(root.querySelector('.bonusrow')!.textContent).toContain('agreement bonus (same ink)');
     expect(salesLine.textContent).toContain('ink');
     root.remove();
   });
@@ -1103,11 +1103,11 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     expect(sessions[0]!.cfg.bonuses.coincidence.mode).toBe('weak'); // pref overrides the strong default
     click(refCell(root));
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg).bonuses.coincidence;
-    expect(root.querySelector('.bonusrow')!.textContent).toContain('coincidence bonus (weak)');
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg, 1, sessions[0]!.cfg.ui.referenceAnchor), d, sessions[0]!.cfg).bonuses.coincidence;
+    expect(root.querySelector('.bonusrow')!.textContent).toContain('agreement bonus (same number)');
     expect(root.querySelector('.bonusrow')!.textContent).toContain(`+${want.toFixed(3)}`);
     const salesLine = root.querySelectorAll('.scorepanel .coinline')[0]!;
-    expect(salesLine.textContent).toContain('upper y ≡ |rise| 1.00');
+    expect(salesLine.textContent).toContain('upper y = |rise| 1.00');
     expect(salesLine.textContent).not.toContain('ink');
     root.remove();
   });
@@ -1118,10 +1118,10 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     const { root, sessions } = mount();
     expect(sessions[0]!.cfg.bonuses.coincidence.mode).toBe('strong');
     click(refCell(root));
-    expect(root.querySelector('.bonusrow')!.textContent).toContain('coincidence bonus (strong)');
+    expect(root.querySelector('.bonusrow')!.textContent).toContain('agreement bonus (same ink)');
     // ground truth: the same figure rescored independently under the session cfg
     const d = seedToDataSet(config.seeds.data);
-    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg), d, sessions[0]!.cfg);
+    const want = scoreExact(pageGoldenBarChart(d, sessions[0]!.cfg, 1, sessions[0]!.cfg.ui.referenceAnchor), d, sessions[0]!.cfg);
     expect(root.querySelector('.bonusrow')!.textContent).toContain(
       `+${want.bonuses.coincidence.toFixed(3)}`,
     );
@@ -1129,10 +1129,10 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     // leg), each pair showing ITS core-computed overlap — high, though < 1.00: the dataset's
     // smallest bars pay the θ_ink visible-extent gate (documented core behavior, not a defect)
     const salesLine = root.querySelectorAll('.scorepanel .coinline')[0]!;
-    const triple = ['upper y ≡ |rise|', 'upper y ≡ length', '|rise| ≡ length'];
+    const triple = ['upper y = |rise|', 'upper y = length', '|rise| = length'];
     for (const label of triple) {
       const pair = want.bonuses.pairs.find(
-        (p) => p.key === 'sales' && `${p.aLabel} ≡ ${p.bLabel}` === label,
+        (p) => p.key === 'sales' && `${p.aLabel} = ${p.bLabel}` === label,
       )!;
       expect(pair).toBeDefined(); // the triple still earns the bonus in strong mode
       expect(pair.overlap!).toBeGreaterThan(0.7); // near-1 alignment (θ_ink discount only)

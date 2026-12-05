@@ -85,40 +85,39 @@ function softPoint(part: 'lo' | 'hi', reading: Reading, s: SamplePts): { x: numb
   return { x: (sx + ex) / 2 + (sx - ex) * h, y: (sy + ey) / 2 + (sy - ey) * h };
 }
 
-/** One honest meaning line per reading, generic over (anchor, part, reading). */
+/** One plain-language meaning line per reading, generic over (anchor, part, reading). */
 export function describeReading(c: Carrier): string {
   const m = c.measurement;
-  const merged = c.aliases.length > 0 ? ' (page ≡ frame here: origin at 0)' : '';
+  const merged = c.aliases.length > 0 ? ' (measured from the page or the origin, it is the same here)' : '';
   if (m.part === 'displacement') {
     if (m.reading === 'projPar')
-      return `the segment's unsigned horizontal extent — the axis-shadow chord through the midpoint; a DIFFERENCE, so it has a true zero even on the bare page${merged}`;
+      return `how far the segment spans sideways, ignoring direction${merged}`;
     if (m.reading === 'projPerp')
-      return `the segment's unsigned vertical extent — the axis-shadow chord through the midpoint; a vertical mark's |rise| chord IS its ink${merged}`;
+      return `how far the segment spans up or down, ignoring direction; for a vertical bar this is its length${merged}`;
     if (m.reading === 'magnitude')
-      return `the segment's own ink, end to end — anchor- and direction-free${merged}`;
-    return `the stroke's direction as an UNDIRECTED axis — a mark and its reverse read the same (doubled-angle representation θ_ax); the arc marks the physical slant θ_ax/2, the value shown is the doubled angle; readable only with visible extent (the radius gate)${merged}`;
+      return `how long the drawn line is, end to end${merged}`;
+    return `which way the line slants. A line has no arrowhead, so a slant and its reverse count as the same; the value shown is doubled to make that work. Only readable on lines long enough to see${merged}`;
   }
   if (m.part === 'midpoint') {
     if (m.reading === 'projPar')
-      return `x of the midpoint — the mark's one unambiguous x, read as a ruler from the y-axis at that height${merged}`;
+      return `how far right the segment's middle sits, measured from the vertical axis${merged}`;
     if (m.reading === 'projPerp')
-      return `y of the midpoint — the plumb dropped to the frame axis${merged}`;
+      return `how high the segment's middle sits above the horizontal axis${merged}`;
     if (m.reading === 'magnitude')
-      return `straight-line distance from the FRAME ORIGIN to the midpoint — the radial ruler; the value carrier of polar/radial encodings (rays, dials)`;
-    return `bearing of the midpoint as SEEN FROM the frame origin — the dial reading (cyclic); unreadable without radial distance (the radius gate)`;
+      return `straight-line distance from the origin to the segment's middle; what dials and spokes use to show values`;
+    return `the direction you would face, standing at the origin, to look at the segment's middle (like a clock hand). Only readable when the middle is far enough from the origin`;
   }
-  // sorted selectors — per-CHANNEL: each channel sorts its own readings of the two ends, so
-  // different channels of lo/hi may select different physical endpoints (by design)
+  // sorted selectors: each one picks its own end, so lower y and left x may pick different ends
   const lo = m.part === 'lo';
   if (m.reading === 'projPar')
-    return `the ruler to the ${lo ? 'LEFTMOST' : 'RIGHTMOST'} end — label-free: the reader sorts what is on the page; blends to the midpoint when the ends tie in x${merged}`;
+    return `how far right the segment's ${lo ? 'left' : 'right'} end sits. The reader just looks for the ${lo ? 'leftmost' : 'rightmost'} end; if the ends are level, it uses the middle${merged}`;
   if (m.reading === 'projPerp')
     return lo
-      ? `the plumb of the lower end — a grounded baseline plants it on the axis (lower y ≡ 0); blends to the midpoint at a tie${merged}`
-      : `the plumb of the upper end — the value carrier of grounded bars; blends to the midpoint when the ends tie${merged}`;
+      ? `how high the segment's lower end sits; a bar standing on the axis puts this at 0${merged}`
+      : `how high the segment's upper end sits; for bars standing on the axis this is the bar's height, the classic way to show a value${merged}`;
   return lo
-    ? `the radial ruler from the FRAME ORIGIN to the nearer end; blends to the midpoint at a tie`
-    : `the radial ruler from the FRAME ORIGIN to the farther end — the spoke value carrier`;
+    ? `straight-line distance from the origin to the segment's nearer end`
+    : `straight-line distance from the origin to the segment's farther end; what spokes use to show values`;
 }
 
 // ── world → svg mapping ─────────────────────────────────────────────────────────
@@ -209,7 +208,7 @@ export function overlayFor(c: Carrier, s: SamplePts = SAMPLE): string {
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const HINT = 'hover a reading to see what it measures on a sample line';
+const HINT = 'hover a reading to see what it measures on a sample line';  
 
 /**
  * Mount the diagram inside the Readings pod (call AFTER mountCarrierStrip on the same root).
