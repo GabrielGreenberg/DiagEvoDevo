@@ -18,6 +18,14 @@ import { frameFromConfig } from '../core/frame';
 import { competitorSteps, TopN, type CompetitorJob, type CompetitorUpdate } from '../optim/competition';
 import { loadCompetition, saveCompetition, clearCompetition, type CompetitionRecord } from '../persistence/competition';
 import { figureBounds, renderCanvas, type Viewport } from './canvas';
+import { extractParts } from '../core/systems/extract';
+import { defineSystem, systemFromDefinition, systemKey, systemLabel } from '../core/systems/define';
+import { getSystem } from '../core/systems/builtins';
+import { censusSteps, defaultSeeds } from '../core/systems/census';
+import type { RepSystem } from '../core/systems/system';
+import { renderReport } from './systemsTab';
+import type { SystemLibrary } from './systemLibrary';
+import type { CompetitionEntry } from '../optim/competition';
 
 export interface CompetitionDeps {
   getData(): DataSet;
@@ -25,6 +33,8 @@ export interface CompetitionDeps {
   /** Default steps per competitor (the Evolve tab's max-steps setting). */
   getMaxSteps(): number;
   openInSandbox(f: Figure): void;
+  /** The shared system library ("Add to Systems"). */
+  library: SystemLibrary;
 }
 
 export interface CompetitionApi {
@@ -119,7 +129,14 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
         <button class="cmpclear">Clear</button>
       </div>
       <div class="muted cmpstatus"></div>
+      <div class="cmpbar cmpsysbar">
+        <label title="Put the kept figures that share a representational system together"><input type="checkbox" class="cmpgroupby"> group by system</label>
+        <span class="spacer"></span>
+        <label>datasets <input class="seedinput cmpcensusn" type="number" min="1" max="500" step="1" value="20"></label>
+        <button class="cmpcompare" title="Take the best figure of each system among the kept ones, redraw each system for many datasets, and compare them with the bar chart">Compare the winners' systems across datasets</button>
+      </div>
       <div class="cmpgrid"></div>
+      <div class="cmpreport"></div>
     </section>`;
   const q = <T extends HTMLElement>(s: string): T => root.querySelector(s) as T;
   const runsIn = q<HTMLInputElement>('.cmpruns');
@@ -131,6 +148,10 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
   const clearBtn = q<HTMLButtonElement>('.cmpclear');
   const status = q<HTMLElement>('.cmpstatus');
   const grid = q<HTMLElement>('.cmpgrid');
+  const groupBox = q<HTMLInputElement>('.cmpgroupby');
+  const censusN = q<HTMLInputElement>('.cmpcensusn');
+  const compareBtn = q<HTMLButtonElement>('.cmpcompare');
+  const report = q<HTMLElement>('.cmpreport');
   stepsIn.value = String(Math.min(deps.getMaxSteps(), 2000));
 
   let record: CompetitionRecord | null = loadCompetition();
@@ -241,7 +262,18 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
     top = new TopN(ints(keepIn, 1, 500, 25));
     renderNow('Cleared.');
   });
+  groupBox.addEventListener('change', () => renderNow());
   grid.addEventListener('click', (e) => {
+    const add = (e.target as HTMLElement).closest('.cmpaddsys') as HTMLElement | null;
+    if (add) {
+      const kept = top.entries()[Number(add.dataset.rank)];
+      if (!kept) return;
+      const def = defineSystem(Float64Array.from(kept.figure), deps.getData(), deps.getCfg(), '', `Competition winner #${Number(add.dataset.rank) + 1}, seed ${kept.figureSeed}, data ${kept.dataSeed}.`);
+      deps.library.add(def);
+      add.textContent = 'Added ✓';
+      (add as HTMLButtonElement).disabled = true;
+      return;
+    }
     const btn = (e.target as HTMLElement).closest('.cmpopen') as HTMLElement | null;
     if (!btn) return;
     const kept = top.entries()[Number(btn.dataset.rank)];
@@ -254,6 +286,37 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
       renderTimer = null;
       renderNow();
     }, 300);
+  }
+
+  // Each kept figure's system, read under the pending scoring setup (cached per entry and setup).
+  let sysCfg: Config | null = null;
+  let sysCache = new WeakMap<CompetitionEntry, { key: string; label: string }>();
+  function sysOf(e: CompetitionEntry): { key: string; label: string } {
+    const cfg = deps.getCfg();
+    if (cfg !== sysCfg) {
+      sysCfg = cfg;
+      sysCache = new WeakMap();
+    }
+    let v = sysCache.get(e);
+    if (!v) {
+      const p = extractParts(Float64Array.from(e.figure), deps.getData(), cfg);
+      v = { key: systemKey(p), label: systemLabel(p, cfg) };
+      sysCache.set(e, v);
+    }
+    return v;
+  }
+  const escHtml = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  /** Groups of kept entries sharing a system, best group first (each group best-first). */
+  function groups(kept: readonly CompetitionEntry[]): { key: string; label: string; items: { e: CompetitionEntry; rank: number }[] }[] {
+    const m = new Map<string, { key: string; label: string; items: { e: CompetitionEntry; rank: number }[] }>();
+    kept.forEach((e, rank) => {
+      const s = sysOf(e);
+      let g = m.get(s.key);
+      if (!g) m.set(s.key, (g = { key: s.key, label: s.label, items: [] }));
+      g.items.push({ e, rank });
+    });
+    return [...m.values()];
   }
 
   function tile(cls: string, head: string, sub: string, action: string): string {
@@ -278,16 +341,26 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
     if (newNote) lines.unshift(newNote);
     status.textContent = lines.join(' ');
     const figs: number[][] = [];
+    const keptTile = (e: CompetitionEntry, i: number): string => {
+      figs.push(e.figure);
+      return tile(
+        '',
+        `<b>#${i + 1}</b> <span class="cmpscore">${e.total.toFixed(3)}</span>`,
+        `seed ${e.figureSeed} · ${e.steps} steps<br><span class="cmpsys">${escHtml(sysOf(e).label)}</span>`,
+        `<div class="cmpbtns"><button class="cmpopen" data-rank="${i}">Open in Sandbox</button><button class="cmpaddsys" data-rank="${i}" title="Save this figure's system to your library (Systems tab)">Add to Systems</button></div>`,
+      );
+    };
+    const keptHtml = groupBox.checked
+      ? groups(kept)
+          .map(
+            (g) =>
+              `<div class="cmpgroup"><b>${escHtml(g.label)}</b> <span class="muted">${g.items.length} figure${g.items.length === 1 ? '' : 's'}, best ${g.items[0]!.e.total.toFixed(3)}</span></div>` +
+              g.items.map(({ e, rank }) => keptTile(e, rank)).join(''),
+          )
+          .join('')
+      : kept.map((e, i) => keptTile(e, i)).join('');
     const html = [
-      ...kept.map((e, i) => {
-        figs.push(e.figure);
-        return tile(
-          '',
-          `<b>#${i + 1}</b> <span class="cmpscore">${e.total.toFixed(3)}</span>`,
-          `seed ${e.figureSeed} · ${e.steps} steps`,
-          `<button class="cmpopen" data-rank="${i}">Open in Sandbox</button>`,
-        );
-      }),
+      keptHtml,
       ...runningList.map((u) => {
         figs.push(u.figure);
         return tile(
@@ -311,6 +384,57 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
       renderCanvas(c, fig, view, { frame, pad: 4, lineWidth: 2 });
     });
   }
+
+  // ── compare the winners' systems across datasets ─────────────────────────────────
+  let compareToken = 0;
+  compareBtn.addEventListener('click', () => {
+    const kept = top.entries();
+    if (!kept.length) {
+      report.innerHTML = '<div class="muted">Run a competition first.</div>';
+      return;
+    }
+    const token = ++compareToken;
+    const data = deps.getData();
+    const cfg = deps.getCfg();
+    const n = Math.max(1, Math.min(500, Math.round(Number(censusN.value) || 20)));
+    const gs = groups(kept).slice(0, 8);
+    compareBtn.disabled = true;
+    report.innerHTML = '<div class="muted">Reading each winner\'s system…</div>';
+    // define the systems one per tick (each runs the solver), then the census in slices
+    const systems: RepSystem[] = [getSystem('bars')!];
+    let k = 0;
+    const defineNext = (): void => {
+      if (token !== compareToken) return;
+      if (k < gs.length) {
+        const g = gs[k]!;
+        const best = g.items[0]!;
+        const def = defineSystem(Float64Array.from(best.e.figure), data, cfg, `#${best.rank + 1}: ${g.label}`);
+        systems.push({ ...systemFromDefinition(def), id: `winner-${k}` });
+        k++;
+        report.innerHTML = `<div class="muted">Reading each winner's system… ${k} of ${gs.length}</div>`;
+        setTimeout(defineNext, 0);
+        return;
+      }
+      const it = censusSteps({ systems, baselineId: 'bars', dataSeeds: defaultSeeds(n), cfg });
+      const tick = (): void => {
+        if (token !== compareToken) return;
+        const t0 = Date.now();
+        for (;;) {
+          const r = it.next();
+          if (r.done) {
+            compareBtn.disabled = false;
+            report.innerHTML = `<h3>The winners' systems across ${n} datasets</h3><div class="muted">The best figure of each system (up to 8), redrawn for each dataset by the solver, compared with the bar chart.</div>${renderReport(r.value)}`;
+            return;
+          }
+          report.innerHTML = `<div class="muted">Comparing across datasets… ${r.value.done} of ${r.value.total}</div>`;
+          if (Date.now() - t0 > 40) break;
+        }
+        setTimeout(tick, 0);
+      };
+      tick();
+    };
+    defineNext();
+  });
 
   renderNow();
   return {

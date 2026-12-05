@@ -27,6 +27,11 @@ import { N_SEGMENTS, segBase, type Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
 import { RECIPES, getRecipe, randomFigure } from '../core/recipes';
 import { scoreExact, type Breakdown } from '../core/score';
+import { extractParts } from '../core/systems/extract';
+import { defineSystem, refineParts, systemLabel } from '../core/systems/define';
+import { describeConstant, describeCorrespondence, readingList } from '../core/systems/describe';
+import { competitorSteps, type CompetitorUpdate } from '../optim/competition';
+import type { SystemLibrary } from './systemLibrary';
 import { figureBounds, renderCanvas, viewTransform, type Viewport } from './canvas';
 import { renderScorePanel } from './scorePanel';
 import { compareTerms, summarizeGap, fmtSigned, hitTest, dragHandle, setCoord, type Handle } from './sandboxModel';
@@ -38,6 +43,8 @@ export interface SandboxDeps {
   getCfg(): Config;
   /** The figure currently shown on the Evolve tab, if any (for "Start from: Evolve figure"). */
   getEvolveFigure(): Figure | null;
+  /** The shared system library ("Add to Systems"). */
+  library: SystemLibrary;
 }
 
 export interface SandboxApi {
@@ -80,6 +87,17 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
         <table class="sbxterms"><thead><tr><th></th><th>this figure</th><th>bars</th><th>difference</th></tr></thead><tbody></tbody></table>
         <div class="muted sbxnote">Same data, same scoring setup. Penalties are shown as negative numbers, so each column adds up to its total. Scoring changes apply here immediately; on Evolve they wait for the next run.</div>
       </div>
+      <div class="panel sbxsystem">
+        <h3>This figure's system</h3>
+        <div class="sbxsyslist"></div>
+        <div class="sbxsysbtns">
+          <button class="sbxideal" title="Keep what carries the data, hold everything that varies without carrying anything still, and redraw the figure cleanly (undoable)">Idealize</button>
+          <button class="sbxrelax" title="Evolve from this figure under the current scoring setup, with the same optimizer as the Evolve tab">Relax</button>
+          <label class="muted">for <input class="seedinput sbxrelaxn" type="number" min="10" max="20000" step="10" value="500"> steps</label>
+        </div>
+        <div class="sbxsysadd"><input class="sbxsysname" type="text" placeholder="name (optional)"> <button class="sbxaddsys" title="Save this figure's system to your library: it appears on the Systems tab and can be compared across datasets">Add to Systems</button></div>
+        <div class="muted sbxsysmsg"></div>
+      </div>
       <div class="panel scorepanel sbxscore"></div>
       <div class="panel sbxcoords">
         <details class="readings"><summary><h3>Coordinates</h3> <span class="muted">type exact values</span></summary>
@@ -97,6 +115,11 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
   const coordBody = q<HTMLElement>('.sbxcoordtable tbody');
   const undoBtn = q<HTMLButtonElement>('.sbxundo');
   const redoBtn = q<HTMLButtonElement>('.sbxredo');
+  const sysList = q<HTMLElement>('.sbxsyslist');
+  const sysMsg = q<HTMLElement>('.sbxsysmsg');
+  const relaxBtn = q<HTMLButtonElement>('.sbxrelax');
+  const relaxN = q<HTMLInputElement>('.sbxrelaxn');
+  const nameIn = q<HTMLInputElement>('.sbxsysname');
 
   // coordinate table: 12 rows × 4 inputs, built once; values refreshed when not being edited
   coordBody.innerHTML = Array.from({ length: N_SEGMENTS }, (_, i) => {
@@ -134,6 +157,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
   }
 
   function setFigure(f: Figure, refit = true): void {
+    stopRelax();
     pushUndo();
     fig = Float64Array.from(f);
     if (refit) view = fitView(fig, deps.getCfg());
@@ -159,8 +183,14 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
     });
     if (!dirty) return;
     dirty = false;
-    const bd = scoreExact(fig, data, cfg);
+    const parts = extractParts(fig, data, cfg);
+    const bd = parts.breakdown;
     const bars = barsBreakdown(data, cfg);
+    const li = (x: string): string => `<li>${x.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</li>`;
+    sysList.innerHTML = `
+      <div class="syslbl">Carries</div><ul class="syslist">${parts.correspondences.map((c) => li(describeCorrespondence(c, cfg))).join('') || '<li class="muted">nothing: no reading carries a relation</li>'}</ul>
+      <div class="syslbl">Held still</div><ul class="syslist">${parts.constants.map((c) => li(describeConstant(c, cfg))).join('') || '<li class="muted">nothing</li>'}</ul>
+      ${parts.free.length ? `<div class="sysfree muted">varies but carries nothing: ${readingList(parts.free, cfg)}</div>` : ''}`;
     const rows = compareTerms(bd, bars);
     summary.textContent = summarizeGap(bd, bars, rows);
     const cell = (x: number): string => `<td class="num">${fmtSigned(x)}</td>`;
@@ -203,6 +233,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
     const p = toWorld(ev);
     const h = hitTest(fig, p.x, p.y, p.tol);
     if (!h) return;
+    stopRelax('Stopped: you moved the figure.');
     pushUndo();
     drag = { h, lastX: p.x, lastY: p.y };
     canvas.setPointerCapture?.(ev.pointerId);
@@ -253,6 +284,79 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
       if (f) setFigure(f);
     }
   });
+  q<HTMLButtonElement>('.sbxideal').addEventListener('click', () => {
+    stopRelax();
+    const data = deps.getData();
+    const cfg = deps.getCfg();
+    const before = scoreExact(fig, data, cfg).total;
+    const p = refineParts(fig, data, cfg);
+    if (!p.correspondences.length) {
+      sysMsg.textContent = 'Nothing to idealize: no reading carries a relation in this figure.';
+      return;
+    }
+    setFigure(p.idealized, false);
+    const after = scoreExact(fig, data, cfg).total;
+    const bits = [
+      `Idealized: score ${before.toFixed(3)} → ${after.toFixed(3)}.`,
+      p.free.length ? `Held still: ${readingList(p.free, cfg)}.` : '',
+      p.entailed.length ? `Still varies because the system makes it: ${readingList(p.entailed, cfg)}.` : '',
+    ];
+    sysMsg.textContent = bits.filter(Boolean).join(' ');
+  });
+
+  // Relax: evolve from the current figure (a single-trajectory Session started at it), in slices
+  let relax: { it: Generator<CompetitorUpdate, CompetitorUpdate, void>; token: number } | null = null;
+  let relaxToken = 0;
+  function stopRelax(msg?: string): void {
+    if (!relax) return;
+    relax = null;
+    relaxToken++;
+    relaxBtn.textContent = 'Relax';
+    if (msg) sysMsg.textContent = msg;
+  }
+  relaxBtn.addEventListener('click', () => {
+    if (relax) {
+      stopRelax('Stopped.');
+      return;
+    }
+    const data = deps.getData();
+    const cfg = deps.getCfg();
+    const n = Math.max(10, Math.min(20000, Math.round(Number(relaxN.value) || 500)));
+    const before = scoreExact(fig, data, cfg).total;
+    pushUndo();
+    const token = ++relaxToken;
+    relax = { it: competitorSteps({ id: 0, figureSeed: 1, dataSeed: data.seed, maxSteps: n, cfg, start: Array.from(fig) }, 10), token };
+    relaxBtn.textContent = 'Stop';
+    const tick = (): void => {
+      if (!relax || relax.token !== token) return;
+      const t0 = Date.now();
+      for (;;) {
+        const r = relax.it.next();
+        fig = Float64Array.from(r.value.figure);
+        dirty = true;
+        if (r.done) {
+          render();
+          stopRelax(`Relaxed for ${r.value.steps} steps: score ${before.toFixed(3)} → ${r.value.total.toFixed(3)}.`);
+          return;
+        }
+        sysMsg.textContent = `Relaxing… step ${r.value.steps}, score ${r.value.total.toFixed(3)}`;
+        if (Date.now() - t0 > 40) break;
+      }
+      render();
+      setTimeout(tick, 0);
+    };
+    tick();
+  });
+
+  q<HTMLButtonElement>('.sbxaddsys').addEventListener('click', () => {
+    const data = deps.getData();
+    const cfg = deps.getCfg();
+    const def = defineSystem(fig, data, cfg, nameIn.value);
+    deps.library.add(def);
+    nameIn.value = '';
+    sysMsg.textContent = `Added “${def.name}” to your systems (${systemLabel(def.parts, cfg)}). It is on the Systems tab.`;
+  });
+
   undoBtn.addEventListener('click', () => doUndo());
   redoBtn.addEventListener('click', () => doRedo());
   q<HTMLButtonElement>('.sbxfit').addEventListener('click', () => {

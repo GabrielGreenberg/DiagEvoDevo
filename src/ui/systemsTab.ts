@@ -14,17 +14,18 @@ import type { Config } from '../config';
 import type { DataSet } from '../core/data';
 import type { Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
-import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
 import { censusSteps, defaultSeeds, distinctiveReadings, type CensusReport } from '../core/systems/census';
-import { describeConstant, describeCorrespondence, readingNames } from '../core/systems/describe';
+import { describeConstant, describeCorrespondence, readingList } from '../core/systems/describe';
 import { extractParts, type ExtractedParts } from '../core/systems/extract';
 import type { RepSystem } from '../core/systems/system';
 import { figureBounds, renderCanvas, type Viewport } from './canvas';
+import type { SystemLibrary } from './systemLibrary';
 
 export interface SystemsDeps {
   getData(): DataSet;
   getCfg(): Config;
   openInSandbox(f: Figure): void;
+  library: SystemLibrary;
 }
 
 export interface SystemsApi {
@@ -36,11 +37,20 @@ const esc = (s: string): string =>
 const f3 = (x: number): string => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(3)}`;
 
 export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsApi {
-  const systems: readonly RepSystem[] = BUILTIN_SYSTEMS;
+  const lib = deps.library;
+  let systems: readonly RepSystem[] = lib.all();
   const selected = new Set(systems.map((s) => s.id));
+  lib.subscribe(() => {
+    const before = new Set(systems.map((s) => s.id));
+    systems = lib.all();
+    for (const s of systems) if (!before.has(s.id)) selected.add(s.id); // new systems start ticked
+    for (const id of [...selected]) if (!systems.some((s) => s.id === id)) selected.delete(id);
+    parts.clear();
+    render();
+  });
   root.innerHTML = `
     <section class="syspane">
-      <div class="sysintro muted">Each card is a representational system: which readings carry the data, and which are held still. It is read off the system's figure on the current dataset, under the current scoring setup and readings. Tick the systems to compare, then run <b>Compare across datasets</b>.</div>
+      <div class="sysintro muted">Each card is a representational system: which readings carry the data, and which are held still. It is read off the system's figure on the current dataset, under the current scoring setup and readings. Systems you add from the Sandbox, Competition or Evolve tab appear after the built-in ones and are redrawn for each dataset by the solver. Tick the systems to compare, then run <b>Compare across datasets</b>.</div>
       <div class="sysgrid"></div>
     </section>
     <aside class="sidepane">
@@ -48,7 +58,7 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
         <h3>Compare across datasets</h3>
         <div class="sysctl">
           <label>datasets <input class="seedinput sysn" type="number" min="1" max="1000" step="1"></label>
-          <label>compare with <select class="sysbase">${systems.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>
+          <label>compare with <select class="sysbase"></select></label>
           <button class="primary sysrun">Run</button>
         </div>
         <div class="muted sysprogress"></div>
@@ -82,22 +92,39 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
     return p;
   }
 
+  function renderBaseOptions(): void {
+    const keep = baseSel.value || 'bars';
+    baseSel.innerHTML = systems.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+    baseSel.value = systems.some((s) => s.id === keep) ? keep : systems[0]!.id;
+  }
+
   function renderCards(): void {
     const cfg = deps.getCfg();
+    renderBaseOptions();
     grid.innerHTML = systems
       .map((s) => {
         const { parts: p } = describe(s);
         const corr = p.correspondences.map((c) => `<li>${esc(describeCorrespondence(c, cfg))}</li>`).join('');
         const cons = p.constants.map((c) => `<li>${esc(describeConstant(c, cfg))}</li>`).join('');
         return `<div class="syscard" data-id="${s.id}">
-          <div class="syshead"><label><input type="checkbox" class="syspick" data-id="${s.id}" ${selected.has(s.id) ? 'checked' : ''}> <b>${esc(s.name)}</b></label>
+          <div class="syshead"><label><input type="checkbox" class="syspick" data-id="${s.id}" ${selected.has(s.id) ? 'checked' : ''}> <b>${esc(s.name)}</b></label>${lib.isUser(s.id) ? ' <span class="systag">yours</span>' : ''}
             <span class="systotal muted">score ${p.breakdown.total.toFixed(3)}</span></div>
           <canvas class="systhumb" data-id="${s.id}"></canvas>
           <div class="sysnote muted">${esc(s.note)}</div>
           <div class="syslbl">Carries</div><ul class="syslist">${corr || '<li class="muted">nothing above the carrying threshold</li>'}</ul>
           <div class="syslbl">Held still</div><ul class="syslist">${cons || '<li class="muted">nothing</li>'}</ul>
-          ${p.free.length ? `<div class="sysfree muted" title="readings that vary visibly but carry nothing: what idealizing would freeze">varies but carries nothing: ${esc(readingNames(p.free, cfg))}</div>` : ''}
-          <button class="sysopen" data-id="${s.id}">Open in Sandbox</button>
+          ${(() => {
+            // split what varies without carrying into what the system FORCES to vary (entailed,
+            // e.g. a bar's midpoint height) and genuinely free variation (what idealizing freezes)
+            const ent = new Set(s.entailed);
+            const forced = p.free.filter((id) => ent.has(id));
+            const loose = p.free.filter((id) => !ent.has(id));
+            return (
+              (forced.length ? `<div class="sysfree muted" title="readings that vary only because the system makes them vary">varies because the system makes it: ${esc(readingList(forced, cfg))}</div>` : '') +
+              (loose.length ? `<div class="sysfree muted" title="readings that vary visibly but carry nothing: what idealizing would hold still">varies but carries nothing: ${esc(readingList(loose, cfg))}</div>` : '')
+            );
+          })()}
+          <div class="sysbtns"><button class="sysopen" data-id="${s.id}">Open in Sandbox</button>${lib.isUser(s.id) ? `<button class="sysremove" data-id="${s.id}" title="Remove this system from your library">Remove</button>` : ''}</div>
         </div>`;
       })
       .join('');
@@ -120,6 +147,11 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
     else selected.delete(box.dataset.id!);
   });
   grid.addEventListener('click', (e) => {
+    const rm = (e.target as HTMLElement).closest('.sysremove') as HTMLElement | null;
+    if (rm) {
+      lib.remove(rm.dataset.id!);
+      return;
+    }
     const btn = (e.target as HTMLElement).closest('.sysopen') as HTMLElement | null;
     if (!btn) return;
     const s = systems.find((x) => x.id === btn.dataset.id);

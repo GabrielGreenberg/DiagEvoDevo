@@ -95,6 +95,7 @@ import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
 import { mountLibrary, updateLibrary, defaultLibraryFilter } from './libraryPanel';
 import { mountSandbox, type SandboxApi } from './sandbox';
+import { createSystemLibrary } from './systemLibrary';
 import { mountSystemsTab } from './systemsTab';
 import { mountCompetitionTab } from './competitionTab';
 import { mountTabs, tabFromHash, type TabId } from './tabs';
@@ -143,6 +144,7 @@ export function startApp(
         <canvas id="figcanvas"></canvas>
         <div class="trajstrip" id="trajstrip"></div>
         <div class="caption muted" id="figcaption"></div>
+        <div class="figactions"><button id="tosandbox" title="Open the figure shown here in the Sandbox, where you can read its system, idealize it, relax it, or add it to your Systems">Open in Sandbox: read, idealize or save its system</button></div>
       </section>
       <aside class="sidepane" id="evolveside">
         <div class="panel datapanel" id="datapanel"></div>
@@ -671,10 +673,13 @@ export function startApp(
     return s.session.detail(s.selectedId)?.figure ?? null;
   };
   const sandboxRoot = root.querySelector('#sandboxtab') as HTMLElement;
+  // ONE system library shared by the Systems, Sandbox and Competition tabs
+  const library = createSystemLibrary();
   const sandbox: SandboxApi = mountSandbox(sandboxRoot, {
     getData: () => liveData,
     getCfg: pendingCfg,
     getEvolveFigure: evolveFigure,
+    library,
   });
   // late-bound: the Systems tab's "Open in Sandbox" needs the tab switcher, built just below
   let selectTab: (id: TabId) => void = () => {};
@@ -685,6 +690,7 @@ export function startApp(
       sandbox.setFigure(f);
       selectTab('sandbox');
     },
+    library,
   });
   const competitionTab = mountCompetitionTab(root.querySelector('#competitiontab') as HTMLElement, {
     getData: () => liveData,
@@ -694,6 +700,13 @@ export function startApp(
       sandbox.setFigure(f);
       selectTab('sandbox');
     },
+    library,
+  });
+  (root.querySelector('#tosandbox') as HTMLButtonElement).addEventListener('click', () => {
+    const f = evolveFigure();
+    if (!f) return;
+    sandbox.setFigure(f);
+    selectTab('sandbox');
   });
   const sections = Object.fromEntries(
     [...root.querySelectorAll<HTMLElement>('main[data-tab]')].map((el) => [el.dataset.tab, el]),

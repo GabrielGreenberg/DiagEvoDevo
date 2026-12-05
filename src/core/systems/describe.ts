@@ -18,9 +18,16 @@ function labelMap(cfg: Config): Map<string, string> {
   return new Map(allCarriers(cfg).map((c) => [c.id, c.label]));
 }
 
+/** An IDENTITY group: readings returning the same numbers ("length = upper y = |rise|"). */
 export function readingNames(ids: readonly string[], cfg: Config = config): string {
   const labels = labelMap(cfg);
   return ids.map((id) => labels.get(id) ?? id).join(' = ');
+}
+
+/** A plain LIST of readings ("mid y, tilt, fr·far dist") — no identity implied. */
+export function readingList(ids: readonly string[], cfg: Config = config): string {
+  const labels = labelMap(cfg);
+  return ids.map((id) => labels.get(id) ?? id).join(', ');
 }
 
 /** "values → length = upper y = |rise| (proportional)" / "label order → left x (in order, reversed)". */

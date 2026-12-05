@@ -10,6 +10,40 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 4: extract, idealize, redraw; systems in every tab (2026-12-05)
+User framing: extract the clean system from an instance by zeroing out weak contributions, then
+evolve from there; a system = correspondences (with strength and SCALE) + constants (+ identities).
+- `core/systems/idealize.ts`: the general solver. Levenberg–Marquardt over the 48 coordinates, with
+  a central-difference Jacobian on the plain readings. (One-sided differences mis-model a dot's
+  zero-length |·| kink and stall. Gradient descent was 100× slower and did not converge.) Residuals
+  are measured in σ_eq units, so "holds" means what the extractor's identities mean.
+  Phase 1 enforces the correspondences and constants. Phase 2a freezes the free readings under the
+  whole system at priority, and whatever still varies is ENTAILED. Phase 2b freezes only the
+  genuinely free readings; ordinal levels go soft and the order stays hard.
+- Scales (`ReadingScale` on each Correspondence): ratio keeps the reading at the max value; interval
+  keeps both ends; ordinal keeps ONLY the order (the template's levels, permuted by the new ranks).
+  Idealizing ordinal as "evenly spaced by rank" was tried and rejected: it invents interval structure
+  (it cost value-sorted bars 0.095).
+- Extractor: a relation's LEAD reading carries down to `systems.leadQ` (0.3), so jitter never zeroes
+  out the encoding itself. Tilt tolerance uses `sigmaEqAngleAxial`.
+- `core/systems/define.ts`: `SystemDefinition` (persistable; parts frozen when made), `refineParts`
+  (free vs entailed), `systemKey` (exchange-invariant), `systemLabel`. Built-ins carry `entailed` too.
+- `Session(…, start?)`: evolve from a given figure (the Sandbox's Relax; CompetitorJob.start).
+- UI: Sandbox panel "This figure's system" (live) with Idealize / Relax / Add to Systems; the
+  Systems tab reads the shared library (`ui/systemLibrary.ts`, persisted in
+  `persistence/systems.ts`), splits entailed from free on its cards, and offers Remove. Competition
+  tiles carry a system label, can be grouped by system and added to Systems, and "Compare the
+  winners' systems across datasets" defines the best figure of each system (up to 8) and runs the
+  census against bars. Evolve gets "Open in Sandbox".
+- Verified: all 11 built-ins redraw on 12 new datasets with every hard constraint < 0.51 σ_eq and a
+  mean score gap to the exact recipe ≤ 0.022 (spokes lose order credit their system never claimed).
+  Idealizing jittered bars, dots and spokes raises the score in all 9 cases.
+- Known: the extractor's role read is threshold-sensitive (incidental readings near q ≈ 0.8 flip
+  with the data), so per-reading role equality across datasets is not an invariant.
+- Next (user, 2026-12-05): a system score DATABASE on the Systems tab. Store raw per-term scores per
+  (system, dataset, scoring setup) so toggling factors, or picking a saved weight set, re-ranks the
+  systems instantly.
+
 ### ✅ WORKBENCH step 3: Competition tab (2026-12-05)
 User ask: run evolutions en masse, shown as a grid ordered by score, keeping only the top N (default 25).
 - `optim/competition.ts`: `competitorCfg` (population 1, no restarts: one trajectory per competitor),

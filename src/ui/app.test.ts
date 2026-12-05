@@ -1325,7 +1325,10 @@ describe('app: tabs and the sandbox (2026-12-04 workbench design)', () => {
 });
 
 describe('app: the Systems tab (cards + census)', () => {
-  beforeEach(() => history.replaceState(null, '', '#'));
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+  });
   const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
 
   it('shows one card per built-in system, each stating what it carries', () => {
@@ -1392,6 +1395,7 @@ describe('app: the Competition tab', () => {
   beforeEach(() => {
     history.replaceState(null, '', '#');
     localStorage.removeItem('diagram-evolver:competition');
+    localStorage.removeItem('diagram-evolver:systems');
   });
   const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="competition"]').click();
   const setv = (root: HTMLElement, sel: string, v: string): void => {
@@ -1434,4 +1438,150 @@ describe('app: the Competition tab', () => {
     q<HTMLButtonElement>(root, '.cmpstop').click();
     root.remove();
   }, 90000);
+});
+
+describe('app: systems from figures (read, idealize, relax, save)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+    localStorage.removeItem('diagram-evolver:competition');
+  });
+  const tab = (root: HTMLElement, id: string): void => q<HTMLButtonElement>(root, `[data-tab-btn="${id}"]`).click();
+  const loadStart = (root: HTMLElement, value: string): void => {
+    q<HTMLSelectElement>(root, '.sbxstart').value = value;
+    q<HTMLButtonElement>(root, '.sbxload').click();
+  };
+  const total = (root: HTMLElement): number =>
+    Number(q<HTMLElement>(root, '.sbxterms tr[data-key="total"] td.num').textContent!.replace('−', '-'));
+
+  it("the Sandbox states the figure's system live (bars: values → length, tilt held vertical)", () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:bars');
+    const txt = q<HTMLElement>(root, '.sbxsyslist').textContent!;
+    expect(txt).toMatch(/values → length/);
+    expect(txt).toMatch(/held vertical/);
+    root.remove();
+  });
+
+  it('Idealize cleans a jittered figure (score goes up) and Undo brings the jitter back', () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:bars');
+    // jitter every coordinate through the coordinate table (the user's own control)
+    const inputs = [...root.querySelectorAll<HTMLInputElement>('input.sbxcoord')];
+    inputs.forEach((inp, i) => {
+      inp.value = String(Number(inp.value) + ((i * 7919) % 11) - 5);
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const noisy = total(root);
+    q<HTMLButtonElement>(root, '.sbxideal').click();
+    expect(q<HTMLElement>(root, '.sbxsysmsg').textContent).toMatch(/Idealized: score/);
+    expect(total(root)).toBeGreaterThan(noisy);
+    q<HTMLButtonElement>(root, '.sbxundo').click();
+    expect(total(root)).toBeCloseTo(noisy, 6);
+    root.remove();
+  });
+
+  it('Idealize refuses a figure with no system instead of collapsing it', () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    for (const inp of root.querySelectorAll<HTMLInputElement>('input.sbxcoord')) {
+      inp.value = '0';
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    q<HTMLButtonElement>(root, '.sbxideal').click();
+    expect(q<HTMLElement>(root, '.sbxsysmsg').textContent).toMatch(/Nothing to idealize/);
+    root.remove();
+  });
+
+  it('Relax evolves from the figure and reports the new score', async () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:spokes');
+    q<HTMLInputElement>(root, '.sbxrelaxn').value = '20';
+    q<HTMLButtonElement>(root, '.sbxrelax').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sbxsysmsg').textContent).toMatch(/Relaxed for \d+ steps/), { timeout: 60000, interval: 50 });
+    expect(q<HTMLButtonElement>(root, '.sbxrelax').textContent).toBe('Relax');
+    root.remove();
+  }, 90000);
+
+  it('Add to Systems puts a card on the Systems tab, it survives a reload, and Remove deletes it', () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:dot-plot');
+    q<HTMLInputElement>(root, '.sbxsysname').value = 'my dots';
+    q<HTMLButtonElement>(root, '.sbxaddsys').click();
+    expect(q<HTMLElement>(root, '.sbxsysmsg').textContent).toMatch(/Added “my dots”/);
+    tab(root, 'systems');
+    const card = [...root.querySelectorAll<HTMLElement>('.syscard')].find((c) => c.textContent!.includes('my dots'))!;
+    expect(card).toBeDefined();
+    expect(card.textContent).toMatch(/yours/);
+    expect(card.textContent).toMatch(/values → /);
+    expect(root.querySelectorAll('.syscard').length).toBe(BUILTIN_SYSTEMS.length + 1);
+    // it can be the comparison baseline
+    expect([...q<HTMLSelectElement>(root, '.sysbase').options].some((o) => o.textContent === 'my dots')).toBe(true);
+    root.remove();
+    const again = mount();
+    tab(again.root, 'systems');
+    expect(again.root.querySelectorAll('.syscard').length).toBe(BUILTIN_SYSTEMS.length + 1);
+    q<HTMLButtonElement>(again.root, '.sysremove').click();
+    expect(again.root.querySelectorAll('.syscard').length).toBe(BUILTIN_SYSTEMS.length);
+    again.root.remove();
+  });
+
+  it('a saved system joins the census: redrawn per dataset, ranked with the built-ins', async () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:bars');
+    q<HTMLInputElement>(root, '.sbxsysname').value = 'bars again';
+    q<HTMLButtonElement>(root, '.sbxaddsys').click();
+    tab(root, 'systems');
+    q<HTMLInputElement>(root, '.sysn').value = '2';
+    q<HTMLButtonElement>(root, '.sysrun').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysresult').textContent).toMatch(/Ranking/), { timeout: 30000 });
+    const names = [...root.querySelectorAll<HTMLElement>('.sysresult table')[0]!.querySelectorAll('tbody tr td:first-child')].map((td) => td.textContent);
+    expect(names).toContain('bars again');
+    root.remove();
+  }, 60000);
+
+  it('Competition: winners carry a system label, group by system, add to Systems, and compare across datasets', async () => {
+    const { root } = mount();
+    tab(root, 'competition');
+    q<HTMLInputElement>(root, '.cmpruns').value = '3';
+    q<HTMLInputElement>(root, '.cmpkeep').value = '3';
+    q<HTMLInputElement>(root, '.cmpsteps').value = '10';
+    q<HTMLButtonElement>(root, '.cmpstart').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/Finished/), { timeout: 60000, interval: 100 });
+    const labels = [...root.querySelectorAll<HTMLElement>('.cmptile .cmpsys')].map((e) => e.textContent!);
+    expect(labels.length).toBe(3);
+    for (const l of labels) expect(l.length).toBeGreaterThan(0);
+    const box = q<HTMLInputElement>(root, '.cmpgroupby');
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    const groups = root.querySelectorAll('.cmpgroup');
+    expect(groups.length).toBeGreaterThanOrEqual(1);
+    expect(groups.length).toBeLessThanOrEqual(3);
+    // every group header counts its own tiles: the counts add up to the kept figures
+    const counted = [...groups].reduce((a, g) => a + Number(/(\d+) figure/.exec(g.textContent!)![1]), 0);
+    expect(counted).toBe(3);
+    expect(root.querySelectorAll('.cmptile').length).toBe(3); // grouping hides nothing
+    const add = q<HTMLButtonElement>(root, '.cmpaddsys');
+    add.click();
+    expect(add.disabled).toBe(true);
+    q<HTMLInputElement>(root, '.cmpcensusn').value = '2';
+    q<HTMLButtonElement>(root, '.cmpcompare').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.cmpreport').textContent).toMatch(/Ranking/), { timeout: 60000, interval: 100 });
+    expect(q<HTMLElement>(root, '.cmpreport').textContent).toMatch(/Bar chart/);
+    tab(root, 'systems');
+    expect(root.querySelectorAll('.syscard').length).toBe(BUILTIN_SYSTEMS.length + 1);
+    root.remove();
+  }, 120000);
+
+  it('Evolve → "Open in Sandbox" carries the shown figure over', () => {
+    const { root } = mount();
+    q<HTMLButtonElement>(root, '#tosandbox').click();
+    expect(q<HTMLElement>(root, 'main[data-tab="sandbox"]').hidden).toBe(false);
+    root.remove();
+  });
 });
