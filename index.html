@@ -314,6 +314,18 @@
       .sysnote2 { font-size: 10px; margin-bottom: 4px; }
       .syswide { overflow-x: auto; }
       .sbxterms tr.sysbaseline td { color: var(--accent); }
+      /* COMPETITION tab: controls + a grid of kept competitors (best first) and running ones. */
+      .cmppane { flex: 1; min-width: 0; overflow-y: auto; padding: 12px; }
+      .cmpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
+      .cmpbar label { color: var(--muted); display: flex; align-items: center; gap: 4px; }
+      .cmpstatus { font-size: 12px; margin: 8px 0; }
+      .cmpgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+      .cmptile { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px; font-size: 11px; display: flex; flex-direction: column; gap: 3px; }
+      .cmptile.running { border-style: dashed; opacity: 0.8; }
+      .cmpthumb { width: 100%; height: 110px; background: #0d0f16; border-radius: 5px; display: block; }
+      .cmpscore { font-family: ui-monospace, monospace; }
+      .cmpsub { font-size: 10px; }
+      .cmpopen { align-self: flex-start; font-size: 10px; padding: 1px 7px; }
     </style>
   </head>
   <body>

@@ -1387,3 +1387,51 @@ describe('app: the Systems tab (cards + census)', () => {
     root.remove();
   });
 });
+
+describe('app: the Competition tab', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:competition');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="competition"]').click();
+  const setv = (root: HTMLElement, sel: string, v: string): void => {
+    q<HTMLInputElement>(root, sel).value = v;
+  };
+
+  it('runs competitors, keeps only the top N sorted by score, and survives a reload', async () => {
+    const { root } = mount();
+    open(root);
+    setv(root, '.cmpruns', '3');
+    setv(root, '.cmpkeep', '2');
+    setv(root, '.cmpsteps', '10');
+    setv(root, '.cmppar', '2');
+    q<HTMLButtonElement>(root, '.cmpstart').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/Finished/), { timeout: 60000, interval: 100 });
+    const scores = [...root.querySelectorAll<HTMLElement>('.cmptile:not(.running) .cmpscore')].map((el) => Number(el.textContent));
+    expect(scores.length).toBe(2);
+    expect(scores[0]!).toBeGreaterThanOrEqual(scores[1]!);
+    expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/3 finished/);
+    root.remove();
+    const again = mount();
+    open(again.root);
+    expect(again.root.querySelectorAll('.cmptile').length).toBe(2);
+    again.root.remove();
+  }, 90000);
+
+  it('a changed scoring setup starts a NEW competition instead of ranking across objectives', async () => {
+    const { root } = mount();
+    open(root);
+    setv(root, '.cmpruns', '1');
+    setv(root, '.cmpsteps', '10');
+    q<HTMLButtonElement>(root, '.cmpstart').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/Finished/), { timeout: 60000, interval: 100 });
+    q<HTMLButtonElement>(root, '[data-tab-btn="evolve"]').click();
+    q<HTMLButtonElement>(root, '[data-preset="neutral"]').click();
+    open(root);
+    expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/scoring setup has changed/);
+    q<HTMLButtonElement>(root, '.cmpstart').click();
+    expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/new competition/);
+    q<HTMLButtonElement>(root, '.cmpstop').click();
+    root.remove();
+  }, 90000);
+});

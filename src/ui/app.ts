@@ -96,6 +96,7 @@ import { mountGlossary } from './glossary';
 import { mountLibrary, updateLibrary, defaultLibraryFilter } from './libraryPanel';
 import { mountSandbox, type SandboxApi } from './sandbox';
 import { mountSystemsTab } from './systemsTab';
+import { mountCompetitionTab } from './competitionTab';
 import { mountTabs, tabFromHash, type TabId } from './tabs';
 
 const randomSeed = (): number => Math.floor(Math.random() * 1_000_000) + 1;
@@ -151,6 +152,7 @@ export function startApp(
         <div class="panel scorepanel" id="scorepanel"></div>
       </aside>
     </main>
+    <main class="main" data-tab="competition" id="competitiontab" hidden></main>
     <main class="main" data-tab="sandbox" id="sandboxtab" hidden></main>
     <main class="main" data-tab="systems" id="systemstab" hidden></main>
     <main class="main tabpage" data-tab="library" hidden>
@@ -684,6 +686,15 @@ export function startApp(
       selectTab('sandbox');
     },
   });
+  const competitionTab = mountCompetitionTab(root.querySelector('#competitiontab') as HTMLElement, {
+    getData: () => liveData,
+    getCfg: pendingCfg,
+    getMaxSteps: () => store.get().maxSteps,
+    openInSandbox: (f) => {
+      sandbox.setFigure(f);
+      selectTab('sandbox');
+    },
+  });
   const sections = Object.fromEntries(
     [...root.querySelectorAll<HTMLElement>('main[data-tab]')].map((el) => [el.dataset.tab, el]),
   ) as Record<TabId, HTMLElement>;
@@ -706,6 +717,7 @@ export function startApp(
     (id) => {
       if (id === 'sandbox') sandbox.refresh();
       if (id === 'systems') systemsTab.refresh();
+      if (id === 'competition') competitionTab.refresh();
     },
     typeof location !== 'undefined' ? tabFromHash(location.hash) : 'evolve',
   );

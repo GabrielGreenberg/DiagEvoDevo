@@ -10,6 +10,25 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 3: Competition tab (2026-12-05)
+User ask: run evolutions en masse, shown as a grid ordered by score, keeping only the top N (default 25).
+- `optim/competition.ts`: `competitorCfg` (population 1, no restarts: one trajectory per competitor),
+  the `competitorSteps` generator (deterministic per figure seed), and `TopN` (refuses non-finite
+  totals; ties keep the earlier arrival).
+- `optim/competition.worker.ts`: a module Web Worker that runs one competitor in ~200 ms slices. The
+  UI falls back to an inline runner where workers are unavailable (e.g. jsdom).
+- `persistence/competition.ts`: localStorage record {dataSeed, cfg signature, keep, nextSeed,
+  finished, entries}; it is validated on load, and garbage loads as null.
+- `ui/competitionTab.ts`: competitors / keep top / steps each / in parallel; Start / Stop / Clear.
+  Kept tiles sort best first; running tiles are dashed; each tile can be opened in the Sandbox. A
+  changed dataset or scoring signature starts a NEW competition, so it never ranks across objectives.
+  The end-of-run status ("Finished." / "Stopped.") persists until the next Start, and pending renders
+  are cancelled on finish.
+- Tests: TopN, determinism, reported total = exact score, persistence round-trip and garbage cases;
+  the app runs, keeps the top N sorted, survives a reload, and a scoring change starts a new competition.
+- Next: group the winners by extracted system and score each system across datasets (needs step 4,
+  extract and idealize).
+
 ### ✅ WORKBENCH step 2: representational systems + Systems tab + census (2026-12-04)
 User framing: a system = correspondences (relation ↔ reading, strength, direction) + constants
 (readings held still) + identities (readings returning the same numbers).
