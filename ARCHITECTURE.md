@@ -54,6 +54,13 @@ be; all tunables live in `config`.
 ```
 src/
   config.ts                  All weights, temperatures, seeds, hyperparameters. Single source.
+  scoringOptions.ts          The SCORING OPTIONS registry: every user-facing scoring choice as
+                             data (plain label + help, core/advanced, dependency gating via
+                             `requires`, read/write against Config), presets (Default, Neutral),
+                             sanitize/overrides, safety warnings. The Scoring panel, the score
+                             explainer, prefs, and app.ts's session cfg all derive from it.
+  configReaders.ts           Defensive readers of (possibly stale) config snapshots: what
+                             objective did this cfg run? Shared by the score panel + archive.
   core/
     autograd/
       engine.ts              Reverse-mode AD: Value node, ops, backward(). 48 leaves → exact ∇S.
@@ -114,10 +121,19 @@ src/
       frozenDof.ts           Var(lower y) + circularVar(θ_ax) (weight 0, fully wired — and
                              bound by exchange symmetry like every registered term).
       economy.ts             Frame/measurement count (weight 0, fully wired).
+    bonuses/
+      registry.ts            Registered BONUS terms (the penalty registry's mirror): each owns
+                             its Value + exact twins; BonusContext carries the scored cells,
+                             candidate lists, and the shared PathCache. Skipped entirely at
+                             weight 0; folded into the total in registry order (bit-exact).
+      coincidence.ts         Arranged-equality bonus (weak / strong same-ink-path).
+      inkedFraction.ts       Self-demonstration bonus (registered, weight 0).
+    pathCache.ts             The per-eval shared measurement-path machinery (lazy paths + one
+                             overlap per unordered pair) used by looks weights and bonuses.
     score.ts                 v2: q_m(R) = salience·(rung reward)/maxRung per distinct carrier;
                              relation(R) = LSE_m(q) — the `carriers` unit; `aggregation.unit:
                              'looks'` reweights by effective look multiplicity (CONCEPT §7).
-                             S = Σ_R relation(R) − Σ penalties.
+                             S = Σ_R relation(R) − Σ penalties + Σ bonuses.
                              Returns {total, Breakdown v2} (interfaces below).
     gradient.ts              Runs the score forward on Value-leaves, calls backward(), collects
                              the 48 leaf grads into ∇S for the optimizer. (Engine: core/autograd.)
@@ -157,6 +173,11 @@ src/
     controls.ts              New Figure Seed · New Data Seed · Run/Pause · Step · Reset ·
                              ☆ Star (the current run's archive record) · Load file…. Seeds
                              shown and editable.
+    scoringPanel.ts          The SCORING panel, generated from scoringOptions: preset row,
+                             core section, folded Advanced section; options whose parent switch
+                             is off are hidden (values kept); pending/live marks per option.
+    scoreExplainer.ts        "How the score works": a plain-language step-by-step account
+                             generated from the LIVE session's scoring values.
     libraryPanel.ts          The run LIBRARY panel: archived-run rows (thumbnail + meta +
                              star), facet filters over the settings, date/score sort,
                              Export/Import; pure `applyFilter` facet algebra.
@@ -255,6 +276,14 @@ A single screen, two panes plus the trajectory strip (UI v2):
   per carrier row; `byCap` shown live.
 - **Trajectory strip:** one thumbnail per trajectory so the user watches each one play out;
   frozen endpoints stay visible; the main canvas follows the best.
+- **Scoring panel (2026-12-04):** every built-in scoring choice in plain words, from the
+  `scoringOptions` registry. Presets **Default** (the certified config) and **Neutral**
+  (faithfulness only: best reading per relation, no bonuses, no style penalties; the page
+  term stays). **Core** options always shown; **Advanced** folded. A dependent option is
+  hidden while its parent is off. Edits persist (one prefs key of overrides) and apply on
+  Reset / new seed, with pending marks against the live session's cfg.
+- **How the score works:** a numbered plain-language walkthrough of the live objective;
+  switched-off steps are struck through.
 
 **Controls & flow:**
 - **New Figure Seed** → fresh random 48-vector; **New Data Seed** → fresh dataset. The two
@@ -475,9 +504,9 @@ never verify by eyeballing. Add to this list as the system grows.
   the lower endpoint's y (∂total/∂y of whichever stored slot holds it — exchange symmetry
   makes the two statements one) is strictly stronger under strong than weak on floating
   baselines.
-- UI (reinforcement mini-panel): the coincidence pref is a 3-state selector off/weak/strong
-  (exclusive chips, pending/live semantics as the carrier strip); legacy boolean prefs migrate
-  'true' → 'weak', 'false' → 'off', garbage → config default; the score panel's bonus row
+- UI (superseded 2026-12-04 by the Scoring panel: agreement on/off + "what counts as
+  agreeing" strong/weak; legacy prefs still migrate 'true' → weak, 'false' → off, garbage →
+  config default); the score panel's bonus row
   names the mode it was scored under and path-bearing pairs display their ink factor.
 - PROMOTED to the config default (2026-07-03): the certificate of record refers to
   **strong/0.2**. The weak v2.2 numbers stay pinned in tests under an explicit `mode: 'weak'`
@@ -591,6 +620,22 @@ Tests land with the implementation (design memo
   salient random figures; every term ≥ 0 (mean-form smoothmax ≤ max ≤ 1).
 - Zero-weighted terms (`frozenDof`, `economy`) still compute sane values on hand-built inputs
   so enabling a weight has the intended effect with no code change.
+
+**Scoring options + bonus registry (2026-12-04 — `scoringOptions`, `ui/scoringPanel`, `core/bonuses`)**
+- **Defaults are the certified objective:** applying the default values reproduces every config
+  field, and scores a fixed figure bit-identically.
+- **read ∘ apply = identity on ACTIVE options** (200 random value maps); **inactive options are
+  inert** (re-randomizing hidden options never changes the composed cfg); a switched-on term
+  cannot have strength 0 (it would read back as off — found by this test).
+- **Gating is a tree:** each `requires` depends only on earlier options (probed by flipping
+  later ones); turning a parent off hides its dependents and keeps their values.
+- **Neutral preset** composes: best-only aggregation, carriers unit, both bonuses 0, data-ink
+  and frozenDof 0, page term and ladder weights unchanged.
+- **Prefs:** one JSON key of overrides; garbage never loads; the four legacy per-control keys
+  migrate and are removed on the next save.
+- **Bonus registry is bit-exact:** totals, bonus breakdowns, and full gradients are
+  byte-identical to the pre-refactor scorer across five objective variants (default, weak,
+  looks, inked on, coincidence off) × four figures; tape node counts unchanged.
 
 **Run library / persistence (2026-08-05 — `persistence/archive`, `ui/libraryPanel`)**
 - **Once per done-EDGE:** auto-archive fires exactly when mode transitions INTO 'done'
