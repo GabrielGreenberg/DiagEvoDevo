@@ -708,6 +708,8 @@ export function startApp(
       const st = store.get();
       return sessionCfg({ disabledCarriers: st.disabledCarriers, scoring: completeValues(values), optimizer: st.optimizer });
     },
+    currentValues: () => store.get().scoring,
+    saveWeightSet: (set) => setUserSets([...userSets, set]),
   });
   const competitionTab = mountCompetitionTab(root.querySelector('#competitiontab') as HTMLElement, {
     getData: () => liveData,

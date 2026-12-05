@@ -10,6 +10,47 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 6: every complete system + learned weight sets (2026-12-05)
+User asks: enumerate every complete system over the readings switched on ("I rarely use all
+readings, so the whole thing can be refined. Then they can be scored across datasets cleanly");
+weight sets "learned for various ends".
+- `core/systems/enumerate.ts`: a COMPLETE system fixes 4 functionally independent readings per
+  segment (per-segment Jacobian rank 4 at three generic figures), each held still (level free),
+  carrying label order, or carrying values (same way or reversed); both relations must be carried.
+  Lossless reductions: order one way only; no reversed values on a reading that can't be negative.
+  Canonical scales (config `systems.enumerate`). Each spec is drawn by the LM solver from generic
+  random templates, kept if every constraint holds within tolerance, read back by the extractor,
+  deduped by system key. Level-free constants: `ConstantReading.value` is now optional.
+- `npm run enumerate -- --shard k/N --out f` / `--merge … --out f` (scripts/enumerate.ts); the full
+  run over the 14 default readings is bundled as `core/systems/enumerated.json` (best 400 systems).
+  `npm run census -- --enumerated K` adds the best K to the census.
+- Full run: 800 independent 4-sets, 81,636 specs, 23,987 drawable exactly, 15,241 distinct systems
+  (4 shards ≈ 70 min here).
+- Systems tab "Every complete system" panel (`ui/enumeratePanel.ts`): live counts for the readings
+  on, the bundled run when it matches, otherwise an even sample run here (persisted,
+  `persistence/enumeration.ts`); tiles ordered by score under the CURRENT setup; Add to Systems
+  makes an ordinary library definition (`foundDefinition`: stable id, every other reading entailed).
+- `core/systems/sweep.ts`: margins of a target system over every rival are AFFINE in the linear
+  weights, so from the score database: `summarize` (wins), `weightRanges` (exact interval per
+  weight that keeps every current win) and `learnWeights` (the SMALLEST change to the current
+  weights under which the target beats every rival on every dataset, convex penalty continuation).
+  Maximizing the margin instead was tried and rejected: it is degenerate (every term to its max).
+  Systems tab "Learn a weight set" → "Save as weight set" (origin 'learned'). `weightSets.ts`
+  maps linear keys to their panel options (economy has none, so it is never learned).
+- FINDINGS (20 datasets, best 30 found systems + 11 built-ins):
+  • the top of the enumeration is all bar-like: bars in every orientation and anchoring
+    (vertical, horizontal, centered/symmetric, fanned);
+  • under Default, 14 found systems outscore the built-in Bar chart on the mean (best 1.489 vs
+    1.417; Bar chart ranks 15/41). They carry each relation in more readings at once (centered
+    horizontal bars put values in left x, right x, length and |run|) and their values read better
+    (q ≈ 0.96 vs 0.89); why the latter is not yet pinned down;
+  • under Neutral, a "fan" (order also read from |run| of slanted segments converging on a common
+    right x) wins on all 20 datasets; Bar chart ranks 18/41;
+  • the learner: switching on the uneven-baselines penalty at 0.1 (+ off-page 0.5 → 0.95) makes
+    Bar chart win on 20/20 against all 40. That penalty's raw value is ~800 for centered bars vs
+    ~0.01 for bars: it is the term that encodes "a common baseline", and it is uncalibrated.
+- Tests: enumerate.test.ts (13), sweep.test.ts (12), app tests for both panels (6).
+
 ### ✅ WORKBENCH step 5: system score database + weight sets (2026-12-05)
 User ask: a broad database of system average scores on the Systems tab, so toggling factors
 re-ranks the systems, in principle per weight too, with globally selectable weight sets "learned

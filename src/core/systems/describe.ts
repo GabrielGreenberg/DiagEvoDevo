@@ -38,6 +38,7 @@ export function describeCorrespondence(c: Correspondence, cfg: Config = config):
 
 /** The constant's value in words: angles as physical directions, lengths in whole page units. */
 function constantValue(c: ConstantReading, cfg: Config): string {
+  if (c.value === undefined) return 'still';
   const car = allCarriers(cfg).find((x) => x.id === c.readings[0]);
   if (car?.unitClass === 'angle') {
     // axial (tilt) readings live on the doubled circle: physical slant = value / 2
@@ -56,6 +57,6 @@ function constantValue(c: ConstantReading, cfg: Config): string {
 /** "lower y = |run| held at 0" / "tilt held vertical". */
 export function describeConstant(c: ConstantReading, cfg: Config = config): string {
   const v = constantValue(c, cfg);
-  const at = v === 'vertical' || v === 'horizontal' ? v : `at ${v}`;
+  const at = v === 'vertical' || v === 'horizontal' || v === 'still' ? v : `at ${v}`;
   return `${readingNames(c.readings, cfg)} held ${at}`;
 }

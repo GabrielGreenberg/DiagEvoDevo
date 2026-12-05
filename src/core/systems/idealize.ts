@@ -67,6 +67,8 @@ interface Target {
    *  (items `order`, smallest datum first; `dir` = −1 for reversed), consecutive ones at least `gap`
    *  apart — one hinge row per consecutive pair. */
   chain?: { order: number[]; dir: 1 | -1; gap: number };
+  /** A level-free constant: the target is the readings' own current mean (circular for angles). */
+  levelFree?: boolean;
 }
 
 const rowsOf = (t: Target): number => (t.chain ? t.chain.order.length - 1 : t.t.length);
@@ -93,13 +95,14 @@ function buildTargets(parts: IdealizeSpec, data: DataSet, cfg: Config, template:
   const page = pageFromConfig(cfg);
   const n = data.values.length;
   const out: Target[] = [];
-  const add1 = (id: string, role: Target['role'], t: Float64Array, weight: number, chain?: Target['chain']): void => {
+  const add1 = (id: string, role: Target['role'], t: Float64Array, weight: number, chain?: Target['chain']): Target | null => {
     const c = byId.get(id);
-    if (!c) return; // a reading unknown under this geometry (stale system): nothing to enforce
+    if (!c) return null; // a reading unknown under this geometry (stale system): nothing to enforce
     const tg: Target = { carrier: c, role, t, tol: tolFor(c, cfg), angle: c.unitClass === 'angle', weight };
     if (chain)
       tg.chain = { ...chain, gap: cfg.systems.solver.ordGap * spreadFloorFor(c.unitClass, cfg, c.measurement.angleKind) };
     out.push(tg);
+    return tg;
   };
   for (const k of parts.correspondences) {
     const g = rungData(k.relation, data);
@@ -114,7 +117,11 @@ function buildTargets(parts: IdealizeSpec, data: DataSet, cfg: Config, template:
       }
     } else for (const id of k.readings) add1(id, 'carries', t, 1);
   }
-  for (const k of parts.constants) for (const id of k.readings) add1(id, 'constant', new Float64Array(n).fill(k.value), 1);
+  for (const k of parts.constants)
+    for (const id of k.readings) {
+      const tg = add1(id, 'constant', new Float64Array(n).fill(k.value ?? 0), 1);
+      if (tg && k.value === undefined) tg.levelFree = true;
+    }
   if (freeze) {
     for (const id of parts.free) {
       const c = byId.get(id);
@@ -144,6 +151,9 @@ function residualVector(x: Figure, targets: Target[], template: Figure, cfg: Con
       const { order, dir, gap } = tg.chain;
       for (let j = 0; j + 1 < order.length; j++)
         out[k++] = (w * Math.max(0, gap - dir * (r[order[j + 1]!]! - r[order[j]!]!))) / tg.tol;
+    } else if (tg.levelFree) {
+      const m = tg.angle ? circularMean(r) : r.reduce((a, b) => a + b, 0) / r.length;
+      for (let i = 0; i < r.length; i++) out[k++] = w * resid(r[i]!, m, tg.tol, tg.angle);
     } else for (let i = 0; i < r.length; i++) out[k++] = w * resid(r[i]!, tg.t[i]!, tg.tol, tg.angle);
   }
   const a = Math.sqrt(cfg.systems.solver.anchorWeight) / cfg.bonuses.coincidence.sigmaEqLen;
@@ -328,7 +338,10 @@ function residualsOf(fig: Figure, targets: Target[], cfg: Config): ReadingResidu
       const { order, dir, gap } = tg.chain;
       for (let j = 0; j + 1 < order.length; j++, n++)
         s += (Math.max(0, gap - dir * (r[order[j + 1]!]! - r[order[j]!]!)) / tg.tol) ** 2;
-    } else for (let i = 0; i < r.length; i++, n++) s += resid(r[i]!, tg.t[i]!, tg.tol, tg.angle) ** 2;
+    } else {
+      const m = tg.levelFree ? (tg.angle ? circularMean(r) : r.reduce((a, b) => a + b, 0) / r.length) : 0;
+      for (let i = 0; i < r.length; i++, n++) s += resid(r[i]!, tg.levelFree ? m : tg.t[i]!, tg.tol, tg.angle) ** 2;
+    }
     return { id: tg.carrier.id, role: tg.role, rms: Math.sqrt(s / Math.max(n, 1)) };
   });
 }

@@ -44,7 +44,7 @@ export function isDefinition(x: unknown): x is SystemDefinition {
         isScale(k.scale),
     ) &&
     Array.isArray(p.constants) &&
-    p.constants.every((k) => strs(k.readings) && finite(k.value)) &&
+    p.constants.every((k) => strs(k.readings) && (k.value === undefined || finite(k.value))) &&
     strs(p.free) &&
     strs(p.entailed)
   );

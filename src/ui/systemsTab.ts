@@ -12,8 +12,9 @@
 
 import type { Config } from '../config';
 import type { ScoringValues } from '../scoringOptions';
-import type { WeightSet } from '../weightSets';
-import { fillSteps, missing, rank, structuralSignature, type RankRow } from '../core/systems/scoreDb';
+import { boundsOf, learnableWeights, makeWeightSet, representable, valuesWithWeights, type WeightSet } from '../weightSets';
+import { learnWeights, marginRows, summarize, weightRanges, type SweepSummary } from '../core/systems/sweep';
+import { LINEAR_KEYS, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow } from '../core/systems/scoreDb';
 import { loadScoreDb, saveScoreDb, exportScoreDb, importScoreDb } from '../persistence/scoreDb';
 import type { DataSet } from '../core/data';
 import type { Figure } from '../core/figure';
@@ -24,6 +25,7 @@ import { extractParts, type ExtractedParts } from '../core/systems/extract';
 import type { RepSystem } from '../core/systems/system';
 import { figureBounds, renderCanvas, type Viewport } from './canvas';
 import type { SystemLibrary } from './systemLibrary';
+import { mountEnumeratePanel } from './enumeratePanel';
 
 export interface SystemsDeps {
   getData(): DataSet;
@@ -34,6 +36,10 @@ export interface SystemsDeps {
   getWeightSets(): readonly WeightSet[];
   /** The full scoring setup a set of values stands for (with the readings currently in use). */
   cfgForValues(values: ScoringValues): Config;
+  /** The scoring values as the panel stands (what a learned set starts from). */
+  currentValues(): ScoringValues;
+  /** Add a weight set to the global list (Scoring panel chips, rank columns). */
+  saveWeightSet(set: WeightSet): void;
 }
 
 export interface SystemsApi {
@@ -60,6 +66,7 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
     <section class="syspane">
       <div class="sysintro muted">Each card is a representational system: which readings carry the data, and which are held still. It is read off the system's figure on the current dataset, under the current scoring setup and readings. Systems you add from the Sandbox, Competition or Evolve tab appear after the built-in ones and are redrawn for each dataset by the solver. Tick the systems to compare, then run <b>Compare across datasets</b>.</div>
       <div class="sysgrid"></div>
+      <div class="panel sysenum"></div>
     </section>
     <aside class="sidepane">
       <div class="panel sysrank">
@@ -70,6 +77,11 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
         <details class="sysbysets"><summary class="muted">Ranks under each weight set</summary>
           <div class="muted sysnote2">Rank of each system under every weight set (hover a rank for its mean score). Save weight sets from the Scoring panel's “save as…”.</div>
           <div class="syswide"><table class="sbxterms syssettable"><thead></thead><tbody></tbody></table></div>
+        </details>
+        <details class="syslearn"><summary class="muted">Learn a weight set</summary>
+          <div class="muted sysnote2">The smallest change to the current weights under which the chosen system beats every other system on every dataset in the database (by at least <span class="syslearnmargin"></span>). It reads the stored scores, so it is instant.</div>
+          <div class="sysctl"><label>make <select class="syslearntarget"></select> win</label> <button class="syslearnrun">Learn</button></div>
+          <div class="syslearnout"></div>
         </details>
         <div class="sysrankbtns"><button class="sysdbexport" title="Download the whole score database as a JSON file">Export database</button> <label class="sysdbimportlbl"><span class="filebtn">Import…</span><input type="file" accept=".json,application/json" class="sysdbimport" hidden></label></div>
       </div>
@@ -85,6 +97,12 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
       </div>
     </aside>`;
   const grid = root.querySelector('.sysgrid') as HTMLElement;
+  const enumPanel = mountEnumeratePanel(root.querySelector('.sysenum') as HTMLElement, {
+    getData: deps.getData,
+    getCfg: deps.getCfg,
+    library: lib,
+    openInSandbox: deps.openInSandbox,
+  });
   const nInput = root.querySelector('.sysn') as HTMLInputElement;
   const baseSel = root.querySelector('.sysbase') as HTMLSelectElement;
   const runBtn = root.querySelector('.sysrun') as HTMLButtonElement;
@@ -334,9 +352,78 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
   });
   nInput.addEventListener('change', () => render());
 
+  // ── learn a weight set from the database (core/systems/sweep.ts) ───────────────────────
+  const learnTarget = root.querySelector('.syslearntarget') as HTMLSelectElement;
+  const learnOut = root.querySelector('.syslearnout') as HTMLElement;
+  (root.querySelector('.syslearnmargin') as HTMLElement).textContent = String(deps.getCfg().systems.sweep.margin);
+  let learned: { values: ScoringValues; targetName: string } | null = null;
+  const renderLearnTargets = (): void => {
+    const keep = learnTarget.value || 'bars';
+    learnTarget.innerHTML = systems.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+    learnTarget.value = systems.some((s) => s.id === keep) ? keep : systems[0]!.id;
+  };
+  const fmtW = (v: number): string => (v === 0 ? 'off' : v.toFixed(2));
+  const winsLine = (s: SweepSummary): string => `${s.wins} of ${s.datasets} datasets`;
+  const lossLine = (s: SweepSummary): string =>
+    Object.entries(s.lossesTo)
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, n]) => `${esc(systems.find((x) => x.id === id)?.name ?? id)} (${n})`)
+      .join(', ');
+  root.querySelector('.syslearnrun')!.addEventListener('click', () => {
+    const cfg = deps.getCfg();
+    const seeds = seedsNow();
+    const target = systems.find((s) => s.id === learnTarget.value);
+    if (!target) return;
+    const todo = missing(db, cfg, systems, seeds).length;
+    if (todo > 0) {
+      learnOut.innerHTML = `<div class="muted">The database is still scoring ${todo} results for this setup; learn when it has finished.</div>`;
+      return;
+    }
+    const ls = learnableWeights(LINEAR_KEYS);
+    const keys = ls.map((l) => l.key);
+    const bounds = boundsOf(ls);
+    const rows = marginRows(db, cfg, target.id, systems.map((s) => s.id), seeds, keys);
+    const w0 = linearWeights(cfg);
+    const before = summarize(rows, w0);
+    const values = valuesWithWeights(deps.currentValues(), representable(learnWeights(rows, w0, bounds, cfg.systems.sweep), ls), ls);
+    // report what the SAVED values actually do (snapped to the panel's steps, gating applied)
+    const w = linearWeights(deps.cfgForValues(values));
+    const after = summarize(rows, w);
+    const ranges = weightRanges(rows, w, bounds);
+    const changed = ls.some((l) => Math.abs((w[l.key] ?? 0) - (w0[l.key] ?? 0)) > 1e-9);
+    const name = target.name;
+    let head: string;
+    if (before.wins === before.datasets && !changed)
+      head = `${esc(name)} already wins on all ${before.datasets} datasets under the current weights: nothing to change. The ranges show how far each weight can move before it loses one.`;
+    else if (after.wins === after.datasets)
+      head = `${esc(name)} wins on ${winsLine(after)} with these weights (now ${winsLine(before)}).`;
+    else
+      head = `No weights in range make ${esc(name)} win everywhere. The closest: it wins on ${winsLine(after)} (now ${winsLine(before)}), and still loses to ${lossLine(after)}.`;
+    learned = changed ? { values, targetName: name } : null;
+    learnOut.innerHTML = `<div class="syslearnhead">${head}</div>
+      <table class="sbxterms syslearntable"><thead><tr><th>weight</th><th>now</th><th>learned</th><th title="holding the others, the range over which it keeps every win it has">keeps its wins</th></tr></thead><tbody>${ls
+        .map((l) => {
+          const r = ranges[l.key]!;
+          const moved = Math.abs((w[l.key] ?? 0) - (w0[l.key] ?? 0)) > 1e-9;
+          return `<tr><td>${esc(l.label)}</td><td class="num">${fmtW(w0[l.key] ?? 0)}</td><td class="num${moved ? ' pos' : ''}">${fmtW(w[l.key] ?? 0)}</td><td class="num">${r.hi - r.lo < 1e-9 ? `${fmtW(r.lo)} only` : `${fmtW(r.lo)} – ${fmtW(r.hi)}`}</td></tr>`;
+        })
+        .join('')}</tbody></table>
+      ${learned ? `<div class="sysctl"><input class="sbxsysname syslearnname" value="${esc(`${name} wins (learned)`)}"> <button class="syslearnsave">Save as weight set</button></div>` : ''}`;
+  });
+  learnOut.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('.syslearnsave') as HTMLButtonElement | null;
+    if (!btn || !learned) return;
+    const label = (learnOut.querySelector('.syslearnname') as HTMLInputElement).value;
+    deps.saveWeightSet(makeWeightSet(label, learned.values, 'learned', `Learned: the smallest change from the weights you had under which ${learned.targetName} wins on every stored dataset.`));
+    btn.disabled = true;
+    btn.textContent = 'Saved ✓';
+  });
+
   function render(): void {
     if (!root.isConnected || root.hidden) return;
     renderCards();
+    renderLearnTargets();
+    enumPanel.refresh();
     // a NEW setup cancels a fill running for an older one; the database keeps what it finished
     if (filling && filling.sig !== structuralSignature(deps.getCfg())) {
       fillToken++;

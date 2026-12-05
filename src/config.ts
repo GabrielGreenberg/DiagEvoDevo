@@ -688,6 +688,29 @@ export const config = {
       priority: 1e4, // phase 2: the system's own terms outweigh freezing by this factor (≈ lexicographic)
       anchorWeight: 1e-3, // weight of "stay near the template" per coordinate (resolves leftover freedom)
     },
+    // ENUMERATION (core/systems/enumerate.ts; Systems tab "Every complete system", `npm run
+    // enumerate`): every assignment of roles to 4 independent switched-on readings, drawn by the
+    // solver. Canonical scales make specs differ only in WHICH reading plays WHICH role. These knobs
+    // decide which systems are found, not what a system scores, so they stay out of the score
+    // database's signature.
+    enumerate: {
+      valueFill: 0.8, // carried values (ratio): the largest datum reaches this fraction of the page's half-extent
+      orderFill: 0.9, // carried order: the levels span this fraction of the half-extent
+      angleMargin: 0.05, // carried values on an angle (interval): keep this fraction of the range off the wrap
+      templates: [1, 2], // generic random figures (seeds) the solver starts from; first that fits wins
+      keep: 400, // distinct systems stored per run (the best on the reference dataset)
+      show: 24, // systems shown on the Systems tab
+      sample: 1000, // default number of specs an in-browser run tries (an even sample of the plan)
+      secondsPerSpec: 0.11, // measured cost of one spec on one core (for the time estimate shown)
+    },
+    // WEIGHT SWEEP (core/systems/sweep.ts; Systems tab "Learn a weight set"): the linear weights
+    // under which a chosen system wins by the widest margin, from the score database. Learning
+    // knobs, not scoring ones: kept out of the score database's signature.
+    sweep: {
+      margin: 0.005, // the chosen system must beat every rival on every dataset by at least this
+      stages: [1, 10, 100, 1000, 10000], // penalty continuation (each stage warm-starts the next)
+      iterations: 300, // projected-gradient steps per stage (each is cheap: rows × weights)
+    },
   },
 
   // ── GUI / render loop ─────────────────────────────────────────────────────

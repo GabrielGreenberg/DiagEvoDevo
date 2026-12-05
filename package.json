@@ -34,6 +34,7 @@
     "basinhop": "vite-node scripts/basinhop.ts",
     "accept": "vite-node scripts/accept.ts",
     "census": "vite-node scripts/census.ts",
+    "enumerate": "vite-node scripts/enumerate.ts",
     "gradcheck": "vitest run -t gradcheck"
   },
   "devDependencies": {

@@ -58,8 +58,9 @@ export interface Correspondence {
 export interface ConstantReading {
   /** Canonical carrier ids held at the same constant value (an identity group). */
   readings: string[];
-  /** The shared value on the source figure (page units, or radians for angles). */
-  value: number;
+  /** The shared value (page units, or radians for angles). Absent = "held still at whatever
+   *  level": the readings must not vary, but their common level is free (enumerated systems). */
+  value?: number;
 }
 
 export type SystemSource =

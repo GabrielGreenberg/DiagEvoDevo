@@ -8,7 +8,18 @@
 // 'learned'. Selecting a set applies it globally (the Scoring panel is shared by every tab); the
 // Systems tab ranks the systems under every set side by side, from the score database.
 
-import { SCORING_PRESETS, completeValues, differingActive, type ScoringPreset, type ScoringValues } from './scoringOptions';
+import {
+  SCORING_OPTIONS,
+  SCORING_PRESETS,
+  completeValues,
+  differingActive,
+  optionById,
+  type OptionValue,
+  type ScoringPreset,
+  type ScoringValues,
+} from './scoringOptions';
+import type { LinearWeights } from './core/systems/scoreDb';
+import type { Bounds } from './core/systems/sweep';
 
 export type WeightSetOrigin = 'builtin' | 'saved' | 'learned';
 
@@ -35,4 +46,57 @@ export function makeWeightSet(label: string, values: ScoringValues, origin: Excl
     origin,
     createdAt: now,
   };
+}
+
+// ── learning a weight set (core/systems/sweep.ts) ─────────────────────────────────────────────
+
+/** A linear weight a weight set can express: its database key, the switch + strength options that
+ *  own it, and the strength's range. (A registered weight with no option, like economy, can't be
+ *  saved in a set, so it is never learned.) */
+export interface LearnableWeight {
+  key: string;
+  label: string;
+  toggleId: string;
+  strengthId: string;
+  max: number;
+  min: number;
+  step: number;
+}
+
+const pathOfKey = (k: string): string => (k.startsWith('bonus:') ? `bonuses.${k.slice(6)}.weight` : `penalties.${k.slice(4)}`);
+
+export function learnableWeights(keys: readonly string[]): LearnableWeight[] {
+  const out: LearnableWeight[] = [];
+  for (const key of keys) {
+    const strength = SCORING_OPTIONS.find((o) => o.configPath === pathOfKey(key) && o.kind.type === 'number' && o.id.endsWith('Strength'));
+    const toggle = strength && optionById(strength.id.slice(0, -'Strength'.length));
+    if (!strength || !toggle || strength.kind.type !== 'number') continue;
+    out.push({ key, label: toggle.label, toggleId: toggle.id, strengthId: strength.id, max: strength.kind.max, min: strength.kind.min, step: strength.kind.step });
+  }
+  return out;
+}
+
+/** The bounds learning searches: off (0) up to each strength's maximum. */
+export const boundsOf = (ls: readonly LearnableWeight[]): Bounds => Object.fromEntries(ls.map((l) => [l.key, [0, l.max] as const]));
+
+/** Snap learned weights to what the panel can hold: below half a step is OFF, else the nearest
+ *  step within [min, max]. */
+export function representable(w: LinearWeights, ls: readonly LearnableWeight[]): LinearWeights {
+  const out: LinearWeights = { ...w };
+  for (const l of ls) {
+    const v = w[l.key] ?? 0;
+    out[l.key] = v < l.min / 2 ? 0 : Math.min(l.max, Math.max(l.min, Math.round(v / l.step) * l.step));
+  }
+  return out;
+}
+
+/** `values` with the learned weights written into their switches and strengths. */
+export function valuesWithWeights(values: ScoringValues, w: LinearWeights, ls: readonly LearnableWeight[]): ScoringValues {
+  const out: Record<string, OptionValue> = { ...values };
+  for (const l of ls) {
+    const v = w[l.key] ?? 0;
+    out[l.toggleId] = v > 0;
+    if (v > 0) out[l.strengthId] = v;
+  }
+  return completeValues(out);
 }

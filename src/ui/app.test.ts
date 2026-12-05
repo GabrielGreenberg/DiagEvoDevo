@@ -19,6 +19,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { startApp } from './app';
 import { config, type Config } from '../config';
+import { enumerationPlan } from '../core/systems/enumerate';
+import { loadUserSystems } from '../persistence/systems';
 import { seedToDataSet } from '../core/data';
 import { seedToFigure } from '../core/figure';
 import { pageGoldenBarChart } from '../core/fixtures';
@@ -1706,4 +1708,123 @@ describe('app: weight sets (save, select globally, rank under each)', () => {
     for (const r of rows) expect(r.children[2]!.textContent).toBe(r.children[3]!.textContent);
     root.remove();
   }, 60000);
+});
+
+describe('app: every complete system (Systems tab enumeration)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+    localStorage.removeItem('diagram-evolver:scoredb');
+    localStorage.removeItem('diagram-evolver:enumeration');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+  const info = (root: HTMLElement): string => q<HTMLElement>(root, '.sysenuminfo').textContent!;
+  const src = (root: HTMLElement): string => q<HTMLElement>(root, '.sysenumsrc').textContent!;
+  const tiles = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.sysenumtile')];
+
+  it('counts the complete systems over the readings switched on, live as a reading is turned off', async () => {
+    const { root } = mount();
+    open(root);
+    const plan = enumerationPlan(config);
+    expect(info(root)).toContain(`${plan.readings.length} switched-on readings`);
+    expect(info(root)).toContain(plan.specCount.toLocaleString());
+    q<HTMLButtonElement>(root, '.chip[data-cid="page.displacement.magnitude"]').click();
+    const fewer = enumerationPlan({ ...config, carriers: { disabled: ['page.displacement.magnitude'] } });
+    expect(info(root)).toContain(`${plan.readings.length - 1} switched-on readings`);
+    expect(info(root)).toContain(fewer.specCount.toLocaleString());
+    // the bundled run used all of them
+    await vi.waitFor(() => expect(src(root)).toMatch(/No run yet for the readings you have on/), { timeout: 10000, interval: 50 });
+    root.remove();
+  });
+
+  it('shows the bundled full run ordered by the current score; Add to Systems is idempotent', async () => {
+    const { root } = mount();
+    open(root);
+    await vi.waitFor(() => expect(tiles(root).length).toBeGreaterThan(0), { timeout: 10000, interval: 50 });
+    expect(src(root)).toMatch(/^The full run: /);
+    const scores = tiles(root).map((t) => Number(/score (-?[\d.]+)/.exec(t.textContent!)![1]));
+    for (let i = 1; i < scores.length; i++) expect(scores[i]!).toBeLessThanOrEqual(scores[i - 1]!);
+    const cards = root.querySelectorAll('.syscard').length;
+    q<HTMLButtonElement>(root, '.sysenumadd[data-i="0"]').click();
+    expect(root.querySelectorAll('.syscard').length).toBe(cards + 1);
+    expect(q<HTMLButtonElement>(root, '.sysenumadd[data-i="0"]').disabled).toBe(true);
+    q<HTMLButtonElement>(root, '.sysenumaddtop').click();
+    const n = Math.min(10, tiles(root).length);
+    expect(root.querySelectorAll('.syscard').length).toBe(cards + n); // the first was already in
+    expect(loadUserSystems().filter((d) => d.id.startsWith('enum-')).length).toBe(n);
+    root.remove();
+  }, 30000);
+
+  it('runs an even sample here, shows it, and keeps it across a reload', async () => {
+    const { root } = mount();
+    open(root);
+    const n = q<HTMLInputElement>(root, '.sysenumn');
+    n.value = '3';
+    q<HTMLButtonElement>(root, '.sysenumrun').click();
+    expect(q<HTMLButtonElement>(root, '.sysenumrun').disabled).toBe(true);
+    await vi.waitFor(() => expect(src(root)).toMatch(/^Your run: 3 of /), { timeout: 30000, interval: 50 });
+    expect(q<HTMLButtonElement>(root, '.sysenumrun').disabled).toBe(false);
+    root.remove();
+    const again = mount();
+    open(again.root);
+    expect(src(again.root)).toMatch(/^Your run: 3 of /);
+    again.root.remove();
+  }, 60000);
+});
+
+describe('app: learn a weight set (Systems tab, from the score database)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+    localStorage.removeItem('diagram-evolver:scoredb');
+    localStorage.removeItem('diagram-evolver:weightsets');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+  const ready = async (root: HTMLElement): Promise<void> => {
+    const n = q<HTMLInputElement>(root, '.sysn');
+    n.value = '3';
+    n.dispatchEvent(new Event('change'));
+    const total = BUILTIN_SYSTEMS.length * 3;
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysrankinfo').textContent).toMatch(new RegExp(`^${total} of ${total} results stored`)), { timeout: 30000, interval: 50 });
+  };
+  const learn = (root: HTMLElement, target: string): string => {
+    const sel = q<HTMLSelectElement>(root, '.syslearntarget');
+    sel.value = target;
+    q<HTMLButtonElement>(root, '.syslearnrun').click();
+    return q<HTMLElement>(root, '.syslearnhead').textContent!;
+  };
+
+  it('bars under the Default: nothing to change, ranges shown, nothing to save', async () => {
+    const { root } = mount();
+    open(root);
+    await ready(root);
+    expect(learn(root, 'bars')).toMatch(/already wins on all 3 datasets/);
+    expect(root.querySelectorAll('.syslearntable tbody tr').length).toBe(5);
+    expect(root.querySelector('.syslearnsave')).toBeNull();
+    root.remove();
+  }, 60000);
+
+  it('mirrored bars: learns the change that makes it win, saves it as a learned set that applies globally', async () => {
+    const { root } = mount();
+    open(root);
+    await ready(root);
+    expect(learn(root, 'mirrored-bars')).toMatch(/wins on 3 of 3 datasets with these weights \(now 0 of 3/);
+    q<HTMLButtonElement>(root, '.syslearnsave').click();
+    const chip = q<HTMLElement>(root, '#scoringpanel .sclearned');
+    expect(chip.textContent).toContain('Mirrored');
+    chip.click(); // select it globally: mirrored bars now top the ranking
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysranktable tbody tr td:nth-child(2)').textContent).toMatch(/[Mm]irrored/), { timeout: 30000, interval: 50 });
+    root.remove();
+  }, 60000);
+
+  it('waits for the database before learning', () => {
+    const { root } = mount();
+    open(root);
+    const n = q<HTMLInputElement>(root, '.sysn');
+    n.value = '40';
+    n.dispatchEvent(new Event('change'));
+    q<HTMLButtonElement>(root, '.syslearnrun').click();
+    expect(q<HTMLElement>(root, '.syslearnout').textContent).toMatch(/still scoring/);
+    root.remove();
+  });
 });
