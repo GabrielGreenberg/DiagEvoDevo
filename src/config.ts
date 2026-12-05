@@ -664,6 +664,7 @@ export const config = {
   // are the "simplify" knob: higher carryQ / lower quietSalience keep fewer, cleaner terms.
   systems: {
     carryQ: 0.8, // a reading CARRIES a relation when its cell q ≥ this
+    leadQ: 0.3, // …and a relation's BEST reading carries down to this (the encoding is never zeroed with the noise)
     strengthF: 0.9, // a ladder rung counts as passed when its fidelity f ≥ this
     quietSalience: 0.1, // a non-carrying reading is CONSTANT when its salience ≤ this (else free)
     // Identity grouping tolerance (RMS difference) — reuses the agreement bonus's "same number"
@@ -672,6 +673,21 @@ export const config = {
     // The system CENSUS (core/systems/census.ts; Systems tab "Compare across datasets",
     // `npm run census`): random data seeds per comparison (seeds 1..N).
     censusDatasets: 50,
+    // IDEALIZE / REDRAW (core/systems/idealize.ts): the general solver that draws a system for any
+    // dataset by moving a template figure (the system's source figure) as little as possible until
+    // every correspondence holds exactly (at its fitted scale), every constant holds, and every
+    // FREE reading is frozen at its template mean. Residuals are in "same number" units (the
+    // agreement bonus's σ_eq), so 1 = one tolerance off.
+    solver: {
+      iterations: 80, // Levenberg–Marquardt iterations (upper bound; stops early at tol)
+      tol: 1e-9, // stop when the relative loss improvement falls below this
+      lambda0: 1e-3, // initial LM damping (adapted ×/÷ 10 per rejected/accepted step)
+      fdStep: 1e-4, // finite-difference step for the Jacobian, page units
+      freezeWeight: 1, // weight of each "free reading held still" term (phase 2)
+      ordGap: 2, // an ordinal correspondence's consecutive items must differ by ≥ this × the legibility spread floor
+      priority: 1e4, // phase 2: the system's own terms outweigh freezing by this factor (≈ lexicographic)
+      anchorWeight: 1e-3, // weight of "stay near the template" per coordinate (resolves leftover freedom)
+    },
   },
 
   // ── GUI / render loop ─────────────────────────────────────────────────────

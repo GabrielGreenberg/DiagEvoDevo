@@ -4,7 +4,7 @@
 // "length", "upper y", "fr·near dist", …). Used by the Systems tab cards and the census report.
 
 import { config, type Config } from '../../config';
-import { carriers } from '../measurements/registry';
+import { allCarriers } from '../measurements/registry';
 import type { ConstantReading, Correspondence } from './system';
 
 const RELATION_NAME: Record<string, string> = { sales: 'values', order: 'label order' };
@@ -15,7 +15,7 @@ const STRENGTH_NAME: Record<string, string> = {
 };
 
 function labelMap(cfg: Config): Map<string, string> {
-  return new Map(carriers(cfg).map((c) => [c.id, c.label]));
+  return new Map(allCarriers(cfg).map((c) => [c.id, c.label]));
 }
 
 export function readingNames(ids: readonly string[], cfg: Config = config): string {
@@ -31,7 +31,7 @@ export function describeCorrespondence(c: Correspondence, cfg: Config = config):
 
 /** The constant's value in words: angles as physical directions, lengths in whole page units. */
 function constantValue(c: ConstantReading, cfg: Config): string {
-  const car = carriers(cfg).find((x) => x.id === c.readings[0]);
+  const car = allCarriers(cfg).find((x) => x.id === c.readings[0]);
   if (car?.unitClass === 'angle') {
     // axial (tilt) readings live on the doubled circle: physical slant = value / 2
     const rad = car.measurement.angleKind === 'axial' ? c.value / 2 : c.value;

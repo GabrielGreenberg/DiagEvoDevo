@@ -5,7 +5,8 @@
 // reference dataset) and, later, extracting the system of an evolved figure — so a built-in and an
 // extracted system are always stated in exactly the same vocabulary.
 //
-//   carries   — q ≥ cfg.systems.carryQ for a relation → a correspondence; its strength is the
+//   carries   — q ≥ cfg.systems.carryQ for a relation (its best reading: q ≥ leadQ) → a
+//               correspondence; its strength is the
 //               strongest rung with f ≥ cfg.systems.strengthF; its direction the sign of τ.
 //   constant  — carries nothing and salience ≤ cfg.systems.quietSalience.
 //   free      — carries nothing but varies visibly: the noise idealization will freeze.
@@ -21,7 +22,8 @@ import { frameFromConfig, pageFromConfig } from '../frame';
 import { carriers, type Carrier } from '../measurements/registry';
 import type { RungName } from '../fidelity/rungs';
 import { scoreExact, type Breakdown, type CarrierScore } from '../score';
-import type { ConstantReading, Correspondence, RelationKey } from './system';
+import { orderVector } from '../data';
+import type { ConstantReading, Correspondence, ReadingScale, RelationKey } from './system';
 
 export interface ExtractedParts {
   correspondences: Correspondence[];
@@ -38,8 +40,86 @@ function rms(a: Float64Array, b: Float64Array): number {
   return Math.sqrt(s / a.length);
 }
 
-function tolFor(c: Carrier, cfg: Config): number {
-  return c.unitClass === 'angle' ? cfg.bonuses.coincidence.sigmaEqAngle : cfg.bonuses.coincidence.sigmaEqLen;
+/** "Same number" tolerance for a reading: the agreement bonus's σ_eq for its unit class and, for
+ *  angles, its angle kind (a tilt is a doubled angle, so its tolerance doubles). */
+export function tolFor(c: Carrier, cfg: Config): number {
+  const k = cfg.bonuses.coincidence;
+  if (c.unitClass !== 'angle') return k.sigmaEqLen;
+  return c.measurement.angleKind === 'axial' ? k.sigmaEqAngleAxial : k.sigmaEqAngle;
+}
+
+/** The data vector a correspondence reads: the values for sales, the label positions for order. */
+export function rungData(relation: RelationKey, data: DataSet): Float64Array {
+  return relation === 'order' ? orderVector() : Float64Array.from(data.values);
+}
+
+/** Item indices sorted by g ascending (stable). */
+function argsort(g: Float64Array): number[] {
+  return Array.from(g, (_, i) => i).sort((a, b) => g[a]! - g[b]! || a - b);
+}
+
+/** Fit a correspondence's scale (see ReadingScale): through the origin for a ratio rung, least
+ *  squares for interval, sorted reading levels for ordinal. */
+export function fitScale(r: Float64Array, g: Float64Array, strength: RungName, direction: 1 | -1): ReadingScale {
+  const n = g.length;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const x of g) {
+    lo = Math.min(lo, x);
+    hi = Math.max(hi, x);
+  }
+  if (strength === 'ratio') {
+    let rg = 0;
+    let gg = 0;
+    for (let i = 0; i < n; i++) {
+      rg += r[i]! * g[i]!;
+      gg += g[i]! * g[i]!;
+    }
+    return { slope: gg > 0 ? rg / gg : 0, intercept: 0, lo, hi };
+  }
+  let mr = 0;
+  let mg = 0;
+  for (let i = 0; i < n; i++) {
+    mr += r[i]! / n;
+    mg += g[i]! / n;
+  }
+  let cov = 0;
+  let vg = 0;
+  for (let i = 0; i < n; i++) {
+    cov += (r[i]! - mr) * (g[i]! - mg);
+    vg += (g[i]! - mg) ** 2;
+  }
+  const slope = vg > 0 ? cov / vg : 0;
+  const scale: ReadingScale = { slope, intercept: mr - slope * mg, lo, hi };
+  if (strength === 'ord') scale.levels = Array.from(r).sort((a, b) => direction * (a - b));
+  return scale;
+}
+
+/** The readings a scale asks for on a NEW data vector g (see ReadingScale for what is kept). */
+export function scaleTargets(scale: ReadingScale, strength: RungName, g: Float64Array): Float64Array {
+  const out = new Float64Array(g.length);
+  if (strength === 'ord' && scale.levels && scale.levels.length === g.length) {
+    argsort(g).forEach((item, k) => (out[item] = scale.levels![k]!));
+    return out;
+  }
+  if (strength === 'ratio') {
+    let top = 0;
+    for (const x of g) top = Math.max(top, Math.abs(x));
+    const ref = Math.max(Math.abs(scale.lo), Math.abs(scale.hi));
+    const k = top > 0 ? (scale.slope * ref) / top : 0;
+    for (let i = 0; i < g.length; i++) out[i] = k * g[i]!;
+    return out;
+  }
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const x of g) {
+    lo = Math.min(lo, x);
+    hi = Math.max(hi, x);
+  }
+  const rLo = scale.intercept + scale.slope * scale.lo;
+  const rHi = scale.intercept + scale.slope * scale.hi;
+  for (let i = 0; i < g.length; i++) out[i] = hi > lo ? rLo + ((g[i]! - lo) / (hi - lo)) * (rHi - rLo) : rLo;
+  return out;
 }
 
 /** Greedy identity grouping: ids in the given order (best first); each joins the first group whose
@@ -82,7 +162,10 @@ export function extractParts(figure: Figure, data: DataSet, cfg: Config): Extrac
   const carrying = new Set<string>();
   const correspondences: Correspondence[] = [];
   for (const rel of breakdown.relations) {
-    const hits = rel.carriers.filter((m) => m.q >= t.carryQ); // already sorted by q, best first
+    // already sorted by q, best first. A relation's LEAD reading counts as carrying down to leadQ:
+    // zeroing out readings that contribute only slightly must never zero out the encoding itself
+    // (a jittered dot plot's height ↔ value can sit below carryQ while still being what carries).
+    const hits = rel.carriers.filter((m, i) => m.q >= t.carryQ || (i === 0 && m.q >= t.leadQ));
     const strengthOf = (m: CarrierScore): RungName =>
       RUNG_ORDER.find((r) => (m.rungs.find((x) => x.name === r)?.f ?? 0) >= t.strengthF) ?? 'ord';
     // group within the same direction AND strength, so one line never mixes "reversed" and not
@@ -93,12 +176,14 @@ export function extractParts(figure: Figure, data: DataSet, cfg: Config): Extrac
           .map((m) => m.id);
         for (const grp of groupIdentities(ids, vec, byId, cfg)) {
           const rep = rel.carriers.find((m) => m.id === grp[0])!;
+          const relation = rel.key as RelationKey;
           correspondences.push({
-            relation: rel.key as RelationKey,
+            relation,
             readings: grp,
             strength,
             direction: dir,
             quality: rep.q,
+            scale: fitScale(vec.get(grp[0]!)!, rungData(relation, data), strength, dir),
           });
         }
       }

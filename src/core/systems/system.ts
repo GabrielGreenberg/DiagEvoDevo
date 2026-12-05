@@ -23,6 +23,23 @@ import type { RungName } from '../fidelity/rungs';
 
 export type RelationKey = 'sales' | 'order';
 
+/** The fitted SCALE of a correspondence (Gabriel's "relation ↔ reading, strength, scale").
+ *  • ratio / interval: on the data it was fitted on, reading ≈ intercept + slope·g (g = the values,
+ *    or the label positions for order), with [lo, hi] g's extent there. Redrawing for new data keeps
+ *    the READING's extent: a ratio scale keeps the reading at the largest value (through zero), an
+ *    interval scale keeps the readings at both ends.
+ *  • ordinal: only order is claimed, so the scale is the template's reading LEVELS, sorted the way
+ *    the correspondence runs; redrawing hands the k-th smallest item the k-th level. (Anything
+ *    stronger, e.g. "evenly spaced by rank", would impose structure the system does not claim.) */
+export interface ReadingScale {
+  slope: number;
+  intercept: number;
+  lo: number;
+  hi: number;
+  /** Ordinal only: the template's reading values in data order (smallest item first). */
+  levels?: number[];
+}
+
 export interface Correspondence {
   relation: RelationKey;
   /** Canonical carrier ids that return the SAME numbers and all carry this relation (an identity
@@ -34,6 +51,8 @@ export interface Correspondence {
   direction: 1 | -1;
   /** The cell quality q ∈ [0,1] of the representative on the source figure (how cleanly it holds). */
   quality: number;
+  /** The representative's fitted scale on the source figure. */
+  scale: ReadingScale;
 }
 
 export interface ConstantReading {
@@ -54,8 +73,12 @@ export interface RepSystem {
   source: SystemSource;
   correspondences: Correspondence[];
   constants: ConstantReading[];
-  /** Readings that vary visibly but carry nothing (what idealization freezes). */
+  /** Readings that vary visibly but carry nothing and are NOT forced by the system (what
+   *  idealization freezes). */
   free: string[];
+  /** Readings that vary only because the system makes them (a bar's midpoint height follows its
+   *  length): consequences, not free variation. */
+  entailed: string[];
   /** Draw the system for a dataset. */
   realize(data: DataSet, cfg: Config): Figure;
 }

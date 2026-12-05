@@ -18,6 +18,8 @@ export interface CompetitorJob {
   dataSeed: number;
   maxSteps: number;
   cfg: Config;
+  /** Evolve from this figure instead of the seeded one (Relax). */
+  start?: number[];
 }
 
 export interface CompetitorUpdate {
@@ -45,7 +47,12 @@ export function competitorCfg(cfg: Config, maxSteps: number): Config {
  * return value. Deterministic in (figureSeed, dataSeed, cfg, maxSteps).
  */
 export function* competitorSteps(job: CompetitorJob, every = 50): Generator<CompetitorUpdate, CompetitorUpdate, void> {
-  const s = new Session(job.figureSeed, job.dataSeed, competitorCfg(job.cfg, job.maxSteps));
+  const s = new Session(
+    job.figureSeed,
+    job.dataSeed,
+    competitorCfg(job.cfg, job.maxSteps),
+    job.start ? Float64Array.from(job.start) : undefined,
+  );
   const snapshot = (done: boolean): CompetitorUpdate => {
     const r = s.result();
     return {

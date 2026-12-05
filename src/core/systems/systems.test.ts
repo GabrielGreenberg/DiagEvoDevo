@@ -92,13 +92,16 @@ describe('extraction', () => {
     }
   });
 
-  it('every reading lands in exactly one role (carries, constant or free) — nothing lost, nothing doubled', () => {
+  it('every reading lands in exactly one role (carries, constant, entailed or free) — nothing lost, nothing doubled', () => {
     for (const s of BUILTIN_SYSTEMS) {
-      const carried = new Set(s.correspondences.flatMap((c) => c.readings));
-      const constant = s.constants.flatMap((c) => c.readings);
-      for (const id of constant) expect(carried.has(id), `${s.id}: ${id}`).toBe(false);
-      for (const id of s.free) expect(carried.has(id) || constant.includes(id), `${s.id}: ${id}`).toBe(false);
-      expect(carried.size + constant.length + s.free.length).toBe(14);
+      const roles = [
+        ...new Set(s.correspondences.flatMap((c) => c.readings)),
+        ...s.constants.flatMap((c) => c.readings),
+        ...s.entailed,
+        ...s.free,
+      ];
+      expect(new Set(roles).size, `${s.id}: a reading in two roles`).toBe(roles.length);
+      expect(roles.length).toBe(14);
     }
   });
 });
