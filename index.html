@@ -171,6 +171,22 @@
       .rd-caption { font-size: 10px; margin-top: 4px; min-height: 24px; line-height: 1.35; }
       /* the hidden ATTRIBUTE has no UA style for SVG elements — enforce it for the overlays */
       .rdiagram [hidden] { display: none; }
+      /* Scoring diagram (ui/scoringDiagram.ts): a good-vs-poor picture per option, sticky while options scroll */
+      .sdiagram { position: sticky; top: 0; z-index: 2; background: var(--panel2); padding: 6px 0 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+      .sdiagram svg { display: block; width: 100%; max-width: 340px; background: rgba(139,144,163,0.06); border: 1px solid var(--line); border-radius: 6px; }
+      .sdiagram [hidden] { display: none; }
+      .sd-ink { stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; }
+      .sd-hl { stroke: var(--accent); stroke-width: 2.8; stroke-linecap: round; }
+      .sd-bad { stroke: #e0675f; stroke-width: 2.6; stroke-linecap: round; }
+      .sd-ghost { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+      .sd-dot { stroke: none; }
+      .sd-dot.sd-ink { fill: var(--ink); } .sd-dot.sd-hl { fill: var(--accent); } .sd-dot.sd-bad { fill: #e0675f; }
+      .sd-page { fill: none; stroke: var(--muted); stroke-width: 0.8; stroke-dasharray: 4 2; }
+      .sd-note { fill: var(--muted); font-size: 7.5px; }
+      .sd-note-hl { fill: var(--accent); } .sd-note-bad { fill: #e0675f; }
+      .sd-label { font-size: 8.5px; font-weight: 600; }
+      .sd-good { fill: var(--int); } .sd-poor { fill: #e0675f; }
+      .sd-divider { stroke: var(--line); stroke-width: 1; }
 
       /* GLOSSARY panel (read-only reference): reuses the .readings fold mechanism + .rhint/.rgname,
          adds term→definition rows. Static content — no chips, no pending/live state. */
