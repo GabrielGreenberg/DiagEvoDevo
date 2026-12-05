@@ -36,7 +36,7 @@ fixing (1) in the same PR.
 
 **Decisions / open questions for the user:**
 - NEUTRAL keeps the off-page penalty on (reader-model constraint; without it figures can grow
-  forever). Confirm or switch it off.
+  forever). CONFIRMED by the user 2026-12-04.
 - `armWeights.inkedFraction = 0.2` and `frozenDof = 0.1` are uncertified placeholders.
 - Pre-existing in the Linux cloud container (also on main 79e871b): lookAggregation §6.1's
   hard-coded pre-build gradient vector fails at leaf 3 (platform float), and several heavy
