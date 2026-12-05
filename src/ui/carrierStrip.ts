@@ -80,7 +80,7 @@ export function mountCarrierStrip(root: HTMLElement, cb: CarrierStripCallbacks):
       <h3>Readings <span class="muted" data-r="count"></span></h3>
       <span class="pendhint" data-r="pending" hidden>pending — applies on Reset / new seed</span>
     </summary>
-    <div class="rhint muted">click a reading to exclude it from the census (next session): candidate sets, LSE means, and data-ink all follow</div>
+    <div class="rhint muted">click a reading to switch it off for the next run: the score then ignores it completely</div>
     ${groupHtml}
   </details>`;
 

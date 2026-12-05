@@ -102,7 +102,7 @@ describe('readings diagram: interaction', () => {
     const caption = root.querySelector('[data-r="dcaption"]')!.textContent!;
     expect(caption).toContain('fr·near dist');
     expect(caption).toContain('pu');
-    expect(caption).toContain('FRAME ORIGIN'); // the answer to "measured from the origin?"
+    expect(caption).toContain('from the origin'); // the answer to "measured from the origin?"
   });
 
   it('mouseout restores the hint; angle captions carry radians', () => {

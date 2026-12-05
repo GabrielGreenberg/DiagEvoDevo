@@ -216,7 +216,7 @@ export function updateLibrary(root: HTMLElement, vm: LibraryViewModel): void {
     visible
       .map(
         (r) => `
-    <div class="librow${r.id === vm.archivedRunId ? ' current' : ''}" data-rid="${r.id}" title="open this run (displays under its own stored objective)">
+    <div class="librow${r.id === vm.archivedRunId ? ' current' : ''}" data-rid="${r.id}" title="open this run (shown with the scoring settings it ran under)">
       <canvas class="libthumb"></canvas>
       <div class="libmeta">
         <div>${fmtWhen(r.archivedAt)} · f${r.figureSeed}/d${r.dataSeed} · ${r.optimizer}</div>

@@ -1230,6 +1230,15 @@ each closed only when its adversarial tests pass (see `ARCHITECTURE.md §Verific
       re-examine `w_ord/w_int/w_ratio`.
 
 ## Done this project
+- **Plain-language pass + scoring diagram + foldable panels (2026-12-04, user-directed).** Built on
+  the Scoring panel redesign. (1) `ui/scoringDiagram.ts`: hovering a Scoring option shows a
+  side-by-side picture (a toy figure that earns it vs one that doesn't) with a caption; strengths
+  and tolerances borrow their term's picture; search-schedule options say why there is none.
+  Sticky under the presets. (2) `ui/fold.ts`: Target dataset and Score panels fold up; the fold
+  is a shell around a re-rendered body, and its state persists (`prefs` foldedPanels).
+  (3) Plain wording: Score panel labels/tooltips (agreement bonus, visible-ruler bonus,
+  meaningless-variation penalty, "strength" not "w", "agree:" pairs with "="), reading
+  descriptions, glossary score/reading terms, Readings/Optimizer hints, control tooltips.
 - **Carrier toggles (2026-07-02, user-directed): readings on/off dashboard — exploration knob.**
   Turn individual distinct carriers (readings) off to explore what optima emerge without them
   (e.g. no mid points, no rise/run). Deepest layer: `config.carriers.disabled` (canonical ids;

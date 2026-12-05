@@ -144,7 +144,7 @@ describe('controls: plateau eps (convergence strictness)', () => {
     expect(el).toBeTruthy();
     expect(el.type).toBe('number');
     expect(el.step).toBe('any'); // scientific/decimal values at any precision
-    expect(el.title).toContain('smaller = stricter');
+    expect(el.title).toContain('smaller is stricter');
   });
 
   it('accepts scientific notation (3e-4) and decimal (0.0003) alike', () => {

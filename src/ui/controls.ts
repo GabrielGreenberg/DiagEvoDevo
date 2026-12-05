@@ -48,10 +48,10 @@ export function mountControls(root: HTMLElement, cb: ControlCallbacks): void {
       <button data-a="newdata" title="random data seed">🎲 new</button>
       <label>max steps <input type="number" data-a="maxsteps" class="seedinput stepsinput"
         min="${MAX_STEPS_MIN}" step="${MAX_STEPS_STEP}"
-        title="per-trajectory step cap (live: raising it un-caps capped trajectories)" /></label>
+        title="how many steps each figure may take before it stops (raising it lets stopped figures continue)" /></label>
       <label>plateau eps <input type="number" data-a="plateaueps" class="seedinput stepsinput"
         min="0" step="any"
-        title="convergence flatness threshold — smaller = stricter = runs continue longer; relative score spread over the plateau window" /></label>
+        title="how flat the score must get before a figure counts as finished; smaller is stricter, so runs keep going longer" /></label>
     </div>
     <div class="runbtns">
       <button data-a="runpause" class="primary">▶ Run</button>
@@ -59,7 +59,7 @@ export function mountControls(root: HTMLElement, cb: ControlCallbacks): void {
       <button data-a="reset">Reset</button>
       <span class="spacer"></span>
       <button data-a="star" disabled title="completed runs archive automatically — star marks this one a favorite">☆ Star</button>
-      <button data-a="loadfile" title="import a JSON file: a saved memo or a bare 48-number figure (scored under the live objective)">Load file…</button>
+      <button data-a="loadfile" title="open a saved run (JSON), or a bare list of 48 numbers describing 12 segments, scored with the current settings">Load file…</button>
       <input data-a="loadfileinput" type="file" accept=".json,application/json" style="display:none" />
     </div>`;
 

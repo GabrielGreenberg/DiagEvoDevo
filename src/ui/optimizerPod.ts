@@ -36,9 +36,9 @@ export interface OptimizerPodCallbacks {
 
 const TITLES: Record<OptimizerSetting, string> = {
   multistart:
-    'independent played-out Adam trajectories (annealed, plateau-detected, fresh/mutant restarts) — the certified v2 session layer',
+    'several figures each climb the score on their own until they stop improving; a finished slot restarts from fresh random segments or from a tweaked copy of a good figure. The tested default',
   basinhop:
-    'perturb-QUENCH-Metropolis chains with structured moves (kick / swap / flip) and L-BFGS polish; every completed quench appears in the gallery as the basin it found. In this mode "max steps" = per-quench iteration cap, "plateau eps" = stationarity tolerance ‖∇S‖∞',
+    'shake a figure (nudge, swap or flip segments), let it settle to the nearest peak of the score, keep it if it scored better (sometimes even if not), repeat. Every settled figure appears in the gallery. In this mode "max steps" caps each settling and "plateau eps" is how flat the score must be to count as settled',
 };
 
 const LABELS: Record<OptimizerSetting, string> = {
@@ -57,7 +57,7 @@ export function mountOptimizerPod(root: HTMLElement, cb: OptimizerPodCallbacks):
       <h3>Optimizer <span class="muted" data-o="live"></span></h3>
       <span class="pendhint" data-o="pending" hidden>pending — applies on Reset / new seed</span>
     </summary>
-    <div class="rhint muted">which search layer the next session runs — basin hop shows every quenched basin in the gallery</div>
+    <div class="rhint muted">how the next run searches for good figures: multi-start climbs several at once; basin hop shakes and re-settles one, showing each settled figure</div>
     <div class="rgroup"><span class="rgname muted">search</span>${chips}</div>
   </details>`;
 

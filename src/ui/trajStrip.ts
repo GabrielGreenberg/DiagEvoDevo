@@ -46,7 +46,7 @@ function buildCells(
   reference: ReferenceView | null,
 ): void {
   const refCell = reference
-    ? `<div class="refcell" data-id="${REFERENCE_ID}" title="reference: a hand-built bar chart of this dataset, scored under the live objective — click to inspect its breakdown">
+    ? `<div class="refcell" data-id="${REFERENCE_ID}" title="reference: a hand-made bar chart of this dataset, scored with the current settings; click to see its score breakdown">
       <canvas class="trajcanvas"></canvas>
       <div class="trajmeta">
         <span class="tscore" data-t="score"></span>
