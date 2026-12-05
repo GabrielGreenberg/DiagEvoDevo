@@ -159,16 +159,11 @@ describe('recipes', () => {
     }
   });
 
-  it('every RIVAL recipe stays inside the page (plus its uncharged grace band) for many datasets', () => {
+  it('every recipe stays inside the page (plus its uncharged grace band) for many datasets', () => {
     // The grace band is where offPageInk starts charging (config.pageBounds.margin).
-    // EXCLUDED, deliberately: 'bars' and 'mirrored-bars' are the Evolve reference cell's
-    // origin-anchored layout (a pinned pure x-translation of the page golden, reference.test.ts),
-    // which overhangs the right edge to x ≈ 184 and pays an off-page charge (≈0.21 at the default
-    // data seed). That is an OPEN QUESTION put to the user (2026-12-04), not something this test
-    // may paper over; the rivals must not inherit the defect.
     const m = config.pageBounds.margin;
     const pb = { x0: config.pageBounds.x0 - m, y0: config.pageBounds.y0 - m, x1: config.pageBounds.x1 + m, y1: config.pageBounds.y1 + m };
-    const rivals = RECIPES.filter((r) => r.id !== 'bars' && r.id !== 'mirrored-bars');
+    const rivals = RECIPES; // the reference bars included (squeezed onto the page, 2026-12-04)
     for (let seed = 1; seed <= 30; seed++) {
       const data = seedToDataSet(seed);
       for (const r of rivals) {

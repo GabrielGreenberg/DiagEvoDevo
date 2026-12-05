@@ -26,11 +26,14 @@ constraints/Relax → census → gallery, one PR per step. This step:
 - Adversarial: rows-sum-to-totals under every preset + everything-on; empty/garbage coordinate
   input (caught a real bug: Number('') = 0 dragged the endpoint to the axis); hit-test priority;
   transform round-trip; rivals stay on page for 30 datasets.
-- **FINDING / open question to user**: the origin-anchored reference bars (pinned pure
-  x-translation, reference.test.ts) span x 0…184 and pay **offPageInk ≈ 0.207** at the default
-  seed (total 1.402 vs 1.481 for the page-anchored layout). Compare the 2026-08-05 probe below:
-  compressing into [0, 92] with A at the origin scored best. Rivals' on-page test excludes bars
-  until the user decides.
+- **Reference bars fixed (user decision 2026-12-04, "squeeze to fit, A at origin")**: the
+  origin-anchored reference used to be a pure x-translation spanning x 0…184 and paid
+  offPageInk ≈ 0.207 (total 1.402 at the default seed). Now A stands on the origin and the
+  spacing squeezes so L sits at the right page pad: total **1.454**, no off-page charge. Still
+  below the page-centered layout (1.481): halving the x-spread drops the order readings'
+  salience 0.97 → 0.89 (−0.039) and the agreement bonus (−0.029), partly offset by less
+  data-ink (+0.039). Candidate counterexample for the gallery: a reader would not find
+  half-width bars harder to order — the θ_len visibility gate may be over-rewarding spread.
 
 ### ✅ SCORING PANEL + BONUS REGISTRY (2026-12-04, user request: "the scoring has become obscure")
 User asked for intuitive control over the choices built into the score: core vs advanced

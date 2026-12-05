@@ -117,9 +117,11 @@ export type GoldenAnchor = 'page' | 'origin';
 
 /**
  * `anchor` places the first bar (item A): 'page' (default, every pinned test/benchmark) puts it
- * at the page's left pad; 'origin' SLIDES the identical chart right so A stands on the frame
- * origin (cfg.frame.origin x) — same k, same spacing, a pure x-translation (user request
- * 2026-12-04, for the UI reference cell; see config.ui.referenceAnchor).
+ * at the page's left pad; 'origin' stands A on the frame origin (cfg.frame.origin x) and SQUEEZES
+ * the spacing so L stands at the page's right pad — same heights, same baseline, every bar on the
+ * page (user decision 2026-12-04, superseding the earlier pure x-translation, which ran the chart
+ * to x ≈ 184 and charged the reference ≈ 0.21 off-page ink; the 2026-08-05 probe had already found
+ * this squeezed layout to score highest). See config.ui.referenceAnchor.
  */
 export function pageGoldenBarChart(
   data: DataSet,
@@ -130,13 +132,15 @@ export function pageGoldenBarChart(
   const pb = cfg.pageBounds;
   const w = pb.x1 - pb.x0;
   const pad = 0.04 * w;
-  const spacing = (w - 2 * pad) / (N_ITEMS - 1);
+  const x0 = anchor === 'origin' ? cfg.frame.origin[0] : pb.x0 + pad;
+  // 'page' keeps its original expression verbatim (bit-exact pinned benchmarks)
+  const spacing = anchor === 'origin' ? (pb.x1 - pad - x0) / (N_ITEMS - 1) : (w - 2 * pad) / (N_ITEMS - 1);
   const span = sign === 1 ? pb.y1 : -pb.y0; // headroom on the grounded side of the frame axis
   return goldenBarChart(data, {
     k: sign * valueScale(data, 0.95 * span),
     baseline: 0,
     spacing,
-    x0: anchor === 'origin' ? cfg.frame.origin[0] : pb.x0 + pad,
+    x0,
   });
 }
 
