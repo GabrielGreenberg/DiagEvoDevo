@@ -19,13 +19,14 @@ export interface TabDef {
   readonly hint: string;
 }
 
-export type TabId = 'evolve' | 'competition' | 'sandbox' | 'systems' | 'library' | 'reference';
+export type TabId = 'evolve' | 'competition' | 'sandbox' | 'systems' | 'gallery' | 'library' | 'reference';
 
 export const TABS: readonly TabDef[] = [
   { id: 'evolve', label: 'Evolve', hint: 'Run the optimizer from random segments and watch figures evolve' },
   { id: 'competition', label: 'Competition', hint: 'Run many evolutions in the background and keep the best, ranked by score' },
   { id: 'sandbox', label: 'Sandbox', hint: 'Build or adjust a figure by hand and see its score live, next to the bar chart' },
   { id: 'systems', label: 'Systems', hint: 'A library of representational systems, and a comparison of them across many datasets' },
+  { id: 'gallery', label: 'Gallery', hint: 'Counterexamples: intuitive claims about how figures should rank, judged under the current scoring' },
   { id: 'library', label: 'Library', hint: 'Every completed run, saved automatically' },
   { id: 'reference', label: 'Reference', hint: 'How the score works, and a glossary of its terms' },
 ];

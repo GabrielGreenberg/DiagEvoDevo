@@ -30,8 +30,15 @@ import { scoreExact, type Breakdown } from '../core/score';
 import { extractParts } from '../core/systems/extract';
 import { defineSystem, refineParts, systemLabel } from '../core/systems/define';
 import { describeConstant, describeCorrespondence, readingList } from '../core/systems/describe';
+
 import { competitorSteps, type CompetitorUpdate } from '../optim/competition';
+import { constraintsFromParts, holdConstraints, isUsable, levelFromDisplay, type Constraint } from '../core/systems/constraints';
+import { describeConstraint } from '../core/systems/describe';
+import { carriers } from '../core/measurements/registry';
+import type { Role } from '../core/systems/enumerate';
 import type { SystemLibrary } from './systemLibrary';
+import type { GalleryStore } from './galleryStore';
+import { makeEntry, type ClaimKind } from '../core/gallery/gallery';
 import { figureBounds, renderCanvas, viewTransform, type Viewport } from './canvas';
 import { renderScorePanel } from './scorePanel';
 import { compareTerms, summarizeGap, fmtSigned, hitTest, dragHandle, setCoord, type Handle } from './sandboxModel';
@@ -45,6 +52,8 @@ export interface SandboxDeps {
   getEvolveFigure(): Figure | null;
   /** The shared system library ("Add to Systems"). */
   library: SystemLibrary;
+  /** The shared counterexample gallery ("Save to gallery"). */
+  gallery: GalleryStore;
 }
 
 export interface SandboxApi {
@@ -54,6 +63,8 @@ export interface SandboxApi {
   setFigure(f: Figure): void;
   /** The current figure (a copy). */
   figure(): Figure;
+  /** Show a one-line note under the figure's system (e.g. why the data differs from a claim's). */
+  note(msg: string): void;
 }
 
 /** Pointer grab radius in CSS px (converted to world units through the live transform). */
@@ -97,6 +108,43 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
         </div>
         <div class="sbxsysadd"><input class="sbxsysname" type="text" placeholder="name (optional)"> <button class="sbxaddsys" title="Save this figure's system to your library: it appears on the Systems tab and can be compared across datasets">Add to Systems</button></div>
         <div class="muted sbxsysmsg"></div>
+      </div>
+      <div class="panel sbxcons">
+        <h3>Constraints</h3>
+        <div class="muted sbxnote">Tie readings to the data, or hold them still. While <b>hold</b> is on, every edit is followed by the smallest correction that restores them, and Relax evolves only among figures that keep them. Constraints shape the figure; they never change its score.</div>
+        <ul class="syslist sbxconslist"></ul>
+        <div class="sbxconsadd">
+          <select class="sbxconsreading"></select>
+          <select class="sbxconsrole">
+            <option value="values">carries the values</option>
+            <option value="values-reversed">carries the values, reversed</option>
+            <option value="order">carries label order</option>
+            <option value="still">held still</option>
+          </select>
+          <input class="seedinput sbxconsval" type="number" step="any" placeholder="free" title="Optional. For values: the scale k (page units per unit of data). For held still: the level (degrees for angles). Empty = free: the solver picks it from the figure.">
+          <button class="sbxconsaddbtn">Add</button>
+        </div>
+        <div class="sbxsysbtns">
+          <button class="sbxconsfromsys" title="Constrain the figure to its own system: the lead reading of each correspondence and every reading held still">Use this figure's system</button>
+          <button class="sbxconsclear">Clear</button>
+          <label><input type="checkbox" class="sbxconshold" checked> hold</label>
+        </div>
+        <div class="muted sbxconsmsg"></div>
+      </div>
+      <div class="panel sbxgallery">
+        <h3>Save to gallery</h3>
+        <div class="muted sbxnote">Record an intuition about this figure as a claim. The Gallery tab judges every claim under the current scoring setup and says whether a weight change could satisfy it or the theory is missing a term.</div>
+        <div class="sbxconsadd">
+          <input class="sbxsysname sbxgalname" type="text" placeholder="name">
+          <select class="sbxgalclaim">
+            <option value="below">Bars should beat this</option>
+            <option value="atLeast">This should rank at least as high as bars</option>
+            <option value="same">This should score about the same as bars</option>
+          </select>
+        </div>
+        <textarea class="sbxgalnote" rows="2" placeholder="Why? In your own words."></textarea>
+        <div class="sbxsysbtns"><button class="sbxgalsave">Save to gallery</button></div>
+        <div class="muted sbxgalmsg"></div>
       </div>
       <div class="panel scorepanel sbxscore"></div>
       <div class="panel sbxcoords">
@@ -253,7 +301,9 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
     requestRender();
   });
   const endDrag = (): void => {
+    if (!drag) return;
     drag = null;
+    applyHold(); // the drag and its correction are ONE undo step (pushed at pointerdown)
   };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
@@ -283,6 +333,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
       const f = deps.getEvolveFigure();
       if (f) setFigure(f);
     }
+    applyHold();
   });
   q<HTMLButtonElement>('.sbxideal').addEventListener('click', () => {
     stopRelax();
@@ -325,7 +376,8 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
     const before = scoreExact(fig, data, cfg).total;
     pushUndo();
     const token = ++relaxToken;
-    relax = { it: competitorSteps({ id: 0, figureSeed: 1, dataSeed: data.seed, maxSteps: n, cfg, start: Array.from(fig) }, 10), token };
+    const cs = active();
+    relax = { it: competitorSteps({ id: 0, figureSeed: 1, dataSeed: data.seed, maxSteps: n, cfg, start: Array.from(fig), ...(cs.length ? { constraints: cs } : {}) }, 10), token };
     relaxBtn.textContent = 'Stop';
     const tick = (): void => {
       if (!relax || relax.token !== token) return;
@@ -405,16 +457,125 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
     pushUndo();
     fig = next;
     dirty = true;
+    applyHold();
     render();
+  });
+
+  // ── constraints (core/systems/constraints.ts: a partial system, held by the same solver) ──────
+  const consList = q<HTMLElement>('.sbxconslist');
+  const consReading = q<HTMLSelectElement>('.sbxconsreading');
+  const consRole = q<HTMLSelectElement>('.sbxconsrole');
+  const consVal = q<HTMLInputElement>('.sbxconsval');
+  const consHold = q<HTMLInputElement>('.sbxconshold');
+  const consMsg = q<HTMLElement>('.sbxconsmsg');
+  let constraints: Constraint[] = [];
+  /** The constraints in force: hold is on, and each one's reading is switched on. */
+  const active = (): Constraint[] => (consHold.checked ? constraints.filter((k) => isUsable(k, deps.getCfg())) : []);
+  function applyHold(): void {
+    const cs = active();
+    if (!cs.length) return;
+    const r = holdConstraints(cs, fig, deps.getData(), deps.getCfg());
+    fig = r.figure;
+    dirty = true;
+    consMsg.textContent = r.worst <= 1 ? '' : `Could not satisfy every constraint exactly (worst miss ${r.worst.toFixed(1)}× the agreement tolerance): some may conflict.`;
+    requestRender();
+  }
+  function renderConstraints(): void {
+    const cfg = deps.getCfg();
+    const keep = consReading.value;
+    consReading.innerHTML = carriers(cfg).map((c) => `<option value="${c.id}">${c.label}</option>`).join('');
+    if (keep && carriers(cfg).some((c) => c.id === keep)) consReading.value = keep;
+    const esc = (x: string): string => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    consList.innerHTML =
+      constraints
+        .map((k, i) => {
+          const off = !isUsable(k, cfg);
+          return `<li${off ? ' class="muted" title="its reading is switched off (or cannot take this role), so it is not applied"' : ''}>${esc(describeConstraint(k, cfg))} <button class="scdel sbxconsdel" data-i="${i}" title="remove this constraint">×</button></li>`;
+        })
+        .join('') || '<li class="muted">none</li>';
+  }
+  function setConstraints(next: Constraint[]): void {
+    stopRelax();
+    constraints = next;
+    renderConstraints();
+    if (active().length) {
+      pushUndo();
+      applyHold();
+    }
+  }
+  q<HTMLButtonElement>('.sbxconsaddbtn').addEventListener('click', () => {
+    const cfg = deps.getCfg();
+    const c = carriers(cfg).find((x) => x.id === consReading.value);
+    if (!c) return;
+    const role = consRole.value as Role;
+    const k: Constraint = { reading: c.id, role };
+    const raw = consVal.value.trim();
+    if (raw !== '' && Number.isFinite(Number(raw))) {
+      if (role === 'still') k.level = levelFromDisplay(c, Number(raw));
+      else if ((role === 'values' || role === 'values-reversed') && c.unitClass !== 'angle') k.scale = Math.abs(Number(raw));
+    }
+    if (!isUsable(k, cfg)) {
+      consMsg.textContent = `${c.label} can't go below zero, so it can't carry the values reversed.`;
+      return;
+    }
+    consVal.value = '';
+    // one constraint per reading: a new one replaces the old
+    setConstraints([...constraints.filter((x) => x.reading !== k.reading), k]);
+  });
+  consList.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('.sbxconsdel') as HTMLElement | null;
+    if (!b) return;
+    const i = Number(b.dataset.i);
+    constraints = constraints.filter((_, j) => j !== i);
+    renderConstraints();
+  });
+  q<HTMLButtonElement>('.sbxconsfromsys').addEventListener('click', () => {
+    const parts = extractParts(fig, deps.getData(), deps.getCfg());
+    const next = constraintsFromParts(parts);
+    if (!next.length) {
+      consMsg.textContent = 'This figure has no system to hold: nothing carries a relation and nothing is held still.';
+      return;
+    }
+    setConstraints(next);
+  });
+  q<HTMLButtonElement>('.sbxconsclear').addEventListener('click', () => {
+    constraints = [];
+    consMsg.textContent = '';
+    renderConstraints();
+  });
+  consHold.addEventListener('change', () => {
+    if (consHold.checked && active().length) {
+      pushUndo();
+      applyHold();
+    }
+  });
+  renderConstraints();
+
+  // ── save to gallery (core/gallery/gallery.ts) ────────────────────────────────────────────────
+  q<HTMLButtonElement>('.sbxgalsave').addEventListener('click', () => {
+    const data = deps.getData();
+    const cfg = deps.getCfg();
+    const nameEl = q<HTMLInputElement>('.sbxgalname');
+    const noteEl = q<HTMLTextAreaElement>('.sbxgalnote');
+    const claim = q<HTMLSelectElement>('.sbxgalclaim').value as ClaimKind;
+    const e = makeEntry(fig, data.seed, claim, nameEl.value, noteEl.value, cfg);
+    deps.gallery.add(e);
+    nameEl.value = '';
+    noteEl.value = '';
+    q<HTMLElement>('.sbxgalmsg').textContent = `Saved “${e.name}” to the gallery: under the current setup the claim ${e.status === 'holds' ? 'holds' : 'fails'}. See the Gallery tab.`;
   });
 
   return {
     refresh: () => {
       dirty = true;
+      renderConstraints();
       render();
     },
     setFigure: (f) => setFigure(f),
     figure: () => Float64Array.from(fig),
+    note: (msg) => {
+      sysMsg.textContent = msg;
+    },
   };
 }
 

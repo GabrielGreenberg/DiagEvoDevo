@@ -49,7 +49,7 @@ export interface EnumerationPlan {
 const SIGNED = new Set(['projPar', 'projPerp']);
 
 /** Can this reading be negative? (Lengths, |run|/|rise| and distances cannot.) */
-function canBeNegative(c: Carrier): boolean {
+export function canBeNegative(c: Carrier): boolean {
   if (c.unitClass === 'angle') return true;
   const m = c.measurement;
   return m.part !== 'displacement' && SIGNED.has(m.reading);

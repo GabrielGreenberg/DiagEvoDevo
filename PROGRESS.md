@@ -10,6 +10,35 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 7: Sandbox constraints + counterexample gallery (2026-12-06)
+User asks: "fix certain constraints if i want (e.g. length=sales). these can be part of the process";
+a counterexample = "similar ranked to the bar chart, but intuitively worse — some additional parameter
+has to be considered".
+- `core/systems/constraints.ts`: a Constraint ties a reading to a role — values (scale free or a
+  fixed k), values reversed (only readings that can go negative), label order, or held still (level
+  free or fixed; degrees for angles). `constraintSpec` turns a set into an idealize spec (free scales
+  fitted from the figure when they point the right way, else the canonical scale);
+  `holdConstraints` = idealize with `freeze:false` (LM; ~13 ms near a feasible figure). Holding is
+  to within σ_eq (the agreement tolerance), not exact. Constraints never change scoring.
+- Projected Relax: `Session(..., opts.project)` projects the initial, restart and every post-Adam
+  figure; `CompetitorJob.constraints` wires it. 400 constrained steps ≈ unconstrained speed.
+- Sandbox: Constraints panel (add / "Use this figure's system" / clear / hold toggle; one per reading);
+  held after every drag, typed edit, Load and add, in the same undo step. Relax keeps them.
+- `core/gallery/gallery.ts`: entries = figure + data seed + claim (below / atLeast / same vs a
+  reference system, default bars) + note + status (holds / known-violation under Default).
+  `evaluateEntry` recombines raw terms under the current weights; a failed claim is diagnosed by
+  `learnWeights` on its margin rows: feasible in the weight ranges ⇒ TUNING (with the smallest
+  change), else MISSING TERM. Ties within `systems.gallery.noise` (1e-6; saved coordinates are
+  rounded to 1e-4, ~1e-7 in score) fail 'below' and pass 'atLeast'.
+- `core/gallery/entries.json` (repo claims, gated by gallery.test.ts on `npm run check`: a "holds"
+  claim that breaks fails the build; known violations are logged). 3 starter claims proposed by
+  Claude: spread bars ≈ bars (fails, missing term), centered horizontal bars below bars (fails,
+  tuning: frozenDof → 4e-5), fan converging on the right below bars (holds under Default; fails
+  under Neutral).
+- Gallery tab (before Library): cards with thumbnail, verdict, diagnosis, note; Open in Sandbox;
+  Remove (your own); Export your claims (JSON to merge into entries.json). Sandbox "Save to gallery".
+- `npm run gallery [-- --preset neutral | --file claims.json]` prints the verdicts.
+
 ### ✅ WORKBENCH step 6: every complete system + learned weight sets (2026-12-05)
 User asks: enumerate every complete system over the readings switched on ("I rarely use all
 readings, so the whole thing can be refined. Then they can be scored across datasets cleanly");
