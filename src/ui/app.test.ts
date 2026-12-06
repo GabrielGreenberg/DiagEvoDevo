@@ -31,6 +31,7 @@ import { TABS } from './tabs';
 import { allCarriers } from '../core/measurements/registry';
 import { REFERENCE_ID } from './reference';
 import { makeFakeSession, type FakeSession, type FakeSessionOptions } from './fixtures';
+import { REPO_GALLERY } from './galleryStore';
 import { clearResults, saveResult, listSerialized } from '../persistence/store';
 import { memoryArchive, type ArchiveStore } from '../persistence/archive';
 import {
@@ -1322,6 +1323,104 @@ describe('app: tabs and the sandbox (2026-12-04 workbench design)', () => {
     q<HTMLSelectElement>(root, '.sbxstart').value = 'recipe:dot-plot';
     q<HTMLButtonElement>(root, '.sbxload').click();
     expect(q<HTMLElement>(root, '.sbxsummary').textContent).toMatch(/(below|above) the bar chart, mostly from /);
+    root.remove();
+  });
+});
+
+describe('app: Sandbox constraints and the counterexample gallery (workbench step 7)', () => {
+  const tabBtn = (root: HTMLElement, id: string): HTMLButtonElement => q<HTMLButtonElement>(root, `[data-tab-btn="${id}"]`);
+  const items = (root: HTMLElement): string[] =>
+    [...root.querySelectorAll<HTMLElement>('.sbxconslist li')].map((li) => li.textContent!.replace('×', '').trim());
+  const coord = (root: HTMLElement, seg: number, k: number): HTMLInputElement =>
+    q<HTMLInputElement>(root, `input.sbxcoord[data-seg="${seg}"][data-k="${k}"]`);
+  const lowY = (root: HTMLElement, seg: number): number => Math.min(Number(coord(root, seg, 1).value), Number(coord(root, seg, 3).value));
+  const add = (root: HTMLElement, reading: string, role: string, val = ''): void => {
+    q<HTMLSelectElement>(root, '.sbxconsreading').value = reading;
+    q<HTMLSelectElement>(root, '.sbxconsrole').value = role;
+    q<HTMLInputElement>(root, '.sbxconsval').value = val;
+    q<HTMLButtonElement>(root, '.sbxconsaddbtn').click();
+  };
+  const edit = (root: HTMLElement, seg: number, k: number, v: number): void => {
+    const input = coord(root, seg, k);
+    input.value = String(v);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:gallery');
+  });
+
+  it('constraints: "use this figure\'s system" lists the bar chart\'s system; clear empties it; impossible roles are refused', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    expect(items(root)).toEqual(['none']);
+    q<HTMLButtonElement>(root, '.sbxconsfromsys').click();
+    const sys = items(root);
+    expect(sys.length).toBeGreaterThanOrEqual(3);
+    expect(sys.some((t) => /carries the values/.test(t))).toBe(true);
+    expect(sys.some((t) => /carries label order/.test(t))).toBe(true);
+    q<HTMLButtonElement>(root, '.sbxconsclear').click();
+    expect(items(root)).toEqual(['none']);
+    add(root, 'page.displacement.magnitude', 'values-reversed');
+    expect(items(root)).toEqual(['none']);
+    expect(q<HTMLElement>(root, '.sbxconsmsg').textContent).toMatch(/can't carry the values reversed/);
+    add(root, 'page.displacement.magnitude', 'values');
+    add(root, 'page.displacement.magnitude', 'values', '0.2'); // one constraint per reading: replaces
+    expect(items(root)).toHaveLength(1);
+    expect(items(root)[0]).toMatch(/length/i);
+    root.remove();
+  });
+
+  it('constraints are held after every edit while "hold" is on, and not when it is off', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    add(root, 'frame.lo.projPerp', 'still'); // every bar's lower end level (free level)
+    const level = lowY(root, 0);
+    const tol = config.bonuses.coincidence.sigmaEqLen / 2;
+    edit(root, 3, 1, Number(coord(root, 3, 1).value) + 30);
+    edit(root, 3, 3, Number(coord(root, 3, 3).value) + 30);
+    expect(Math.abs(lowY(root, 3) - lowY(root, 0))).toBeLessThan(tol);
+    expect(Math.abs(lowY(root, 0) - level)).toBeLessThan(30); // the correction is shared, not dumped on bar 0
+    q<HTMLInputElement>(root, '.sbxconshold').checked = false;
+    q<HTMLInputElement>(root, '.sbxconshold').dispatchEvent(new Event('change'));
+    const before = lowY(root, 5);
+    edit(root, 5, 1, Number(coord(root, 5, 1).value) + 40);
+    edit(root, 5, 3, Number(coord(root, 5, 3).value) + 40);
+    expect(lowY(root, 5)).toBeCloseTo(before + 40, 1);
+    root.remove();
+  });
+
+  it('the Gallery tab judges the repo claims; Save to gallery adds yours; Remove takes it out', () => {
+    const { root } = mount();
+    tabBtn(root, 'gallery').click();
+    const repoCards = root.querySelectorAll('.galcard').length;
+    expect(repoCards).toBe(REPO_GALLERY.length);
+    expect(q<HTMLElement>(root, '.galsummary').textContent).toMatch(new RegExp(`^${repoCards} claims: \\d+ holds?, \\d+ fails?`));
+    expect(root.querySelectorAll('.galremove').length).toBe(0); // repo claims are not removable here
+    expect(root.querySelectorAll('.galdiag.galmissing').length).toBeGreaterThan(0);
+    // the reference bars against themselves, claimed strictly worse: recorded, and failing
+    tabBtn(root, 'sandbox').click();
+    q<HTMLInputElement>(root, '.sbxgalname').value = 'Bars again';
+    q<HTMLSelectElement>(root, '.sbxgalclaim').value = 'below';
+    q<HTMLButtonElement>(root, '.sbxgalsave').click();
+    expect(q<HTMLElement>(root, '.sbxgalmsg').textContent).toMatch(/Saved “Bars again”.*fails/);
+    tabBtn(root, 'gallery').click();
+    expect(root.querySelectorAll('.galcard').length).toBe(repoCards + 1);
+    const mine = [...root.querySelectorAll<HTMLElement>('.galcard')].find((c) => /Bars again/.test(c.textContent!))!;
+    expect(mine.classList.contains('galbad')).toBe(true);
+    expect(JSON.parse(localStorage.getItem('diagram-evolver:gallery')!)).toHaveLength(1);
+    (mine.querySelector('.galremove') as HTMLButtonElement).click();
+    expect(root.querySelectorAll('.galcard').length).toBe(repoCards);
+    expect(JSON.parse(localStorage.getItem('diagram-evolver:gallery')!)).toHaveLength(0);
+    // re-judged under another setup: the fan holds under Default and fails under Neutral
+    const fails = (): number => root.querySelectorAll('.galcard.galbad').length;
+    const before = fails();
+    tabBtn(root, 'sandbox').click();
+    q<HTMLButtonElement>(root, '[data-preset="neutral"]').click();
+    tabBtn(root, 'gallery').click();
+    expect(root.querySelectorAll('.galcard').length).toBe(repoCards);
+    expect(fails()).toBe(before + 1);
     root.remove();
   });
 });

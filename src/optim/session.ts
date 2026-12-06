@@ -72,6 +72,13 @@ export interface SessionResult {
   configSnapshot: Config;
 }
 
+export interface SessionOptions {
+  /** Applied to every figure the session holds — each starting figure and each figure after an
+   *  optimizer step — so trajectories evolve ON a constraint set (projected gradient ascent; the
+   *  Sandbox's Relax with constraints held). The score itself is untouched. */
+  project?: (f: Figure) => Figure;
+}
+
 export class Session {
   readonly figureSeed: number;
   readonly dataSeed: number;
@@ -90,11 +97,13 @@ export class Session {
   private rng: Rng;
   private readonly frame: ReturnType<typeof frameFromConfig>;
   private readonly page: ReturnType<typeof pageFromConfig>;
+  private readonly project: ((f: Figure) => Figure) | null;
 
   /** `start` (optional) replaces the first slot's seeded figure: evolve FROM a given figure (the
    *  Sandbox's Relax, an idealized system token). Everything else — rng, restarts, anneal — is as
    *  for a seeded run, so a relaxed score means exactly what an evolved score means. */
-  constructor(figureSeed: number, dataSeed: number, cfg: Config = config, start?: Figure) {
+  constructor(figureSeed: number, dataSeed: number, cfg: Config = config, start?: Figure, opts: SessionOptions = {}) {
+    this.project = opts.project ?? null;
     this.figureSeed = figureSeed;
     this.dataSeed = dataSeed;
     this.cfg = cfg;
@@ -110,7 +119,7 @@ export class Session {
       init[0] = Float64Array.from(start);
     }
     this.slots = init.map((f, k) =>
-      newTrajectory(this.nextId++, k, 'initial', f),
+      newTrajectory(this.nextId++, k, 'initial', this.project ? this.project(f) : f),
     );
   }
 
@@ -192,7 +201,7 @@ export class Session {
         fig = randomFigure(this.rng, this.cfg);
         kind = 'restart-fresh';
       }
-      this.slots[t.slot] = newTrajectory(this.nextId++, t.slot, kind, fig);
+      this.slots[t.slot] = newTrajectory(this.nextId++, t.slot, kind, this.project ? this.project(fig) : fig);
     }
 
     // 2. Advance every ACTIVE trajectory by one inner step; finished slots are skipped.
@@ -206,6 +215,7 @@ export class Session {
       const stepCfg = this.annealCfg(t.steps);
       const gs = gradScore(t.figure, this.data, stepCfg, this.frame, this.page);
       t.figure = adamStep(t.figure, gs.grad, t.adam, stepCfg.adam);
+      if (this.project) t.figure = this.project(t.figure); // projected gradient: stay on the constraints
       t.steps += 1;
       t.exact = null;
       if (pushScore(t.conv, gs.score, convCfg)) {
