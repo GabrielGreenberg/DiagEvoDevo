@@ -659,6 +659,60 @@ export const config = {
     direction: [1, 0] as [number, number], // ∥ page in v1 (so run/rise/tilt coincide)
   },
 
+  // ── Representational systems (core/systems; design doc 2026-12-04) ──────────────
+  // How a figure's system is READ OFF its breakdown (core/systems/extract.ts). These thresholds
+  // are the "simplify" knob: higher carryQ / lower quietSalience keep fewer, cleaner terms.
+  systems: {
+    carryQ: 0.8, // a reading CARRIES a relation when its cell q ≥ this
+    leadQ: 0.3, // …and a relation's BEST reading carries down to this (the encoding is never zeroed with the noise)
+    strengthF: 0.9, // a ladder rung counts as passed when its fidelity f ≥ this
+    quietSalience: 0.1, // a non-carrying reading is CONSTANT when its salience ≤ this (else free)
+    // Identity grouping tolerance (RMS difference) — reuses the agreement bonus's "same number"
+    // tolerances (bonuses.coincidence.sigmaEqLen / sigmaEqAngle) so the two notions of
+    // "returns the same numbers" can never drift apart.
+    // The system CENSUS (core/systems/census.ts; Systems tab "Compare across datasets",
+    // `npm run census`): random data seeds per comparison (seeds 1..N).
+    censusDatasets: 50,
+    // IDEALIZE / REDRAW (core/systems/idealize.ts): the general solver that draws a system for any
+    // dataset by moving a template figure (the system's source figure) as little as possible until
+    // every correspondence holds exactly (at its fitted scale), every constant holds, and every
+    // FREE reading is frozen at its template mean. Residuals are in "same number" units (the
+    // agreement bonus's σ_eq), so 1 = one tolerance off.
+    solver: {
+      iterations: 80, // Levenberg–Marquardt iterations (upper bound; stops early at tol)
+      tol: 1e-9, // stop when the relative loss improvement falls below this
+      lambda0: 1e-3, // initial LM damping (adapted ×/÷ 10 per rejected/accepted step)
+      fdStep: 1e-4, // finite-difference step for the Jacobian, page units
+      freezeWeight: 1, // weight of each "free reading held still" term (phase 2)
+      ordGap: 2, // an ordinal correspondence's consecutive items must differ by ≥ this × the legibility spread floor
+      priority: 1e4, // phase 2: the system's own terms outweigh freezing by this factor (≈ lexicographic)
+      anchorWeight: 1e-3, // weight of "stay near the template" per coordinate (resolves leftover freedom)
+    },
+    // ENUMERATION (core/systems/enumerate.ts; Systems tab "Every complete system", `npm run
+    // enumerate`): every assignment of roles to 4 independent switched-on readings, drawn by the
+    // solver. Canonical scales make specs differ only in WHICH reading plays WHICH role. These knobs
+    // decide which systems are found, not what a system scores, so they stay out of the score
+    // database's signature.
+    enumerate: {
+      valueFill: 0.8, // carried values (ratio): the largest datum reaches this fraction of the page's half-extent
+      orderFill: 0.9, // carried order: the levels span this fraction of the half-extent
+      angleMargin: 0.05, // carried values on an angle (interval): keep this fraction of the range off the wrap
+      templates: [1, 2], // generic random figures (seeds) the solver starts from; first that fits wins
+      keep: 400, // distinct systems stored per run (the best on the reference dataset)
+      show: 24, // systems shown on the Systems tab
+      sample: 1000, // default number of specs an in-browser run tries (an even sample of the plan)
+      secondsPerSpec: 0.11, // measured cost of one spec on one core (for the time estimate shown)
+    },
+    // WEIGHT SWEEP (core/systems/sweep.ts; Systems tab "Learn a weight set"): the linear weights
+    // under which a chosen system wins by the widest margin, from the score database. Learning
+    // knobs, not scoring ones: kept out of the score database's signature.
+    sweep: {
+      margin: 0.005, // the chosen system must beat every rival on every dataset by at least this
+      stages: [1, 10, 100, 1000, 10000], // penalty continuation (each stage warm-starts the next)
+      iterations: 300, // projected-gradient steps per stage (each is cheap: rows × weights)
+    },
+  },
+
   // ── GUI / render loop ─────────────────────────────────────────────────────
   stepsPerFrame: 4, // inner optimizer steps per animation frame (comprehensive score is ~10× heavier)
 
@@ -669,8 +723,9 @@ export const config = {
     // so it can be compared against the evolved trajectories on any run. Display-only benchmark —
     // never steps, never Saved, never the ★ best. Set false to hide the cell entirely.
     showReferenceBars: true,
-    // Where the reference chart's first bar (A) stands: 'origin' slides the page golden right so A
-    // sits on the frame origin (user request 2026-12-04); 'page' is the original left-pad layout.
+    // Where the reference chart's first bar (A) stands: 'origin' puts A on the frame origin and
+    // squeezes the spacing so every bar stays on the page (user decisions 2026-12-04); 'page' is
+    // the original left-pad layout spanning the whole page width.
     referenceAnchor: 'origin' as 'page' | 'origin',
     // The run LIBRARY panel (persistence/archive): rows rendered before the "showing X of Y —
     // refine filters" note. Each visible row paints a thumbnail canvas, so this bounds render

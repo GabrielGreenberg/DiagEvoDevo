@@ -1,0 +1,346 @@
+// src/core/systems/enumerate.ts
+//
+// ENUMERATE COMPLETE SYSTEMS (thread 2026-12-05, "level 3"; Gabriel: "I rarely use all readings,
+// so the whole thing can be refined. Then they can be scored across datasets cleanly").
+//
+// A segment has 4 degrees of freedom, so a COMPLETE system fixes 4 functionally independent readings
+// per segment; everything else follows (is entailed). A spec is therefore:
+//   • a set of 4 readings, drawn from the readings switched ON, independent at generic segments
+//     (the per-segment Jacobian has rank 4);
+//   • a role for each: held still (level free), carries label order, or carries values (same way
+//     round or reversed), and both relations must be carried somewhere.
+// Strength is the strongest the reading's scale type allows (ratio for lengths/positions, interval
+// for angles; order is ordinal by the data), and scales are canonical (values fill 80% of the page's
+// half-extent, order spans 90%), so specs differ only in WHICH readings play WHICH role.
+// Reductions that lose nothing: order runs one way only (reversal is a mirror image of the same
+// kind), and a reading that cannot be negative (a length, |run|, a distance) is never asked to
+// carry values reversed.
+//
+// Each spec is drawn by the general solver from generic templates (no bar chart in the starting
+// point), kept if every constraint holds within tolerance, read back by the extractor, and deduped
+// by system key. The census then scores the distinct systems across datasets.
+
+import type { Config } from '../../config';
+import { seedToDataSet, type DataSet } from '../data';
+import type { Figure } from '../figure';
+import { frameFromConfig, pageFromConfig } from '../frame';
+import { carriers, type Carrier } from '../measurements/registry';
+import { randomFigure } from '../recipes';
+import { extractParts } from './extract';
+import { idealize } from './idealize';
+import { systemKey, systemLabel, type SystemDefinition } from './define';
+import type { ConstantReading, Correspondence } from './system';
+
+export type Role = 'still' | 'order' | 'values' | 'values-reversed';
+
+export interface Spec {
+  readings: string[];
+  roles: Role[];
+}
+
+export interface EnumerationPlan {
+  readings: Carrier[];
+  /** Independent 4-sets (indices into readings). */
+  sets: number[][];
+  /** Total specs over all sets (after the lossless reductions). */
+  specCount: number;
+}
+
+const SIGNED = new Set(['projPar', 'projPerp']);
+
+/** Can this reading be negative? (Lengths, |run|/|rise| and distances cannot.) */
+function canBeNegative(c: Carrier): boolean {
+  if (c.unitClass === 'angle') return true;
+  const m = c.measurement;
+  return m.part !== 'displacement' && SIGNED.has(m.reading);
+}
+
+function rolesFor(c: Carrier): Role[] {
+  return canBeNegative(c) ? ['still', 'order', 'values', 'values-reversed'] : ['still', 'order', 'values'];
+}
+
+function rank4(rows: number[][]): number {
+  const m = rows.map((r) => r.slice());
+  let rk = 0;
+  for (let col = 0; col < 4 && rk < m.length; col++) {
+    let piv = rk;
+    for (let i = rk; i < m.length; i++) if (Math.abs(m[i]![col]!) > Math.abs(m[piv]![col]!)) piv = i;
+    if (Math.abs(m[piv]![col]!) < 1e-6) continue;
+    [m[rk], m[piv]] = [m[piv]!, m[rk]!];
+    for (let i = 0; i < m.length; i++) {
+      if (i === rk) continue;
+      const f = m[i]![col]! / m[rk]![col]!;
+      for (let j = 0; j < 4; j++) m[i]![j] = m[i]![j]! - f * m[rk]![j]!;
+    }
+    rk++;
+  }
+  return rk;
+}
+
+/** Per-segment Jacobian of every reading (item 0) w.r.t. segment 0's 4 coordinates. */
+function segmentJacobian(fig: Figure, cs: readonly Carrier[], cfg: Config): number[][] {
+  const frame = frameFromConfig(cfg);
+  const page = pageFromConfig(cfg);
+  const h = 1e-5;
+  return cs.map((c) =>
+    [0, 1, 2, 3].map((p) => {
+      const a = Float64Array.from(fig);
+      const b = Float64Array.from(fig);
+      a[p] = a[p]! + h;
+      b[p] = b[p]! - h;
+      return (c.measurement.extract(a, frame, page)[0]! - c.measurement.extract(b, frame, page)[0]!) / (2 * h);
+    }),
+  );
+}
+
+/** The independent 4-sets over the readings switched on, and how many specs they give. */
+export function enumerationPlan(cfg: Config): EnumerationPlan {
+  const cs = carriers(cfg);
+  // generic segments: three seeded random figures (independence must hold at all three)
+  const J = [11, 12, 13].map((s) => segmentJacobian(randomFigure(s, cfg), cs, cfg));
+  const sets: number[][] = [];
+  const n = cs.length;
+  for (let a = 0; a < n; a++)
+    for (let b = a + 1; b < n; b++)
+      for (let c = b + 1; c < n; c++)
+        for (let d = c + 1; d < n; d++) if (J.every((j) => rank4([j[a]!, j[b]!, j[c]!, j[d]!]) === 4)) sets.push([a, b, c, d]);
+  let specCount = 0;
+  for (const set of sets) specCount += countComplete(set.map((i) => rolesFor(cs[i]!)));
+  return { readings: cs, sets, specCount };
+}
+
+/** Role assignments carrying BOTH relations, counted without listing them. */
+function countComplete(options: Role[][]): number {
+  const all = options.reduce((a, o) => a * o.length, 1);
+  const noOrder = options.reduce((a, o) => a * o.filter((r) => r !== 'order').length, 1);
+  const noValues = options.reduce((a, o) => a * o.filter((r) => !r.startsWith('values')).length, 1);
+  const neither = options.reduce((a, o) => a * o.filter((r) => r === 'still').length, 1);
+  return all - noOrder - noValues + neither;
+}
+
+/** Every spec of the plan, in a fixed order (so shards and resumption are deterministic). */
+export function* specs(plan: EnumerationPlan): Generator<Spec, void, void> {
+  for (const set of plan.sets) {
+    const opts = set.map((i) => rolesFor(plan.readings[i]!));
+    const idx = [0, 0, 0, 0];
+    for (;;) {
+      const roles = idx.map((k, j) => opts[j]![k]!);
+      if (roles.includes('order') && roles.some((r) => r.startsWith('values')))
+        yield { readings: set.map((i) => plan.readings[i]!.id), roles };
+      let j = 3;
+      while (j >= 0 && ++idx[j]! === opts[j]!.length) idx[j--] = 0;
+      if (j < 0) break;
+    }
+  }
+}
+
+/** The system parts a spec stands for, with canonical scales fitted to `data`. */
+export function specParts(spec: Spec, data: DataSet, cfg: Config): { correspondences: Correspondence[]; constants: ConstantReading[]; free: string[] } {
+  const byId = new Map(carriers(cfg).map((c) => [c.id, c]));
+  const half = Math.min(cfg.pageBounds.x1 - cfg.pageBounds.x0, cfg.pageBounds.y1 - cfg.pageBounds.y0) / 2;
+  const vals = Array.from(data.values);
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const E = cfg.systems.enumerate;
+  const correspondences: Correspondence[] = [];
+  const constants: ConstantReading[] = [];
+  spec.readings.forEach((id, i) => {
+    const c = byId.get(id);
+    const role = spec.roles[i]!;
+    if (!c) return;
+    const angle = c.unitClass === 'angle';
+    const span = angle ? (c.measurement.angleKind === 'axial' ? Math.PI : Math.PI / 2) : E.orderFill * half;
+    if (role === 'still') {
+      constants.push({ readings: [id] });
+    } else if (role === 'order') {
+      const levels = Array.from({ length: vals.length }, (_, k) => (k / (vals.length - 1)) * span);
+      correspondences.push({
+        relation: 'order',
+        readings: [id],
+        strength: 'ord',
+        direction: 1,
+        quality: 1,
+        scale: { slope: span / (vals.length - 1), intercept: 0, lo: 0, hi: vals.length - 1, levels },
+      });
+    } else {
+      const dir: 1 | -1 = role === 'values' ? 1 : -1;
+      if (angle) {
+        // interval: the values span the angle range (a small margin off the wrap)
+        const a = E.angleMargin * span;
+        const b = span;
+        const slope = (dir * (b - a)) / (hi - lo);
+        correspondences.push({ relation: 'sales', readings: [id], strength: 'int', direction: dir, quality: 1, scale: { slope, intercept: (dir > 0 ? a : b) - slope * lo, lo, hi } });
+      } else {
+        correspondences.push({ relation: 'sales', readings: [id], strength: 'ratio', direction: dir, quality: 1, scale: { slope: (dir * E.valueFill * half) / hi, intercept: 0, lo, hi } });
+      }
+    }
+  });
+  return { correspondences, constants, free: [] };
+}
+
+export interface SpecResult {
+  spec: Spec;
+  feasible: boolean;
+  /** Worst hard-constraint residual (σ_eq units). */
+  worst: number;
+  figure: Figure;
+  /** Template seed that drew it. */
+  template: number;
+}
+
+/** Draw a spec from generic templates (stop at the first that satisfies it). */
+export function realizeSpec(spec: Spec, data: DataSet, cfg: Config, templates: readonly number[] = cfg.systems.enumerate.templates): SpecResult {
+  const parts = specParts(spec, data, cfg);
+  let best: SpecResult | null = null;
+  for (const t of templates) {
+    const res = idealize(parts, data, cfg, randomFigure(t, cfg), { freeze: false });
+    const worst = Math.max(0, ...res.residuals.filter((x) => x.role === 'carries' || x.role === 'constant').map((x) => x.rms));
+    if (!best || worst < best.worst) best = { spec, feasible: worst <= 1, worst, figure: res.figure, template: t };
+    if (best.feasible) break;
+  }
+  return best!;
+}
+
+/** One distinct system found by the enumeration (the best-scoring spec that reads back as it). */
+export interface FoundSystem {
+  key: string;
+  label: string;
+  spec: Spec;
+  template: number;
+  figure: number[];
+  /** Score on the reference dataset. */
+  total: number;
+  /** How many feasible specs read back as this system. */
+  specs: number;
+}
+
+export interface EnumerationReport {
+  /** The reference dataset every spec was drawn for. */
+  dataSeed: number;
+  /** The readings that were switched on (the plan's reading ids, in order). */
+  readings: string[];
+  /** Specs in the whole plan (a shard or a limited run tries fewer). */
+  specCount: number;
+  specsTried: number;
+  feasible: number;
+  systems: FoundSystem[];
+}
+
+/**
+ * Run the enumeration on `data` (the reference dataset), yielding progress. `shard`/`of` split the
+ * spec list (spec index mod `of` = `shard`) for parallel runs; merge reports with mergeReports.
+ */
+export function* enumerateSteps(
+  cfg: Config,
+  data: DataSet,
+  opts: { shard?: number; of?: number; limit?: number } = {},
+): Generator<{ done: number; total: number }, EnumerationReport, void> {
+  const plan = enumerationPlan(cfg);
+  const of = Math.max(1, opts.of ?? 1);
+  const shard = opts.shard ?? 0;
+  const total = Math.min(opts.limit ?? Infinity, Math.ceil((plan.specCount - shard) / of));
+  const found = new Map<string, FoundSystem>();
+  let i = -1;
+  let done = 0;
+  let feasible = 0;
+  for (const spec of specs(plan)) {
+    if (++i % of !== shard) continue;
+    if (done >= total) break;
+    const r = realizeSpec(spec, data, cfg);
+    done++;
+    if (r.feasible) {
+      feasible++;
+      const ex = extractParts(r.figure, data, cfg);
+      const key = systemKey(ex);
+      const t = ex.breakdown.total;
+      const prev = found.get(key);
+      if (!prev) found.set(key, { key, label: systemLabel(ex, cfg), spec, template: r.template, figure: Array.from(r.figure), total: t, specs: 1 });
+      else {
+        prev.specs++;
+        if (t > prev.total) Object.assign(prev, { spec, template: r.template, figure: Array.from(r.figure), total: t, label: systemLabel(ex, cfg) });
+      }
+    }
+    yield { done, total };
+  }
+  return {
+    dataSeed: data.seed,
+    readings: plan.readings.map((c) => c.id),
+    specCount: plan.specCount,
+    specsTried: done,
+    feasible,
+    systems: [...found.values()].sort((a, b) => b.total - a.total),
+  };
+}
+
+/** Merge shard reports (all from the same plan and reference dataset). */
+export function mergeReports(reports: readonly EnumerationReport[]): EnumerationReport {
+  if (reports.length === 0) throw new Error('mergeReports: nothing to merge');
+  const r0 = reports[0]!;
+  for (const r of reports)
+    if (r.dataSeed !== r0.dataSeed || r.readings.join() !== r0.readings.join())
+      throw new Error('mergeReports: reports come from different plans or datasets');
+  const found = new Map<string, FoundSystem>();
+  for (const r of reports)
+    for (const s of r.systems) {
+      const prev = found.get(s.key);
+      if (!prev) found.set(s.key, { ...s });
+      else {
+        const n = prev.specs + s.specs;
+        if (s.total > prev.total) Object.assign(prev, s);
+        prev.specs = n;
+      }
+    }
+  return {
+    dataSeed: r0.dataSeed,
+    readings: r0.readings,
+    specCount: r0.specCount,
+    specsTried: reports.reduce((a, r) => a + r.specsTried, 0),
+    feasible: reports.reduce((a, r) => a + r.feasible, 0),
+    systems: [...found.values()].sort((a, b) => b.total - a.total),
+  };
+}
+
+/**
+ * A found system as a library DEFINITION — the same object a system saved from the Sandbox is — so
+ * it enters the Systems tab, the census and the score database on exactly the same footing. Its
+ * parts are the spec's (scales fitted to the reference dataset), and because the system is complete
+ * every other switched-on reading is ENTAILED: it varies only as the four chosen readings make it.
+ * The id is a function of the system key, so adding the same system twice replaces, never duplicates.
+ */
+export function foundDefinition(f: FoundSystem, rep: Pick<EnumerationReport, 'dataSeed' | 'readings'>, cfg: Config, now = Date.now()): SystemDefinition {
+  const data = seedToDataSet(rep.dataSeed);
+  const parts = specParts(f.spec, data, cfg);
+  const inSpec = new Set(f.spec.readings);
+  return {
+    id: `enum-${hashKey(f.key)}`,
+    name: f.label,
+    note: `Found by enumeration: ${f.spec.readings.map((id, i) => `${labelOf(id, cfg)} ${ROLE_WORDS[f.spec.roles[i]!]}`).join(', ')}.`,
+    figure: f.figure.slice(),
+    dataSeed: rep.dataSeed,
+    parts: { ...parts, entailed: rep.readings.filter((id) => !inSpec.has(id)) },
+    createdAt: now,
+  };
+}
+
+const ROLE_WORDS: Record<Role, string> = {
+  still: 'held still',
+  order: 'carries label order',
+  values: 'carries values',
+  'values-reversed': 'carries values reversed',
+};
+
+const labelOf = (id: string, cfg: Config): string => carriers(cfg).find((c) => c.id === id)?.label ?? id;
+
+/** A report trimmed for storage: the best `keep` systems, coordinates rounded to 1e-4 page units. */
+export function compactReport(rep: EnumerationReport, keep: number): EnumerationReport {
+  return {
+    ...rep,
+    systems: rep.systems.slice(0, keep).map((s) => ({ ...s, figure: s.figure.map((x) => Math.round(x * 1e4) / 1e4) })),
+  };
+}
+
+function hashKey(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}

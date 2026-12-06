@@ -19,10 +19,15 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { startApp } from './app';
 import { config, type Config } from '../config';
+import { enumerationPlan } from '../core/systems/enumerate';
+import { loadUserSystems } from '../persistence/systems';
 import { seedToDataSet } from '../core/data';
 import { seedToFigure } from '../core/figure';
 import { pageGoldenBarChart } from '../core/fixtures';
 import { scoreExact } from '../core/score';
+import { applyScoringValues, SCORING_PRESETS } from '../scoringOptions';
+import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
+import { TABS } from './tabs';
 import { allCarriers } from '../core/measurements/registry';
 import { REFERENCE_ID } from './reference';
 import { makeFakeSession, type FakeSession, type FakeSessionOptions } from './fixtures';
@@ -1223,5 +1228,603 @@ describe('app: optimizer selection (basin hop as a next-session factory switch)'
     (first.root.querySelector('.chip[data-om="basinhop"]') as HTMLElement).click();
     const second = mountWithHopSpy(); // fresh app, same storage
     expect(second.hopCalls.length).toBe(1); // initial session already uses the hop factory
+  });
+});
+
+describe('app: tabs and the sandbox (2026-12-04 workbench design)', () => {
+  const tabBtn = (root: HTMLElement, id: string): HTMLButtonElement =>
+    q<HTMLButtonElement>(root, `[data-tab-btn="${id}"]`);
+  const section = (root: HTMLElement, id: string): HTMLElement => q<HTMLElement>(root, `main[data-tab="${id}"]`);
+  const sandboxTotal = (root: HTMLElement): string =>
+    q<HTMLElement>(root, '.sbxterms tr[data-key="total"] td.num').textContent!;
+
+  beforeEach(() => history.replaceState(null, '', '#'));
+
+  it('renders one tab per registry entry; Evolve is shown by default and the others hidden', () => {
+    const { root } = mount();
+    expect([...root.querySelectorAll<HTMLElement>('[data-tab-btn]')].map((b) => b.dataset.tabBtn)).toEqual(
+      TABS.map((t) => t.id),
+    );
+    expect(section(root, 'evolve').hidden).toBe(false);
+    for (const t of TABS.slice(1)) expect(section(root, t.id).hidden).toBe(true);
+    expect(tabBtn(root, 'evolve').classList.contains('active')).toBe(true);
+    root.remove();
+  });
+
+  it('switching shows exactly one tab, records it in the URL hash, and a fresh mount restores it', () => {
+    const { root } = mount();
+    tabBtn(root, 'library').click();
+    expect(section(root, 'library').hidden).toBe(false);
+    expect(section(root, 'evolve').hidden).toBe(true);
+    expect(location.hash).toBe('#library');
+    root.remove();
+    const again = mount(); // "reload"
+    expect(section(again.root, 'library').hidden).toBe(false);
+    again.root.remove();
+  });
+
+  it('the ONE scoring panel moves to the sandbox and back (same element, never cloned)', () => {
+    const { root } = mount();
+    const panel = q<HTMLElement>(root, '#scoringpanel');
+    expect(section(root, 'evolve').contains(panel)).toBe(true);
+    tabBtn(root, 'sandbox').click();
+    expect(section(root, 'sandbox').contains(panel)).toBe(true);
+    expect(root.querySelectorAll('#scoringpanel').length).toBe(1);
+    tabBtn(root, 'evolve').click();
+    expect(section(root, 'evolve').contains(panel)).toBe(true);
+    expect(q<HTMLElement>(root, '#scoringpanel')).toBe(panel);
+    root.remove();
+  });
+
+  it('the sandbox starts from the reference bars and reads level with them', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    expect(q<HTMLElement>(root, '.sbxsummary').textContent).toBe('Level with the bar chart.');
+    expect(q<HTMLElement>(root, '.sbxterms tr[data-key="total"] td:last-child').textContent).toBe('+0.000');
+    root.remove();
+  });
+
+  it('a scoring preset change re-scores the sandbox immediately (pending setup, no new run needed)', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    const before = sandboxTotal(root);
+    q<HTMLButtonElement>(root, '[data-preset="neutral"]').click();
+    const after = sandboxTotal(root);
+    expect(after).not.toBe(before);
+    // and the sandbox's number is the exact score of the bars under the NEUTRAL setup
+    const neutral = applyScoringValues(config, SCORING_PRESETS.find((p) => p.id === 'neutral')!.values);
+    const d = seedToDataSet(config.seeds.data);
+    const want = scoreExact(pageGoldenBarChart(d, neutral, 1, neutral.ui.referenceAnchor), d, neutral).total;
+    expect(after).toBe(`+${want.toFixed(3)}`);
+    root.remove();
+  });
+
+  it('a typed coordinate re-scores; a non-number is ignored (no NaN reaches the score)', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    const before = sandboxTotal(root);
+    const input = q<HTMLInputElement>(root, 'input.sbxcoord[data-seg="3"][data-k="3"]');
+    input.value = 'abc';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(sandboxTotal(root)).toBe(before);
+    input.value = '5';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(sandboxTotal(root)).not.toBe(before);
+    expect(sandboxTotal(root)).not.toMatch(/NaN/);
+    q<HTMLButtonElement>(root, '.sbxundo').click();
+    expect(sandboxTotal(root)).toBe(before);
+    root.remove();
+  });
+
+  it('"Load" swaps in a rival recipe and the comparison names a term', () => {
+    const { root } = mount();
+    tabBtn(root, 'sandbox').click();
+    q<HTMLSelectElement>(root, '.sbxstart').value = 'recipe:dot-plot';
+    q<HTMLButtonElement>(root, '.sbxload').click();
+    expect(q<HTMLElement>(root, '.sbxsummary').textContent).toMatch(/(below|above) the bar chart, mostly from /);
+    root.remove();
+  });
+});
+
+describe('app: the Systems tab (cards + census)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+
+  it('shows one card per built-in system, each stating what it carries', () => {
+    const { root } = mount();
+    open(root);
+    const cards = [...root.querySelectorAll<HTMLElement>('.syscard')];
+    expect(cards.length).toBe(BUILTIN_SYSTEMS.length);
+    const bars = cards.find((c) => c.dataset.id === 'bars')!;
+    expect(bars.textContent).toMatch(/values → length/);
+    expect(bars.textContent).toMatch(/tilt held vertical/);
+    root.remove();
+  });
+
+  it('a reading switched off disappears from every card (cards follow the readings in use)', () => {
+    const { root } = mount();
+    open(root);
+    expect(q<HTMLElement>(root, '.syscard[data-id="bars"]').textContent).toMatch(/fr·near dist/);
+    // switch the reading off through the Readings strip (the same control the user uses)
+    q<HTMLButtonElement>(root, '[data-tab-btn="evolve"]').click();
+    const chip = q<HTMLButtonElement>(root, '#readingspanel [data-cid="frame.lo.magnitude"]');
+    chip.click();
+    open(root);
+    for (const card of root.querySelectorAll<HTMLElement>('.syscard')) expect(card.textContent).not.toMatch(/fr·near dist/);
+    root.remove();
+  });
+
+  it('Compare across datasets produces a ranking whose win rates are percentages of the run', async () => {
+    const { root } = mount();
+    open(root);
+    q<HTMLInputElement>(root, '.sysn').value = '3';
+    q<HTMLButtonElement>(root, '.sysrun').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysresult').textContent).toMatch(/Ranking/), { timeout: 10000 });
+    const rows = [...root.querySelectorAll<HTMLElement>('.sysresult table')[0]!.querySelectorAll<HTMLElement>('tbody tr')];
+    expect(rows.length).toBe(BUILTIN_SYSTEMS.length);
+    const wins = rows.map((r) => Number(r.lastElementChild!.textContent!.replace('%', '')));
+    expect(wins.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(99);
+    expect(wins.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(101);
+    root.remove();
+  });
+
+  it('refuses a comparison whose baseline is unticked (no silent wrong report)', () => {
+    const { root } = mount();
+    open(root);
+    const box = q<HTMLInputElement>(root, '.syspick[data-id="bars"]');
+    box.checked = false;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    q<HTMLButtonElement>(root, '.sysrun').click();
+    expect(q<HTMLElement>(root, '.sysprogress').textContent).toMatch(/Tick the system/);
+    expect(q<HTMLElement>(root, '.sysresult').textContent).toBe('');
+    root.remove();
+  });
+
+  it('"Open in Sandbox" carries the system figure over and switches tab', () => {
+    const { root } = mount();
+    open(root);
+    q<HTMLButtonElement>(root, '.sysopen[data-id="dot-plot"]').click();
+    expect(q<HTMLElement>(root, 'main[data-tab="sandbox"]').hidden).toBe(false);
+    expect(q<HTMLElement>(root, '.sbxsummary').textContent).toMatch(/below the bar chart/);
+    root.remove();
+  });
+});
+
+describe('app: the Competition tab', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:competition');
+    localStorage.removeItem('diagram-evolver:systems');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="competition"]').click();
+  const setv = (root: HTMLElement, sel: string, v: string): void => {
+    q<HTMLInputElement>(root, sel).value = v;
+  };
+
+  it('runs competitors, keeps only the top N sorted by score, and survives a reload', async () => {
+    const { root } = mount();
+    open(root);
+    setv(root, '.cmpruns', '3');
+    setv(root, '.cmpkeep', '2');
+    setv(root, '.cmpsteps', '10');
+    setv(root, '.cmppar', '2');
+    q<HTMLButtonElement>(root, '.cmpstart').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/Finished/), { timeout: 60000, interval: 100 });
+    const scores = [...root.querySelectorAll<HTMLElement>('.cmptile:not(.running) .cmpscore')].map((el) => Number(el.textContent));
+    expect(scores.length).toBe(2);
+    expect(scores[0]!).toBeGreaterThanOrEqual(scores[1]!);
+    expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/3 finished/);
+    root.remove();
+    const again = mount();
+    open(again.root);
+    expect(again.root.querySelectorAll('.cmptile').length).toBe(2);
+    again.root.remove();
+  }, 90000);
+
+  it('a changed scoring setup starts a NEW competition instead of ranking across objectives', async () => {
+    const { root } = mount();
+    open(root);
+    setv(root, '.cmpruns', '1');
+    setv(root, '.cmpsteps', '10');
+    q<HTMLButtonElement>(root, '.cmpstart').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/Finished/), { timeout: 60000, interval: 100 });
+    q<HTMLButtonElement>(root, '[data-tab-btn="evolve"]').click();
+    q<HTMLButtonElement>(root, '[data-preset="neutral"]').click();
+    open(root);
+    expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/scoring setup has changed/);
+    q<HTMLButtonElement>(root, '.cmpstart').click();
+    expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/new competition/);
+    q<HTMLButtonElement>(root, '.cmpstop').click();
+    root.remove();
+  }, 90000);
+});
+
+describe('app: systems from figures (read, idealize, relax, save)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+    localStorage.removeItem('diagram-evolver:competition');
+  });
+  const tab = (root: HTMLElement, id: string): void => q<HTMLButtonElement>(root, `[data-tab-btn="${id}"]`).click();
+  const loadStart = (root: HTMLElement, value: string): void => {
+    q<HTMLSelectElement>(root, '.sbxstart').value = value;
+    q<HTMLButtonElement>(root, '.sbxload').click();
+  };
+  const total = (root: HTMLElement): number =>
+    Number(q<HTMLElement>(root, '.sbxterms tr[data-key="total"] td.num').textContent!.replace('−', '-'));
+
+  it("the Sandbox states the figure's system live (bars: values → length, tilt held vertical)", () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:bars');
+    const txt = q<HTMLElement>(root, '.sbxsyslist').textContent!;
+    expect(txt).toMatch(/values → length/);
+    expect(txt).toMatch(/held vertical/);
+    root.remove();
+  });
+
+  it('Idealize cleans a jittered figure (score goes up) and Undo brings the jitter back', () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:bars');
+    // jitter every coordinate through the coordinate table (the user's own control)
+    const inputs = [...root.querySelectorAll<HTMLInputElement>('input.sbxcoord')];
+    inputs.forEach((inp, i) => {
+      inp.value = String(Number(inp.value) + ((i * 7919) % 11) - 5);
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const noisy = total(root);
+    q<HTMLButtonElement>(root, '.sbxideal').click();
+    expect(q<HTMLElement>(root, '.sbxsysmsg').textContent).toMatch(/Idealized: score/);
+    expect(total(root)).toBeGreaterThan(noisy);
+    q<HTMLButtonElement>(root, '.sbxundo').click();
+    expect(total(root)).toBeCloseTo(noisy, 6);
+    root.remove();
+  });
+
+  it('Idealize refuses a figure with no system instead of collapsing it', () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    for (const inp of root.querySelectorAll<HTMLInputElement>('input.sbxcoord')) {
+      inp.value = '0';
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    q<HTMLButtonElement>(root, '.sbxideal').click();
+    expect(q<HTMLElement>(root, '.sbxsysmsg').textContent).toMatch(/Nothing to idealize/);
+    root.remove();
+  });
+
+  it('Relax evolves from the figure and reports the new score', async () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:spokes');
+    q<HTMLInputElement>(root, '.sbxrelaxn').value = '20';
+    q<HTMLButtonElement>(root, '.sbxrelax').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sbxsysmsg').textContent).toMatch(/Relaxed for \d+ steps/), { timeout: 60000, interval: 50 });
+    expect(q<HTMLButtonElement>(root, '.sbxrelax').textContent).toBe('Relax');
+    root.remove();
+  }, 90000);
+
+  it('Add to Systems puts a card on the Systems tab, it survives a reload, and Remove deletes it', () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:dot-plot');
+    q<HTMLInputElement>(root, '.sbxsysname').value = 'my dots';
+    q<HTMLButtonElement>(root, '.sbxaddsys').click();
+    expect(q<HTMLElement>(root, '.sbxsysmsg').textContent).toMatch(/Added “my dots”/);
+    tab(root, 'systems');
+    const card = [...root.querySelectorAll<HTMLElement>('.syscard')].find((c) => c.textContent!.includes('my dots'))!;
+    expect(card).toBeDefined();
+    expect(card.textContent).toMatch(/yours/);
+    expect(card.textContent).toMatch(/values → /);
+    expect(root.querySelectorAll('.syscard').length).toBe(BUILTIN_SYSTEMS.length + 1);
+    // it can be the comparison baseline
+    expect([...q<HTMLSelectElement>(root, '.sysbase').options].some((o) => o.textContent === 'my dots')).toBe(true);
+    root.remove();
+    const again = mount();
+    tab(again.root, 'systems');
+    expect(again.root.querySelectorAll('.syscard').length).toBe(BUILTIN_SYSTEMS.length + 1);
+    q<HTMLButtonElement>(again.root, '.sysremove').click();
+    expect(again.root.querySelectorAll('.syscard').length).toBe(BUILTIN_SYSTEMS.length);
+    again.root.remove();
+  });
+
+  it('a saved system joins the census: redrawn per dataset, ranked with the built-ins', async () => {
+    const { root } = mount();
+    tab(root, 'sandbox');
+    loadStart(root, 'recipe:bars');
+    q<HTMLInputElement>(root, '.sbxsysname').value = 'bars again';
+    q<HTMLButtonElement>(root, '.sbxaddsys').click();
+    tab(root, 'systems');
+    q<HTMLInputElement>(root, '.sysn').value = '2';
+    q<HTMLButtonElement>(root, '.sysrun').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysresult').textContent).toMatch(/Ranking/), { timeout: 30000 });
+    const names = [...root.querySelectorAll<HTMLElement>('.sysresult table')[0]!.querySelectorAll('tbody tr td:first-child')].map((td) => td.textContent);
+    expect(names).toContain('bars again');
+    root.remove();
+  }, 60000);
+
+  it('Competition: winners carry a system label, group by system, add to Systems, and compare across datasets', async () => {
+    const { root } = mount();
+    tab(root, 'competition');
+    q<HTMLInputElement>(root, '.cmpruns').value = '3';
+    q<HTMLInputElement>(root, '.cmpkeep').value = '3';
+    q<HTMLInputElement>(root, '.cmpsteps').value = '10';
+    q<HTMLButtonElement>(root, '.cmpstart').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.cmpstatus').textContent).toMatch(/Finished/), { timeout: 60000, interval: 100 });
+    const labels = [...root.querySelectorAll<HTMLElement>('.cmptile .cmpsys')].map((e) => e.textContent!);
+    expect(labels.length).toBe(3);
+    for (const l of labels) expect(l.length).toBeGreaterThan(0);
+    const box = q<HTMLInputElement>(root, '.cmpgroupby');
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    const groups = root.querySelectorAll('.cmpgroup');
+    expect(groups.length).toBeGreaterThanOrEqual(1);
+    expect(groups.length).toBeLessThanOrEqual(3);
+    // every group header counts its own tiles: the counts add up to the kept figures
+    const counted = [...groups].reduce((a, g) => a + Number(/(\d+) figure/.exec(g.textContent!)![1]), 0);
+    expect(counted).toBe(3);
+    expect(root.querySelectorAll('.cmptile').length).toBe(3); // grouping hides nothing
+    const add = q<HTMLButtonElement>(root, '.cmpaddsys');
+    add.click();
+    expect(add.disabled).toBe(true);
+    q<HTMLInputElement>(root, '.cmpcensusn').value = '2';
+    q<HTMLButtonElement>(root, '.cmpcompare').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.cmpreport').textContent).toMatch(/Ranking/), { timeout: 60000, interval: 100 });
+    expect(q<HTMLElement>(root, '.cmpreport').textContent).toMatch(/Bar chart/);
+    tab(root, 'systems');
+    expect(root.querySelectorAll('.syscard').length).toBe(BUILTIN_SYSTEMS.length + 1);
+    root.remove();
+  }, 120000);
+
+  it('Evolve → "Open in Sandbox" carries the shown figure over', () => {
+    const { root } = mount();
+    q<HTMLButtonElement>(root, '#tosandbox').click();
+    expect(q<HTMLElement>(root, 'main[data-tab="sandbox"]').hidden).toBe(false);
+    root.remove();
+  });
+});
+
+describe('app: the score database (Systems tab rankings)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+    localStorage.removeItem('diagram-evolver:scoredb');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+  const fewDatasets = (root: HTMLElement): void => {
+    const n = q<HTMLInputElement>(root, '.sysn');
+    n.value = '3';
+    n.dispatchEvent(new Event('change'));
+  };
+  const info = (root: HTMLElement): string => q<HTMLElement>(root, '.sysrankinfo').textContent!;
+  const means = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.sysranktable tbody tr')].map((r) => r.children[2]!.textContent!);
+  const full = (n: number) => new RegExp(`^${n} of ${n} results stored`);
+
+  it('fills in the background, ranks every system, and the Scoring panel sits right under it', async () => {
+    const { root } = mount();
+    open(root);
+    fewDatasets(root);
+    const n = BUILTIN_SYSTEMS.length * 3;
+    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
+    const names = [...root.querySelectorAll<HTMLElement>('.sysranktable tbody tr td:nth-child(2)')].map((t) => t.textContent);
+    expect(names.length).toBe(BUILTIN_SYSTEMS.length);
+    expect(names[0]).toBe('Bar chart');
+    expect(q<HTMLElement>(root, '#systemstab .sidepane').contains(q<HTMLElement>(root, '#scoringpanel'))).toBe(true);
+    root.remove();
+  }, 60000);
+
+  it('a weight toggle re-ranks AT ONCE from stored terms (nothing to rescore)', async () => {
+    const { root } = mount();
+    open(root);
+    fewDatasets(root);
+    const n = BUILTIN_SYSTEMS.length * 3;
+    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
+    const before = means(root);
+    q<HTMLButtonElement>(root, '#systemstab .sctoggle[data-opt="agreement"]').click();
+    expect(info(root)).toMatch(full(n)); // same structural setup: everything already stored
+    expect(means(root)).not.toEqual(before);
+    root.remove();
+  }, 60000);
+
+  it('a structural change is scored once in the background, then kept across a reload', async () => {
+    const { root } = mount();
+    open(root);
+    fewDatasets(root);
+    const n = BUILTIN_SYSTEMS.length * 3;
+    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
+    q<HTMLButtonElement>(root, '#systemstab [data-preset="neutral"]').click();
+    expect(info(root)).not.toMatch(full(n));
+    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
+    expect(info(root)).toMatch(/holds 2 scoring setups/);
+    root.remove();
+    const again = mount();
+    open(again.root);
+    fewDatasets(again.root);
+    expect(info(again.root)).toMatch(full(n)); // straight from the stored database
+    again.root.remove();
+  }, 90000);
+});
+
+describe('app: weight sets (save, select globally, rank under each)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:weightsets');
+    localStorage.removeItem('diagram-evolver:scoredb');
+    localStorage.removeItem('diagram-evolver:systems');
+  });
+  const save = (root: HTMLElement, name: string): void => {
+    q<HTMLButtonElement>(root, '#scoringpanel .scsave').click();
+    q<HTMLInputElement>(root, '#scoringpanel .scsavename').value = name;
+    q<HTMLButtonElement>(root, '#scoringpanel .scsaveok').click();
+  };
+
+  it('saves the current setup as a named chip that is selected, survives a reload, re-applies, and deletes', () => {
+    const { root } = mount();
+    q<HTMLButtonElement>(root, '#scoringpanel .sctoggle[data-opt="agreement"]').click(); // now "custom"
+    expect(q<HTMLElement>(root, '#scoringpanel [data-sc="custom"]').hidden).toBe(false);
+    save(root, 'no agreement');
+    const chip = [...root.querySelectorAll<HTMLElement>('#scoringpanel .scuser')].find((c) => c.textContent!.includes('no agreement'))!;
+    expect(chip.classList.contains('sel')).toBe(true);
+    expect(q<HTMLElement>(root, '#scoringpanel [data-sc="custom"]').hidden).toBe(true);
+    // switch to Default, then re-apply the saved set by clicking its chip
+    q<HTMLButtonElement>(root, '#scoringpanel [data-preset="default"]').click();
+    expect(q<HTMLElement>(root, '#scoringpanel .sctoggle[data-opt="agreement"]').textContent).toBe('on');
+    root.remove();
+    const again = mount();
+    const chip2 = [...again.root.querySelectorAll<HTMLElement>('#scoringpanel .scuser')].find((c) => c.textContent!.includes('no agreement'))!;
+    expect(chip2).toBeDefined();
+    chip2.click();
+    expect(q<HTMLElement>(again.root, '#scoringpanel .sctoggle[data-opt="agreement"]').textContent).toBe('off');
+    q<HTMLButtonElement>(again.root, '#scoringpanel .scdel').click();
+    expect(again.root.querySelectorAll('#scoringpanel .scuser').length).toBe(0);
+    again.root.remove();
+  });
+
+  it('the Rankings show a column per weight set, filled from the database', async () => {
+    const { root } = mount();
+    q<HTMLButtonElement>(root, '#scoringpanel [data-preset="neutral"]').click();
+    save(root, 'my neutral');
+    q<HTMLButtonElement>(root, '#scoringpanel [data-preset="default"]').click();
+    q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+    const n = q<HTMLInputElement>(root, '.sysn');
+    n.value = '2';
+    n.dispatchEvent(new Event('change'));
+    const heads = [...root.querySelectorAll<HTMLElement>('.syssettable thead th')].map((t) => t.textContent);
+    expect(heads).toEqual(['', 'Default', 'Neutral', 'my neutral']);
+    await vi.waitFor(
+      () => {
+        const cells = [...root.querySelectorAll<HTMLElement>('.syssettable tbody td.num')];
+        expect(cells.length).toBe(BUILTIN_SYSTEMS.length * 3);
+        expect(cells.every((c) => /^\d+$/.test(c.textContent!))).toBe(true);
+      },
+      { timeout: 30000, interval: 50 },
+    );
+    // the saved copy of Neutral ranks exactly like Neutral (same setup, same database table)
+    const rows = [...root.querySelectorAll<HTMLElement>('.syssettable tbody tr')];
+    for (const r of rows) expect(r.children[2]!.textContent).toBe(r.children[3]!.textContent);
+    root.remove();
+  }, 60000);
+});
+
+describe('app: every complete system (Systems tab enumeration)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+    localStorage.removeItem('diagram-evolver:scoredb');
+    localStorage.removeItem('diagram-evolver:enumeration');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+  const info = (root: HTMLElement): string => q<HTMLElement>(root, '.sysenuminfo').textContent!;
+  const src = (root: HTMLElement): string => q<HTMLElement>(root, '.sysenumsrc').textContent!;
+  const tiles = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.sysenumtile')];
+
+  it('counts the complete systems over the readings switched on, live as a reading is turned off', async () => {
+    const { root } = mount();
+    open(root);
+    const plan = enumerationPlan(config);
+    expect(info(root)).toContain(`${plan.readings.length} switched-on readings`);
+    expect(info(root)).toContain(plan.specCount.toLocaleString());
+    q<HTMLButtonElement>(root, '.chip[data-cid="page.displacement.magnitude"]').click();
+    const fewer = enumerationPlan({ ...config, carriers: { disabled: ['page.displacement.magnitude'] } });
+    expect(info(root)).toContain(`${plan.readings.length - 1} switched-on readings`);
+    expect(info(root)).toContain(fewer.specCount.toLocaleString());
+    // the bundled run used all of them
+    await vi.waitFor(() => expect(src(root)).toMatch(/No run yet for the readings you have on/), { timeout: 10000, interval: 50 });
+    root.remove();
+  });
+
+  it('shows the bundled full run ordered by the current score; Add to Systems is idempotent', async () => {
+    const { root } = mount();
+    open(root);
+    await vi.waitFor(() => expect(tiles(root).length).toBeGreaterThan(0), { timeout: 10000, interval: 50 });
+    expect(src(root)).toMatch(/^The full run: /);
+    const scores = tiles(root).map((t) => Number(/score (-?[\d.]+)/.exec(t.textContent!)![1]));
+    for (let i = 1; i < scores.length; i++) expect(scores[i]!).toBeLessThanOrEqual(scores[i - 1]!);
+    const cards = root.querySelectorAll('.syscard').length;
+    q<HTMLButtonElement>(root, '.sysenumadd[data-i="0"]').click();
+    expect(root.querySelectorAll('.syscard').length).toBe(cards + 1);
+    expect(q<HTMLButtonElement>(root, '.sysenumadd[data-i="0"]').disabled).toBe(true);
+    q<HTMLButtonElement>(root, '.sysenumaddtop').click();
+    const n = Math.min(10, tiles(root).length);
+    expect(root.querySelectorAll('.syscard').length).toBe(cards + n); // the first was already in
+    expect(loadUserSystems().filter((d) => d.id.startsWith('enum-')).length).toBe(n);
+    root.remove();
+  }, 30000);
+
+  it('runs an even sample here, shows it, and keeps it across a reload', async () => {
+    const { root } = mount();
+    open(root);
+    const n = q<HTMLInputElement>(root, '.sysenumn');
+    n.value = '3';
+    q<HTMLButtonElement>(root, '.sysenumrun').click();
+    expect(q<HTMLButtonElement>(root, '.sysenumrun').disabled).toBe(true);
+    await vi.waitFor(() => expect(src(root)).toMatch(/^Your run: 3 of /), { timeout: 30000, interval: 50 });
+    expect(q<HTMLButtonElement>(root, '.sysenumrun').disabled).toBe(false);
+    root.remove();
+    const again = mount();
+    open(again.root);
+    expect(src(again.root)).toMatch(/^Your run: 3 of /);
+    again.root.remove();
+  }, 60000);
+});
+
+describe('app: learn a weight set (Systems tab, from the score database)', () => {
+  beforeEach(() => {
+    history.replaceState(null, '', '#');
+    localStorage.removeItem('diagram-evolver:systems');
+    localStorage.removeItem('diagram-evolver:scoredb');
+    localStorage.removeItem('diagram-evolver:weightsets');
+  });
+  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+  const ready = async (root: HTMLElement): Promise<void> => {
+    const n = q<HTMLInputElement>(root, '.sysn');
+    n.value = '3';
+    n.dispatchEvent(new Event('change'));
+    const total = BUILTIN_SYSTEMS.length * 3;
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysrankinfo').textContent).toMatch(new RegExp(`^${total} of ${total} results stored`)), { timeout: 30000, interval: 50 });
+  };
+  const learn = (root: HTMLElement, target: string): string => {
+    const sel = q<HTMLSelectElement>(root, '.syslearntarget');
+    sel.value = target;
+    q<HTMLButtonElement>(root, '.syslearnrun').click();
+    return q<HTMLElement>(root, '.syslearnhead').textContent!;
+  };
+
+  it('bars under the Default: nothing to change, ranges shown, nothing to save', async () => {
+    const { root } = mount();
+    open(root);
+    await ready(root);
+    expect(learn(root, 'bars')).toMatch(/already wins on all 3 datasets/);
+    expect(root.querySelectorAll('.syslearntable tbody tr').length).toBe(5);
+    expect(root.querySelector('.syslearnsave')).toBeNull();
+    root.remove();
+  }, 60000);
+
+  it('mirrored bars: learns the change that makes it win, saves it as a learned set that applies globally', async () => {
+    const { root } = mount();
+    open(root);
+    await ready(root);
+    expect(learn(root, 'mirrored-bars')).toMatch(/wins on 3 of 3 datasets with these weights \(now 0 of 3/);
+    q<HTMLButtonElement>(root, '.syslearnsave').click();
+    const chip = q<HTMLElement>(root, '#scoringpanel .sclearned');
+    expect(chip.textContent).toContain('Mirrored');
+    chip.click(); // select it globally: mirrored bars now top the ranking
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysranktable tbody tr td:nth-child(2)').textContent).toMatch(/[Mm]irrored/), { timeout: 30000, interval: 50 });
+    root.remove();
+  }, 60000);
+
+  it('waits for the database before learning', () => {
+    const { root } = mount();
+    open(root);
+    const n = q<HTMLInputElement>(root, '.sysn');
+    n.value = '40';
+    n.dispatchEvent(new Event('change'));
+    q<HTMLButtonElement>(root, '.syslearnrun').click();
+    expect(q<HTMLElement>(root, '.syslearnout').textContent).toMatch(/still scoring/);
+    root.remove();
   });
 });

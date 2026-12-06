@@ -91,7 +91,10 @@ export class Session {
   private readonly frame: ReturnType<typeof frameFromConfig>;
   private readonly page: ReturnType<typeof pageFromConfig>;
 
-  constructor(figureSeed: number, dataSeed: number, cfg: Config = config) {
+  /** `start` (optional) replaces the first slot's seeded figure: evolve FROM a given figure (the
+   *  Sandbox's Relax, an idealized system token). Everything else — rng, restarts, anneal — is as
+   *  for a seeded run, so a relaxed score means exactly what an evolved score means. */
+  constructor(figureSeed: number, dataSeed: number, cfg: Config = config, start?: Figure) {
     this.figureSeed = figureSeed;
     this.dataSeed = dataSeed;
     this.cfg = cfg;
@@ -101,7 +104,12 @@ export class Session {
     this.rng = populationRng(figureSeed);
     this.maxStepsLive = cfg.converge.maxSteps;
     this.plateauRelEpsLive = cfg.converge.plateauRelEps;
-    this.slots = initialFigures(figureSeed, cfg.evolve.populationSize, this.rng, cfg).map((f, k) =>
+    const init = initialFigures(figureSeed, cfg.evolve.populationSize, this.rng, cfg);
+    if (start) {
+      if (start.length !== init[0]!.length) throw new Error(`Session: start figure has ${start.length} coordinates`);
+      init[0] = Float64Array.from(start);
+    }
+    this.slots = init.map((f, k) =>
       newTrajectory(this.nextId++, k, 'initial', f),
     );
   }

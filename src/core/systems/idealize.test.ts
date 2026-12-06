@@ -1,0 +1,193 @@
+// src/core/systems/idealize.test.ts — adversarial tests for the general solver (idealize / redraw)
+// and system definitions. Invariants under attack:
+//   • REDRAW FIDELITY: every built-in system, redrawn by the solver for new data from its recipe
+//     figure, holds every correspondence and constant within the "same number" tolerance, and
+//     scores like the exact recipe (the solver reproduces every system it did not hand-code).
+//   • CLEANING: a jittered figure's system, idealized, scores higher than the jittered figure; a
+//     relation's lead encoding survives heavy jitter (it is never zeroed out with the noise).
+//   • ENTAILMENT: a reading the system forces to vary (bar midpoint height) is entailed, not free.
+//   • SCALES: a ratio scale keeps the reading at the largest value; an ordinal scale redraws as a
+//     permutation of the template's levels (order claimed, spacing not invented).
+//   • DEFINITIONS: JSON round-trip realizes identically; the system key is exchange-invariant;
+//     degenerate and stale inputs neither crash nor produce non-finite figures.
+//   • Session can start from a given figure (Relax).
+
+import { describe, it, expect } from 'vitest';
+import { config } from '../../config';
+import { seedToDataSet } from '../data';
+import { segBase, N_SEGMENTS } from '../figure';
+import { frameFromConfig, pageFromConfig } from '../frame';
+import { allCarriers } from '../measurements/registry';
+import { mulberry32 } from '../rng';
+import { RECIPES, getRecipe } from '../recipes';
+import { scoreExact } from '../score';
+import { Session } from '../../optim/session';
+import { extractParts } from './extract';
+import { idealize } from './idealize';
+import { defineSystem, refineParts, systemFromDefinition, systemKey, systemLabel, type SystemDefinition } from './define';
+import { getSystem } from './builtins';
+
+const d1 = seedToDataSet(config.seeds.data);
+const frame = frameFromConfig(config);
+const page = pageFromConfig(config);
+const reading = (id: string, f: Float64Array): Float64Array =>
+  allCarriers(config)
+    .find((c) => c.id === id)!
+    .measurement.extract(f, frame, page);
+const jitter = (f: Float64Array, amp: number, seed = 7): Float64Array => {
+  const rng = mulberry32(seed);
+  return Float64Array.from(f, (v) => v + amp * (rng() * 2 - 1));
+};
+
+describe('redraw: the solver reproduces every built-in system on new data', () => {
+  const seeds = [2, 5, 9, 13];
+  for (const r of RECIPES) {
+    it(`${r.id}: constraints hold within tolerance and the score matches the recipe`, () => {
+      const src = r.build(d1, config);
+      const parts = extractParts(src, d1, config);
+      const gaps: number[] = [];
+      for (const s of seeds) {
+        const d = seedToDataSet(s);
+        const res = idealize(parts, d, config, src);
+        for (const x of res.residuals)
+          if (x.role === 'carries' || x.role === 'constant') expect(x.rms, `${x.role} ${x.id} on data ${s}`).toBeLessThan(1);
+        expect(res.figure.every(Number.isFinite)).toBe(true);
+        gaps.push(scoreExact(res.figure, d, config).total - scoreExact(r.build(d, config), d, config).total);
+      }
+      const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+      expect(mean, `mean score gap to the recipe: ${gaps.map((g) => g.toFixed(3))}`).toBeGreaterThan(-0.04);
+    });
+  }
+});
+
+describe('idealize: cleaning a messy figure', () => {
+  it('jittered bars, dots and spokes all score higher once idealized', () => {
+    for (const id of ['bars', 'dot-plot', 'spokes'])
+      for (const amp of [1.7, 3.4, 6.8]) {
+        const noisy = jitter(getRecipe(id)!.build(d1, config), amp);
+        const { idealized } = refineParts(noisy, d1, config);
+        expect(scoreExact(idealized, d1, config).total, `${id} ±${amp}`).toBeGreaterThan(scoreExact(noisy, d1, config).total);
+      }
+  });
+
+  it('lightly jittered bars come back within 0.05 of the clean bar chart', () => {
+    const clean = getRecipe('bars')!.build(d1, config);
+    const { idealized } = refineParts(jitter(clean, 3.4), d1, config);
+    expect(scoreExact(idealized, d1, config).total).toBeGreaterThan(scoreExact(clean, d1, config).total - 0.05);
+  });
+
+  it('heavy jitter does not zero out the lead encoding (dots keep height ↔ value)', () => {
+    const noisy = jitter(getRecipe('dot-plot')!.build(d1, config), 6.8);
+    const p = extractParts(noisy, d1, config);
+    expect(p.correspondences.some((k) => k.relation === 'sales')).toBe(true);
+  });
+
+  it("a bar's midpoint height is entailed by the system, not free variation", () => {
+    const bars = getSystem('bars')!;
+    expect(bars.entailed).toContain('frame.midpoint.projPerp');
+    expect(bars.free).not.toContain('frame.midpoint.projPerp');
+  });
+
+  it('free readings really are held still after idealizing (bars jittered: tilt straightens)', () => {
+    const noisy = jitter(getRecipe('bars')!.build(d1, config), 3.4);
+    const p = refineParts(noisy, d1, config);
+    const isAngle = (id: string): boolean => allCarriers(config).find((c) => c.id === id)!.unitClass === 'angle';
+    // spread about the mean: circular (chord) for angles — a vertical bar's bearing sits on ±π
+    const spread = (id: string, v: Float64Array): number => {
+      if (isAngle(id)) {
+        const c = v.reduce((a, x) => a + Math.cos(x), 0);
+        const sn = v.reduce((a, x) => a + Math.sin(x), 0);
+        const m = Math.atan2(sn, c);
+        return Math.sqrt(v.reduce((a, x) => a + (2 * Math.sin((x - m) / 2)) ** 2, 0) / v.length);
+      }
+      const m = v.reduce((a, b) => a + b, 0) / v.length;
+      return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length);
+    };
+    for (const id of p.free) {
+      const rms = spread(id, reading(id, p.idealized));
+      const rms0 = spread(id, reading(id, noisy));
+      expect(rms, `${id} still varies`).toBeLessThan(rms0 * 0.5 + 1e-6);
+    }
+  });
+});
+
+describe('scales', () => {
+  it('a ratio scale keeps the reading at the largest value (bars: tallest bar keeps its length)', () => {
+    const src = getRecipe('bars')!.build(d1, config);
+    const parts = extractParts(src, d1, config);
+    const len = parts.correspondences.find((k) => k.relation === 'sales' && k.strength === 'ratio')!;
+    const id = len.readings[0]!;
+    const d = seedToDataSet(11);
+    const out = idealize(parts, d, config, src).figure;
+    expect(Math.max(...reading(id, out))).toBeCloseTo(Math.max(...reading(id, src)), 0);
+  });
+
+  it('an ordinal scale redraws as a permutation of the template levels (value-sorted bars)', () => {
+    const src = getRecipe('value-sorted-bars')!.build(d1, config);
+    const parts = extractParts(src, d1, config);
+    const ord = parts.correspondences.find((k) => k.relation === 'sales' && k.strength === 'ord');
+    expect(ord, 'value-sorted bars carry values in order').toBeDefined();
+    const id = ord!.readings[0]!;
+    const d = seedToDataSet(4);
+    const out = idealize(parts, d, config, src).figure;
+    const a = [...reading(id, out)].sort((x, y) => x - y);
+    const b = [...reading(id, src)].sort((x, y) => x - y);
+    const rms = Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]!) ** 2, 0) / a.length);
+    expect(rms).toBeLessThan(config.bonuses.coincidence.sigmaEqLen);
+    // and in the NEW data's order
+    const r = reading(id, out);
+    const byValue = Array.from(d.values, (_, i) => i).sort((x, y) => d.values[x]! - d.values[y]!);
+    for (let k = 1; k < byValue.length; k++)
+      expect(ord!.direction * (r[byValue[k]!]! - r[byValue[k - 1]!]!)).toBeGreaterThan(0);
+  });
+});
+
+describe('definitions', () => {
+  const bars = getRecipe('bars')!.build(d1, config);
+
+  it('a JSON round-trip realizes identically', () => {
+    const def = defineSystem(jitter(bars, 2), d1, config, 'my bars', '', 1000);
+    const back = JSON.parse(JSON.stringify(def)) as SystemDefinition;
+    const d = seedToDataSet(6);
+    expect(Array.from(systemFromDefinition(back).realize(d, config))).toEqual(Array.from(systemFromDefinition(def).realize(d, config)));
+  });
+
+  it('the system key is exchange-invariant (stored endpoint order is invisible)', () => {
+    const f = jitter(bars, 2);
+    const g = Float64Array.from(f);
+    for (let i = 0; i < N_SEGMENTS; i++) {
+      const b = segBase(i);
+      [g[b], g[b + 1], g[b + 2], g[b + 3]] = [f[b + 2]!, f[b + 3]!, f[b]!, f[b + 1]!];
+    }
+    expect(systemKey(extractParts(g, d1, config))).toBe(systemKey(extractParts(f, d1, config)));
+  });
+
+  it('an empty name falls back to the plain label; the label names the lead encodings', () => {
+    const def = defineSystem(bars, d1, config, '   ');
+    expect(def.name).toBe(systemLabel(def.parts, config));
+    expect(def.name).toMatch(/values → .* · label order → /);
+  });
+
+  it('a degenerate figure (everything on the origin) defines a finite, empty-ish system', () => {
+    const zero = new Float64Array(bars.length);
+    const def = defineSystem(zero, d1, config, '');
+    const out = systemFromDefinition(def).realize(seedToDataSet(3), config);
+    expect(out.every(Number.isFinite)).toBe(true);
+  });
+
+  it('stale reading ids are ignored, not fatal; wrong-length figures are refused', () => {
+    const def = defineSystem(bars, d1, config, 'x');
+    def.parts.constants.push({ readings: ['no.such.reading'], value: 1 });
+    expect(systemFromDefinition(def).realize(seedToDataSet(2), config).every(Number.isFinite)).toBe(true);
+    expect(() => defineSystem(new Float64Array(10), d1, config, 'bad')).toThrow();
+  });
+});
+
+describe('Session from a given figure (Relax)', () => {
+  it('starts exactly at the given figure', () => {
+    const start = getRecipe('spokes')!.build(d1, config);
+    const s = new Session(1, d1.seed, { ...config, evolve: { ...config.evolve, populationSize: 1 } }, start);
+    expect(Array.from(s.result().figure)).toEqual(Array.from(start));
+    expect(() => new Session(1, d1.seed, config, new Float64Array(5))).toThrow();
+  });
+});

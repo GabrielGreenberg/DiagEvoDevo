@@ -1,5 +1,6 @@
 // Origin-anchored reference (user request 2026-12-04): the reference cell's golden bars slide right
-// so item A stands on the frame origin — a PURE x-translation of the page golden, nothing else.
+// so item A stands on the frame origin, squeezed so every bar stays on the page (user decision
+// 2026-12-04, superseding the earlier pure x-translation that overhung the right edge).
 import { describe, expect, it } from 'vitest';
 import { N_ITEMS, config } from '../config';
 import { seedToDataSet } from '../core/data';
@@ -18,20 +19,37 @@ describe('reference anchor', () => {
     }
   });
 
-  it('origin anchor is a pure rigid x-translation of the page layout (same heights, spacing, baseline)', () => {
+  it('origin anchor keeps heights and baseline, A on the origin, L at the right page pad (squeezed)', () => {
+    const pb = config.pageBounds;
+    const pad = 0.04 * (pb.x1 - pb.x0);
     for (const seed of [1, 5, 42]) {
       const d = seedToDataSet(seed);
       const page = pageGoldenBarChart(d, config, 1, 'page');
       const orig = pageGoldenBarChart(d, config, 1, 'origin');
-      const dx = orig[segBase(0)]! - page[segBase(0)]!;
-      expect(dx).toBeGreaterThan(0); // slid to the RIGHT
+      expect(orig[segBase(0)]).toBe(config.frame.origin[0]);
+      expect(orig[segBase(N_ITEMS - 1)]).toBeCloseTo(pb.x1 - pad, 9);
+      const gaps = new Set<string>();
       for (let i = 0; i < N_ITEMS; i++) {
         const b = segBase(i);
-        expect(orig[b]! - page[b]!).toBeCloseTo(dx, 12);
-        expect(orig[b + 2]! - page[b + 2]!).toBeCloseTo(dx, 12);
-        expect(orig[b + 1]).toBe(page[b + 1]);
-        expect(orig[b + 3]).toBe(page[b + 3]);
+        expect(orig[b + 1]).toBe(page[b + 1]); // same baseline
+        expect(orig[b + 3]).toBe(page[b + 3]); // same heights
+        expect(orig[b]).toBe(orig[b + 2]); // still vertical
+        if (i > 0) gaps.add((orig[b]! - orig[segBase(i - 1)]!).toFixed(9)); // even spacing
       }
+      expect(gaps.size).toBe(1);
+    }
+  });
+
+  it('the origin-anchored reference keeps every endpoint on the page and pays ~no off-page ink', () => {
+    const pb = config.pageBounds;
+    for (const seed of [1, 2, 7, 123]) {
+      const r = buildReference(seed, config);
+      for (const x of r.figure) {
+        expect(x).toBeGreaterThanOrEqual(Math.min(pb.x0, pb.y0));
+        expect(x).toBeLessThanOrEqual(Math.max(pb.x1, pb.y1));
+      }
+      const off = r.breakdown.penalties.find((p) => p.name === 'offPageInk')!;
+      expect(off.weighted).toBeLessThan(0.005);
     }
   });
 

@@ -10,6 +10,164 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 6: every complete system + learned weight sets (2026-12-05)
+User asks: enumerate every complete system over the readings switched on ("I rarely use all
+readings, so the whole thing can be refined. Then they can be scored across datasets cleanly");
+weight sets "learned for various ends".
+- `core/systems/enumerate.ts`: a COMPLETE system fixes 4 functionally independent readings per
+  segment (per-segment Jacobian rank 4 at three generic figures), each held still (level free),
+  carrying label order, or carrying values (same way or reversed); both relations must be carried.
+  Lossless reductions: order one way only; no reversed values on a reading that can't be negative.
+  Canonical scales (config `systems.enumerate`). Each spec is drawn by the LM solver from generic
+  random templates, kept if every constraint holds within tolerance, read back by the extractor,
+  deduped by system key. Level-free constants: `ConstantReading.value` is now optional.
+- `npm run enumerate -- --shard k/N --out f` / `--merge … --out f` (scripts/enumerate.ts); the full
+  run over the 14 default readings is bundled as `core/systems/enumerated.json` (best 400 systems).
+  `npm run census -- --enumerated K` adds the best K to the census.
+- Full run: 800 independent 4-sets, 81,636 specs, 23,987 drawable exactly, 15,241 distinct systems
+  (4 shards ≈ 70 min here).
+- Systems tab "Every complete system" panel (`ui/enumeratePanel.ts`): live counts for the readings
+  on, the bundled run when it matches, otherwise an even sample run here (persisted,
+  `persistence/enumeration.ts`); tiles ordered by score under the CURRENT setup; Add to Systems
+  makes an ordinary library definition (`foundDefinition`: stable id, every other reading entailed).
+- `core/systems/sweep.ts`: margins of a target system over every rival are AFFINE in the linear
+  weights, so from the score database: `summarize` (wins), `weightRanges` (exact interval per
+  weight that keeps every current win) and `learnWeights` (the SMALLEST change to the current
+  weights under which the target beats every rival on every dataset, convex penalty continuation).
+  Maximizing the margin instead was tried and rejected: it is degenerate (every term to its max).
+  Systems tab "Learn a weight set" → "Save as weight set" (origin 'learned'). `weightSets.ts`
+  maps linear keys to their panel options (economy has none, so it is never learned).
+- FINDINGS (20 datasets, best 30 found systems + 11 built-ins):
+  • the top of the enumeration is all bar-like: bars in every orientation and anchoring
+    (vertical, horizontal, centered/symmetric, fanned);
+  • under Default, 14 found systems outscore the built-in Bar chart on the mean (best 1.489 vs
+    1.417; Bar chart ranks 15/41). They carry each relation in more readings at once (centered
+    horizontal bars put values in left x, right x, length and |run|) and their values read better
+    (q ≈ 0.96 vs 0.89); why the latter is not yet pinned down;
+  • under Neutral, a "fan" (order also read from |run| of slanted segments converging on a common
+    right x) wins on all 20 datasets; Bar chart ranks 18/41;
+  • the learner: switching on the uneven-baselines penalty at 0.1 (+ off-page 0.5 → 0.95) makes
+    Bar chart win on 20/20 against all 40. That penalty's raw value is ~800 for centered bars vs
+    ~0.01 for bars: it is the term that encodes "a common baseline", and it is uncalibrated.
+- Tests: enumerate.test.ts (13), sweep.test.ts (12), app tests for both panels (6).
+
+### ✅ WORKBENCH step 5: system score database + weight sets (2026-12-05)
+User ask: a broad database of system average scores on the Systems tab, so toggling factors
+re-ranks the systems, in principle per weight too, with globally selectable weight sets "learned
+for various ends".
+- `core/systems/scoreDb.ts`: the score splits EXACTLY into linear weights (each bonus/penalty =
+  weight × raw) and structural settings. The database stores RAW terms (scored with every linear
+  weight on) per (structural signature, system, data seed); `recombine` gives the total under any
+  linear weights, and `rank` the ranking. The structural signature excludes only blocks the static
+  score never reads (optimizer, anneal, seeds, UI) and the census size. A test pins recombined =
+  scoreExact to 1e-9 for every built-in × preset × random weights.
+- `persistence/scoreDb.ts`: a compact localStorage form (term keys once, cells as arrays). On quota
+  it drops the OLDEST setups; export/import merges without overwriting.
+- Systems tab Rankings panel: background fill for the current setup and every weight set; a weight
+  toggle re-ranks instantly; a "Default" rank column; "Ranks under each weight set" matrix; the
+  Scoring panel now also lives on the Systems tab.
+- `src/weightSets.ts`: a weight set IS a scoring preset (built-ins = Default, Neutral) plus saved /
+  learned ones (`persistence/weightSets.ts`). Scoring panel: "＋ save as…" (inline name), user
+  chips with ×, and a dashed chip for learned sets. Selecting a set applies it globally.
+- Finding: with the agreement bonus off (otherwise Default), mirrored bars outrank bars on the mean
+  over 50 datasets. The bars' lead rests on the agreement bonus.
+
+### ✅ WORKBENCH step 4: extract, idealize, redraw; systems in every tab (2026-12-05)
+User framing: extract the clean system from an instance by zeroing out weak contributions, then
+evolve from there; a system = correspondences (with strength and SCALE) + constants (+ identities).
+- `core/systems/idealize.ts`: the general solver. Levenberg–Marquardt over the 48 coordinates, with
+  a central-difference Jacobian on the plain readings. (One-sided differences mis-model a dot's
+  zero-length |·| kink and stall. Gradient descent was 100× slower and did not converge.) Residuals
+  are measured in σ_eq units, so "holds" means what the extractor's identities mean.
+  Phase 1 enforces the correspondences and constants. Phase 2a freezes the free readings under the
+  whole system at priority, and whatever still varies is ENTAILED. Phase 2b freezes only the
+  genuinely free readings; ordinal levels go soft and the order stays hard.
+- Scales (`ReadingScale` on each Correspondence): ratio keeps the reading at the max value; interval
+  keeps both ends; ordinal keeps ONLY the order (the template's levels, permuted by the new ranks).
+  Idealizing ordinal as "evenly spaced by rank" was tried and rejected: it invents interval structure
+  (it cost value-sorted bars 0.095).
+- Extractor: a relation's LEAD reading carries down to `systems.leadQ` (0.3), so jitter never zeroes
+  out the encoding itself. Tilt tolerance uses `sigmaEqAngleAxial`.
+- `core/systems/define.ts`: `SystemDefinition` (persistable; parts frozen when made), `refineParts`
+  (free vs entailed), `systemKey` (exchange-invariant), `systemLabel`. Built-ins carry `entailed` too.
+- `Session(…, start?)`: evolve from a given figure (the Sandbox's Relax; CompetitorJob.start).
+- UI: Sandbox panel "This figure's system" (live) with Idealize / Relax / Add to Systems; the
+  Systems tab reads the shared library (`ui/systemLibrary.ts`, persisted in
+  `persistence/systems.ts`), splits entailed from free on its cards, and offers Remove. Competition
+  tiles carry a system label, can be grouped by system and added to Systems, and "Compare the
+  winners' systems across datasets" defines the best figure of each system (up to 8) and runs the
+  census against bars. Evolve gets "Open in Sandbox".
+- Verified: all 11 built-ins redraw on 12 new datasets with every hard constraint < 0.51 σ_eq and a
+  mean score gap to the exact recipe ≤ 0.022 (spokes lose order credit their system never claimed).
+  Idealizing jittered bars, dots and spokes raises the score in all 9 cases.
+- Known: the extractor's role read is threshold-sensitive (incidental readings near q ≈ 0.8 flip
+  with the data), so per-reading role equality across datasets is not an invariant.
+- Next (user, 2026-12-05): a system score DATABASE on the Systems tab. Store raw per-term scores per
+  (system, dataset, scoring setup) so toggling factors, or picking a saved weight set, re-ranks the
+  systems instantly.
+
+### ✅ WORKBENCH step 3: Competition tab (2026-12-05)
+User ask: run evolutions en masse, shown as a grid ordered by score, keeping only the top N (default 25).
+- `optim/competition.ts`: `competitorCfg` (population 1, no restarts: one trajectory per competitor),
+  the `competitorSteps` generator (deterministic per figure seed), and `TopN` (refuses non-finite
+  totals; ties keep the earlier arrival).
+- `optim/competition.worker.ts`: a module Web Worker that runs one competitor in ~200 ms slices. The
+  UI falls back to an inline runner where workers are unavailable (e.g. jsdom).
+- `persistence/competition.ts`: localStorage record {dataSeed, cfg signature, keep, nextSeed,
+  finished, entries}; it is validated on load, and garbage loads as null.
+- `ui/competitionTab.ts`: competitors / keep top / steps each / in parallel; Start / Stop / Clear.
+  Kept tiles sort best first; running tiles are dashed; each tile can be opened in the Sandbox. A
+  changed dataset or scoring signature starts a NEW competition, so it never ranks across objectives.
+  The end-of-run status ("Finished." / "Stopped.") persists until the next Start, and pending renders
+  are cancelled on finish.
+- Tests: TopN, determinism, reported total = exact score, persistence round-trip and garbage cases;
+  the app runs, keeps the top N sorted, survives a reload, and a scoring change starts a new competition.
+- Next: group the winners by extracted system and score each system across datasets (needs step 4,
+  extract and idealize).
+
+### ✅ WORKBENCH step 2: representational systems + Systems tab + census (2026-12-04)
+User framing: a system = correspondences (relation ↔ reading, strength, direction) + constants
+(readings held still) + identities (readings returning the same numbers).
+- `core/systems/`: `system.ts` (RepSystem type), `extract.ts` (read a figure's system off its
+  breakdown: q ≥ systems.carryQ carries; strength = strongest rung with f ≥ strengthF; quiet
+  salience ≤ quietSalience = constant; identity groups by the agreement bonus's σ_eq), `builtins.ts`
+  (one system per recipe, described by the SAME extractor), `describe.ts`, `census.ts` (generator
+  over datasets: ranking, per-rival term gaps that sum to the total gap, reading-level q gaps).
+- `core/terms.ts`: the score as a signed term list summing exactly to total (Sandbox + census).
+- Recipes now use the reference bars' own x layout (A on origin, L at right pad) — a centered
+  layout made every radial reading V-shaped for the rivals only (layout artifact).
+- Systems tab: cards (described under the PENDING setup and readings — a reading switched off
+  disappears from every card), Compare across datasets (sliced, progress), Open in Sandbox.
+- `npm run census [-- --datasets N --baseline ID]`: 50 datasets in 0.4 s.
+- First census (defaults, 50 datasets): bars 1.420 win 100%; mirrored 1.407; mid-anchored 1.305;
+  dot plot 1.276; floating 1.254; spokes 0.775; …; dial 0.489. Gabriel's "odd winners" are not in
+  this set yet — Competition + extraction will bring them.
+
+### ✅ WORKBENCH step 1: tabs + Sandbox (2026-12-04, user request: "tabs for the different app functions… a sandbox where I can construct diagrams and see their score dynamically")
+Design doc (Claude Doc, project thread "Test scoring with sandbox and census"): tabs → sandbox →
+constraints/Relax → census → gallery, one PR per step. This step:
+- **Tabs** (`ui/tabs.ts` registry): Evolve · Sandbox · Library · Reference; active tab in the URL
+  hash. The Scoring panel is ONE element moved between Evolve and Sandbox (never cloned).
+  Library and Reference (explainer + glossary) moved off the Evolve side pane.
+- **Recipes** (`core/recipes.ts`): the named rival figures (bars, mirrored, floating, value-sorted,
+  mid-anchored, dot plot, spokes, dial, pile-up, nested rays, spiral) as FUNCTIONS of the data,
+  re-laid onto the finite page — the census candidate set. Fixtures untouched.
+- **Sandbox** (`ui/sandbox.ts` + pure `ui/sandboxModel.ts`): presets / random / "figure shown on
+  Evolve"; drag endpoints or bodies (`canvas.viewTransform` = exact inverse of the drawing);
+  coordinate table; undo/redo; page box drawn. Scores under the PENDING scoring setup (applies
+  immediately) with a term-by-term table vs the reference bars whose rows sum exactly to totals.
+- Adversarial: rows-sum-to-totals under every preset + everything-on; empty/garbage coordinate
+  input (caught a real bug: Number('') = 0 dragged the endpoint to the axis); hit-test priority;
+  transform round-trip; rivals stay on page for 30 datasets.
+- **Reference bars fixed (user decision 2026-12-04, "squeeze to fit, A at origin")**: the
+  origin-anchored reference used to be a pure x-translation spanning x 0…184 and paid
+  offPageInk ≈ 0.207 (total 1.402 at the default seed). Now A stands on the origin and the
+  spacing squeezes so L sits at the right page pad: total **1.454**, no off-page charge. Still
+  below the page-centered layout (1.481): halving the x-spread drops the order readings'
+  salience 0.97 → 0.89 (−0.039) and the agreement bonus (−0.029), partly offset by less
+  data-ink (+0.039). Candidate counterexample for the gallery: a reader would not find
+  half-width bars harder to order — the θ_len visibility gate may be over-rewarding spread.
+
 ### ✅ SCORING PANEL + BONUS REGISTRY (2026-12-04, user request: "the scoring has become obscure")
 User asked for intuitive control over the choices built into the score: core vs advanced
 sections, gated options (turn one off and its dependents disappear), decodable names, a

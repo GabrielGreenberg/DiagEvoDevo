@@ -46,7 +46,6 @@ import {
   completeValues,
   defaultScoringValues,
   readScoringValues,
-  SCORING_PRESETS,
   type ScoringValues,
 } from '../scoringOptions';
 import { seedToDataSet } from '../core/data';
@@ -94,6 +93,13 @@ import { mountScoreExplainer, updateScoreExplainer } from './scoreExplainer';
 import { mountOptimizerPod, updateOptimizerPod } from './optimizerPod';
 import { mountGlossary } from './glossary';
 import { mountLibrary, updateLibrary, defaultLibraryFilter } from './libraryPanel';
+import { mountSandbox, type SandboxApi } from './sandbox';
+import { BUILTIN_WEIGHT_SETS, makeWeightSet, type WeightSet } from '../weightSets';
+import { loadWeightSets, saveWeightSets } from '../persistence/weightSets';
+import { createSystemLibrary } from './systemLibrary';
+import { mountSystemsTab } from './systemsTab';
+import { mountCompetitionTab } from './competitionTab';
+import { mountTabs, tabFromHash, type TabId } from './tabs';
 
 const randomSeed = (): number => Math.floor(Math.random() * 1_000_000) + 1;
 
@@ -133,22 +139,33 @@ export function startApp(
       <div class="title">Diagram Evolver <span class="muted">— random segments → a faithful diagram, by score alone</span></div>
       <div class="controls" id="controls"></div>
     </header>
-    <main class="main">
+    <nav class="tabbar" id="tabbar" role="tablist"></nav>
+    <main class="main" data-tab="evolve">
       <section class="figpane">
         <canvas id="figcanvas"></canvas>
         <div class="trajstrip" id="trajstrip"></div>
         <div class="caption muted" id="figcaption"></div>
+        <div class="figactions"><button id="tosandbox" title="Open the figure shown here in the Sandbox, where you can read its system, idealize it, relax it, or add it to your Systems">Open in Sandbox: read, idealize or save its system</button></div>
       </section>
-      <aside class="sidepane">
+      <aside class="sidepane" id="evolveside">
         <div class="panel datapanel" id="datapanel"></div>
         <div class="panel readingspanel" id="readingspanel"></div>
         <div class="panel scoringpanel" id="scoringpanel"></div>
-        <div class="panel explainerpanel" id="explainerpanel"></div>
         <div class="panel optimizerpanel" id="optimizerpanel"></div>
-        <div class="panel glossarypanel" id="glossarypanel"></div>
         <div class="panel scorepanel" id="scorepanel"></div>
-        <div class="panel librarypanel" id="librarypanel"></div>
       </aside>
+    </main>
+    <main class="main" data-tab="competition" id="competitiontab" hidden></main>
+    <main class="main" data-tab="sandbox" id="sandboxtab" hidden></main>
+    <main class="main" data-tab="systems" id="systemstab" hidden></main>
+    <main class="main tabpage" data-tab="library" hidden>
+      <div class="tabcol"><div class="panel librarypanel" id="librarypanel"></div></div>
+    </main>
+    <main class="main tabpage" data-tab="reference" hidden>
+      <div class="tabcol">
+        <div class="panel explainerpanel" id="explainerpanel"></div>
+        <div class="panel glossarypanel" id="glossarypanel"></div>
+      </div>
     </main>`;
 
   const canvas = root.querySelector('#figcanvas') as HTMLCanvasElement;
@@ -474,12 +491,23 @@ export function startApp(
     saveScoringValues(next); // persist FIRST: survives Reset, new seeds, and reloads
     store.set({ scoring: next }); // pending only — the live session is untouched
   };
+  // WEIGHT SETS: the built-in presets + the user's saved / learned sets (src/weightSets.ts), one
+  // list shared by the Scoring panel (select / save / delete) and the Systems tab (rank under each)
+  let userSets: WeightSet[] = loadWeightSets();
+  const allWeightSets = (): readonly WeightSet[] => [...BUILTIN_WEIGHT_SETS, ...userSets];
+  const setUserSets = (next: WeightSet[]): void => {
+    userSets = next;
+    saveWeightSets(userSets);
+    store.set({}); // re-render the panel chips and the rankings
+  };
   mountScoringPanel(scoringRoot, {
     onSetValue: (id, value) => setScoring(completeValues({ ...store.get().scoring, [id]: value })),
     onApplyPreset: (presetId) => {
-      const preset = SCORING_PRESETS.find((p) => p.id === presetId);
-      if (preset) setScoring(preset.values);
+      const set = allWeightSets().find((p) => p.id === presetId);
+      if (set) setScoring(completeValues(set.values));
     },
+    onSaveWeightSet: (label) => setUserSets([...userSets, makeWeightSet(label, store.get().scoring)]),
+    onDeleteWeightSet: (id) => setUserSets(userSets.filter((w) => w.id !== id)),
   });
   mountScoringDiagram(scoringRoot); // picture key for the options (after the panel exists)
   mountScoreExplainer(explainerRoot);
@@ -520,7 +548,7 @@ export function startApp(
     });
     // pending = the stored values; live = read back from the SESSION's snapshotted cfg
     const liveScoring = readScoringValues(s.session.cfg);
-    updateScoringPanel(scoringRoot, { pending: s.scoring, live: liveScoring });
+    updateScoringPanel(scoringRoot, { pending: s.scoring, live: liveScoring, sets: allWeightSets() });
     updateScoreExplainer(explainerRoot, liveScoring);
     updateOptimizerPod(optimizerRoot, {
       pending: s.optimizer,
@@ -633,6 +661,107 @@ export function startApp(
     renderFrame();
     requestAnimationFrame(loop);
   }
+
+  // ── SANDBOX + TABS (2026-12-04 design doc: tabs, sandbox and bar-chart census) ─────────────
+  // The sandbox scores under the PENDING scoring setup (what the Scoring panel shows now), memoized
+  // on the store fields it is composed from so the sandbox's bars cache keys on a stable object.
+  let pendingCfgMemo: { key: readonly unknown[]; cfg: Config } | null = null;
+  const pendingCfg = (): Config => {
+    const s = store.get();
+    const key = [s.scoring, s.disabledCarriers, s.optimizer];
+    if (!pendingCfgMemo || key.some((k, i) => k !== pendingCfgMemo!.key[i])) {
+      pendingCfgMemo = {
+        key,
+        cfg: sessionCfg({ disabledCarriers: s.disabledCarriers, scoring: s.scoring, optimizer: s.optimizer }),
+      };
+    }
+    return pendingCfgMemo.cfg;
+  };
+  /** The figure the Evolve canvas is showing right now (loaded, reference, or the selection). */
+  const evolveFigure = (): Float64Array | null => {
+    const s = store.get();
+    if (s.loaded) return s.loaded.figure;
+    if (s.selectedId === REFERENCE_ID && reference) return reference.figure;
+    return s.session.detail(s.selectedId)?.figure ?? null;
+  };
+  const sandboxRoot = root.querySelector('#sandboxtab') as HTMLElement;
+  // ONE system library shared by the Systems, Sandbox and Competition tabs
+  const library = createSystemLibrary();
+  const sandbox: SandboxApi = mountSandbox(sandboxRoot, {
+    getData: () => liveData,
+    getCfg: pendingCfg,
+    getEvolveFigure: evolveFigure,
+    library,
+  });
+  // late-bound: the Systems tab's "Open in Sandbox" needs the tab switcher, built just below
+  let selectTab: (id: TabId) => void = () => {};
+  const systemsTab = mountSystemsTab(root.querySelector('#systemstab') as HTMLElement, {
+    getData: () => liveData,
+    getCfg: pendingCfg,
+    openInSandbox: (f) => {
+      sandbox.setFigure(f);
+      selectTab('sandbox');
+    },
+    library,
+    getWeightSets: () => allWeightSets(),
+    cfgForValues: (values) => {
+      const st = store.get();
+      return sessionCfg({ disabledCarriers: st.disabledCarriers, scoring: completeValues(values), optimizer: st.optimizer });
+    },
+    currentValues: () => store.get().scoring,
+    saveWeightSet: (set) => setUserSets([...userSets, set]),
+  });
+  const competitionTab = mountCompetitionTab(root.querySelector('#competitiontab') as HTMLElement, {
+    getData: () => liveData,
+    getCfg: pendingCfg,
+    getMaxSteps: () => store.get().maxSteps,
+    openInSandbox: (f) => {
+      sandbox.setFigure(f);
+      selectTab('sandbox');
+    },
+    library,
+  });
+  (root.querySelector('#tosandbox') as HTMLButtonElement).addEventListener('click', () => {
+    const f = evolveFigure();
+    if (!f) return;
+    sandbox.setFigure(f);
+    selectTab('sandbox');
+  });
+  const sections = Object.fromEntries(
+    [...root.querySelectorAll<HTMLElement>('main[data-tab]')].map((el) => [el.dataset.tab, el]),
+  ) as Record<TabId, HTMLElement>;
+  const evolveSide = root.querySelector('#evolveside') as HTMLElement;
+  const sandboxSide = sandboxRoot.querySelector('.sidepane') as HTMLElement;
+  const systemsSide = root.querySelector('#systemstab .sidepane') as HTMLElement;
+  const tabs = mountTabs(
+    root.querySelector('#tabbar') as HTMLElement,
+    sections,
+    [
+      {
+        // ONE Scoring panel, moved to whichever tab shows it (its state is the same object)
+        el: scoringRoot,
+        slots: {
+          evolve: { parent: evolveSide, before: optimizerRoot },
+          // after the comparison (the sandbox's headline), before the full score breakdown
+          sandbox: { parent: sandboxSide, before: sandboxSide.querySelector<HTMLElement>('.sbxscore') },
+          // under the Rankings, so toggling an option re-ranks the systems right above it
+          systems: { parent: systemsSide, before: systemsSide.querySelector<HTMLElement>('.syscensus') },
+        },
+      },
+    ],
+    (id) => {
+      if (id === 'sandbox') sandbox.refresh();
+      if (id === 'systems') systemsTab.refresh();
+      if (id === 'competition') competitionTab.refresh();
+    },
+    typeof location !== 'undefined' ? tabFromHash(location.hash) : 'evolve',
+  );
+  selectTab = tabs.select;
+  // a scoring / data change re-scores the sandbox and re-reads the systems (no-ops while hidden)
+  store.subscribe(() => {
+    sandbox.refresh();
+    systemsTab.refresh();
+  });
 
   store.set({}); // first structural render
   renderFrame();
