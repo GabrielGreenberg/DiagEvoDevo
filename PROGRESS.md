@@ -31,7 +31,7 @@ lumpy spacing, common leans, bars wobbling off the baseline).
   10 datasets under ALL 6 distinct structural setups (`structuralSetups`). Enumeration ~2 h on 4
   cloud cores (was 10 min), scoring ~4 min.
 - `npm run variants` (scripts/variants.ts): 36 switch combinations, meaningless variation + off-page
-  at 2. Bars #1 in 27/36; every loss has uneven baselines OFF and agreement ≠ "same number"; the
+  at 2. Bars #1 in 28/36 (tied with Mirrored bars in the all-off one); every loss has uneven baselines OFF and agreement ≠ "same number"; the
   rival is the centered horizontal (butterfly) chart. With uneven baselines on, bars win 100% of
   datasets in every variant; runners-up there include a degenerate all-overlapping figure (left x
   values reversed, lower/upper y held at 90, length order) — a gallery candidate.
