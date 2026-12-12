@@ -20,7 +20,6 @@ import { seedToDataSet } from '../data';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { allCarriers, carriers } from '../measurements/registry';
 import { isDefinition } from '../../persistence/systems';
-import { isEnumerationReport } from '../../persistence/enumeration';
 import { extractParts } from './extract';
 import { systemFromDefinition, systemKey } from './define';
 import { idealize } from './idealize';
@@ -28,6 +27,7 @@ import { structuralSignature } from './scoreDb';
 import {
   compactReport,
   enumerateSteps,
+  isEnumerationReport,
   enumerationPlan,
   foundDefinition,
   mergeReports,
@@ -37,7 +37,6 @@ import {
   type EnumerationReport,
   type Spec,
 } from './enumerate';
-import bundled from './enumerated.json';
 
 const only = (ids: string[], base: Config = config): Config => ({
   ...base,
@@ -190,16 +189,6 @@ describe('enumeration: storage', () => {
     expect(isEnumerationReport({ ...good, systems: [sys] })).toBe(false);
     expect(isEnumerationReport({ ...good, systems: [{ ...sys, spec: { readings: [LEFT_X], roles: ['order'] }, figure: [0, 1] }] })).toBe(false);
     expect(isEnumerationReport({ ...good, systems: [{ ...sys, spec: { readings: [LEFT_X], roles: ['order'] } }] })).toBe(true);
-  });
-
-  it('the bundled run is complete and made for the default readings', () => {
-    expect(isEnumerationReport(bundled)).toBe(true);
-    const rep = bundled as EnumerationReport;
-    const plan = enumerationPlan(config);
-    expect(rep.readings).toEqual(plan.readings.map((c) => c.id));
-    expect(rep.specCount).toBe(plan.specCount);
-    expect(rep.specsTried).toBe(rep.specCount);
-    expect(rep.systems.length).toBeGreaterThan(0);
   });
 
   it('enumeration knobs do not change what a score means', () => {

@@ -36,6 +36,7 @@
     "census": "vite-node scripts/census.ts",
     "enumerate": "vite-node scripts/enumerate.ts",
     "gallery": "vite-node scripts/gallery.ts",
+    "database": "vite-node scripts/database.ts",
     "gradcheck": "vitest run -t gradcheck"
   },
   "devDependencies": {

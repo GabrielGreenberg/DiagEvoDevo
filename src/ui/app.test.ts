@@ -19,7 +19,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { startApp } from './app';
 import { config, type Config } from '../config';
-import { enumerationPlan } from '../core/systems/enumerate';
+import type { DatabaseBundle } from '../core/systems/database';
+import bundledDb from '../core/systems/database.json';
 import { loadUserSystems } from '../persistence/systems';
 import { seedToDataSet } from '../core/data';
 import { seedToFigure } from '../core/figure';
@@ -1687,65 +1688,110 @@ describe('app: systems from figures (read, idealize, relax, save)', () => {
   });
 });
 
-describe('app: the score database (Systems tab rankings)', () => {
+// The Database tab ranks the BUNDLED system database (core/systems/database.json). Helpers shared by
+// the blocks below.
+const dbOpen = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="database"]').click();
+const dbInfo = (root: HTMLElement): string => q<HTMLElement>(root, '#databasetab .sysrankinfo').textContent!;
+const dbNames = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(3)')].map((t) => t.textContent!);
+const dbMeans = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(4)')].map((t) => t.textContent!);
+const dbTotal = (): number => BUILTIN_SYSTEMS.length + (bundledDb as unknown as DatabaseBundle).systems.length;
+const dbFull = (n: number): RegExp => new RegExp(`^${n.toLocaleString()} of ${n.toLocaleString()} systems scored on all ${config.systems.database.datasets} datasets`);
+const dbReady = async (root: HTMLElement): Promise<void> => {
+  await vi.waitFor(() => expect(q<HTMLElement>(root, '.dbinfo').textContent).toMatch(/complete systems over 9 readings/), { timeout: 30000, interval: 50 });
+};
+
+describe('app: the Database tab (every complete system, ranked)', () => {
   beforeEach(() => {
     history.replaceState(null, '', '#');
     localStorage.removeItem('diagram-evolver:systems');
     localStorage.removeItem('diagram-evolver:scoredb');
   });
-  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
-  const fewDatasets = (root: HTMLElement): void => {
-    const n = q<HTMLInputElement>(root, '.sysn');
-    n.value = '3';
-    n.dispatchEvent(new Event('change'));
-  };
-  const info = (root: HTMLElement): string => q<HTMLElement>(root, '.sysrankinfo').textContent!;
-  const means = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.sysranktable tbody tr')].map((r) => r.children[2]!.textContent!);
-  const full = (n: number) => new RegExp(`^${n} of ${n} results stored`);
 
-  it('fills in the background, ranks every system, and the Scoring panel sits right under it', async () => {
+  it('ranks every bundled system at once (nothing to score); the Scoring panel sits beside it', async () => {
     const { root } = mount();
-    open(root);
-    fewDatasets(root);
-    const n = BUILTIN_SYSTEMS.length * 3;
-    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
-    const names = [...root.querySelectorAll<HTMLElement>('.sysranktable tbody tr td:nth-child(2)')].map((t) => t.textContent);
-    expect(names.length).toBe(BUILTIN_SYSTEMS.length);
-    expect(names[0]).toBe('Bar chart');
-    expect(q<HTMLElement>(root, '#systemstab .sidepane').contains(q<HTMLElement>(root, '#scoringpanel'))).toBe(true);
+    dbOpen(root);
+    await dbReady(root);
+    expect(dbInfo(root)).toMatch(dbFull(dbTotal()));
+    expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(true);
+    expect(dbNames(root).length).toBe(config.systems.database.show);
+    expect(q<HTMLElement>(root, '.dbbars').textContent).toMatch(/^Bar chart ranks #\d+ of /);
+    expect(q<HTMLElement>(root, '#databasetab .sidepane').contains(q<HTMLElement>(root, '#scoringpanel'))).toBe(true);
+    // the means are sorted best first
+    const m = dbMeans(root).map(Number);
+    for (let i = 1; i < m.length; i++) expect(m[i]!).toBeLessThanOrEqual(m[i - 1]!);
     root.remove();
   }, 60000);
 
-  it('a weight toggle re-ranks AT ONCE from stored terms (nothing to rescore)', async () => {
+  it('ranks over the DATABASE readings, whatever readings the app has switched on', async () => {
     const { root } = mount();
-    open(root);
-    fewDatasets(root);
-    const n = BUILTIN_SYSTEMS.length * 3;
-    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
-    const before = means(root);
-    q<HTMLButtonElement>(root, '#systemstab .sctoggle[data-opt="agreement"]').click();
-    expect(info(root)).toMatch(full(n)); // same structural setup: everything already stored
-    expect(means(root)).not.toEqual(before);
+    q<HTMLButtonElement>(root, '.chip[data-cid="frame.midpoint.projPar"]').click(); // mid x is not a database reading anyway
+    q<HTMLButtonElement>(root, '.chip[data-cid="page.displacement.magnitude"]').click(); // length is
+    dbOpen(root);
+    await dbReady(root);
+    expect(dbInfo(root)).toMatch(dbFull(dbTotal())); // still the bundled Default table
     root.remove();
   }, 60000);
 
-  it('a structural change is scored once in the background, then kept across a reload', async () => {
+  it('a weight toggle re-ranks AT ONCE; the filter finds systems; Show more pages', async () => {
     const { root } = mount();
-    open(root);
-    fewDatasets(root);
-    const n = BUILTIN_SYSTEMS.length * 3;
-    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
-    q<HTMLButtonElement>(root, '#systemstab [data-preset="neutral"]').click();
-    expect(info(root)).not.toMatch(full(n));
-    await vi.waitFor(() => expect(info(root)).toMatch(full(n)), { timeout: 30000, interval: 50 });
-    expect(info(root)).toMatch(/holds 2 scoring setups/);
+    dbOpen(root);
+    await dbReady(root);
+    const before = dbMeans(root);
+    q<HTMLButtonElement>(root, '#databasetab .sctoggle[data-opt="agreement"]').click();
+    expect(dbInfo(root)).toMatch(dbFull(dbTotal())); // a weight: nothing to rescore
+    expect(dbMeans(root)).not.toEqual(before);
+    const f = q<HTMLInputElement>(root, '.dbfilter');
+    f.value = 'tilt';
+    f.dispatchEvent(new Event('input'));
+    expect(dbNames(root).length).toBeGreaterThan(0);
+    for (const n of dbNames(root)) expect(n.toLowerCase()).toContain('tilt'); // in the name or the defining readings (both in the cell)
+    f.value = '';
+    f.dispatchEvent(new Event('input'));
+    q<HTMLButtonElement>(root, '.dbmore').click();
+    expect(dbNames(root).length).toBe(2 * config.systems.database.show);
     root.remove();
-    const again = mount();
-    open(again.root);
-    fewDatasets(again.root);
-    expect(info(again.root)).toMatch(full(n)); // straight from the stored database
-    again.root.remove();
-  }, 90000);
+  }, 60000);
+
+  it('Add puts a bundled system in the library (Systems tab) once', async () => {
+    const { root } = mount();
+    dbOpen(root);
+    await dbReady(root);
+    const cards = () => root.querySelectorAll('#systemstab .syscard').length;
+    q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+    const before = cards();
+    dbOpen(root);
+    const add = q<HTMLButtonElement>(root, '.dbadd');
+    const id = add.dataset.id!;
+    add.click();
+    expect(loadUserSystems().map((d) => d.id)).toEqual([id]);
+    expect(q<HTMLElement>(root, `.dbtable tr[data-id="${id}"]`).textContent).toContain('yours');
+    expect(root.querySelector(`.dbadd[data-id="${id}"]`)).toBeNull();
+    q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
+    expect(cards()).toBe(before + 1);
+    root.remove();
+  }, 60000);
+
+  it('a setup the bundle lacks is scored in the background (yours, built-ins, the top few), kept across a reload', async () => {
+    const keep = config.systems.database.fillTop;
+    config.systems.database.fillTop = 2;
+    try {
+      const { root } = mount();
+      dbOpen(root);
+      await dbReady(root);
+      q<HTMLButtonElement>(root, '#databasetab .sctoggle[data-opt="countLooks"]').click(); // structural
+      const want = new RegExp(`^${(BUILTIN_SYSTEMS.length + 2).toLocaleString()} of ${dbTotal().toLocaleString()} systems scored on all`);
+      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(want.source + '.* under this scoring setup\\. The database holds 3 scoring setups')), { timeout: 60000, interval: 100 });
+      expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(false);
+      root.remove();
+      const again = mount();
+      dbOpen(again.root);
+      await dbReady(again.root);
+      expect(dbInfo(again.root)).toMatch(want); // your scores, straight from storage
+      again.root.remove();
+    } finally {
+      config.systems.database.fillTop = keep;
+    }
+  }, 120000);
 });
 
 describe('app: weight sets (save, select globally, rank under each)', () => {
@@ -1783,109 +1829,31 @@ describe('app: weight sets (save, select globally, rank under each)', () => {
     again.root.remove();
   });
 
-  it('the Rankings show a column per weight set, filled from the database', async () => {
+  it('the Database ranking shows a column per weight set, from the bundle', async () => {
     const { root } = mount();
     q<HTMLButtonElement>(root, '#scoringpanel [data-preset="neutral"]').click();
     save(root, 'my neutral');
     q<HTMLButtonElement>(root, '#scoringpanel [data-preset="default"]').click();
-    q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
-    const n = q<HTMLInputElement>(root, '.sysn');
-    n.value = '2';
-    n.dispatchEvent(new Event('change'));
+    dbOpen(root);
+    await dbReady(root);
     const heads = [...root.querySelectorAll<HTMLElement>('.syssettable thead th')].map((t) => t.textContent);
     expect(heads).toEqual(['', 'Default', 'Neutral', 'my neutral']);
-    await vi.waitFor(
-      () => {
-        const cells = [...root.querySelectorAll<HTMLElement>('.syssettable tbody td.num')];
-        expect(cells.length).toBe(BUILTIN_SYSTEMS.length * 3);
-        expect(cells.every((c) => /^\d+$/.test(c.textContent!))).toBe(true);
-      },
-      { timeout: 30000, interval: 50 },
-    );
-    // the saved copy of Neutral ranks exactly like Neutral (same setup, same database table)
-    const rows = [...root.querySelectorAll<HTMLElement>('.syssettable tbody tr')];
-    for (const r of rows) expect(r.children[2]!.textContent).toBe(r.children[3]!.textContent);
+    const cells = [...root.querySelectorAll<HTMLElement>('.syssettable tbody td.num')];
+    expect(cells.length).toBe(config.systems.database.show * 3);
+    expect(cells.every((c) => /^\d+$/.test(c.textContent!))).toBe(true);
+    // the saved copy of Neutral ranks exactly like Neutral (same setup, same table)
+    for (const r of root.querySelectorAll<HTMLElement>('.syssettable tbody tr')) expect(r.children[2]!.textContent).toBe(r.children[3]!.textContent);
     root.remove();
   }, 60000);
 });
 
-describe('app: every complete system (Systems tab enumeration)', () => {
-  beforeEach(() => {
-    history.replaceState(null, '', '#');
-    localStorage.removeItem('diagram-evolver:systems');
-    localStorage.removeItem('diagram-evolver:scoredb');
-    localStorage.removeItem('diagram-evolver:enumeration');
-  });
-  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
-  const info = (root: HTMLElement): string => q<HTMLElement>(root, '.sysenuminfo').textContent!;
-  const src = (root: HTMLElement): string => q<HTMLElement>(root, '.sysenumsrc').textContent!;
-  const tiles = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.sysenumtile')];
-
-  it('counts the complete systems over the readings switched on, live as a reading is turned off', async () => {
-    const { root } = mount();
-    open(root);
-    const plan = enumerationPlan(config);
-    expect(info(root)).toContain(`${plan.readings.length} switched-on readings`);
-    expect(info(root)).toContain(plan.specCount.toLocaleString());
-    q<HTMLButtonElement>(root, '.chip[data-cid="page.displacement.magnitude"]').click();
-    const fewer = enumerationPlan({ ...config, carriers: { disabled: ['page.displacement.magnitude'] } });
-    expect(info(root)).toContain(`${plan.readings.length - 1} switched-on readings`);
-    expect(info(root)).toContain(fewer.specCount.toLocaleString());
-    // the bundled run used all of them
-    await vi.waitFor(() => expect(src(root)).toMatch(/No run yet for the readings you have on/), { timeout: 10000, interval: 50 });
-    root.remove();
-  });
-
-  it('shows the bundled full run ordered by the current score; Add to Systems is idempotent', async () => {
-    const { root } = mount();
-    open(root);
-    await vi.waitFor(() => expect(tiles(root).length).toBeGreaterThan(0), { timeout: 10000, interval: 50 });
-    expect(src(root)).toMatch(/^The full run: /);
-    const scores = tiles(root).map((t) => Number(/score (-?[\d.]+)/.exec(t.textContent!)![1]));
-    for (let i = 1; i < scores.length; i++) expect(scores[i]!).toBeLessThanOrEqual(scores[i - 1]!);
-    const cards = root.querySelectorAll('.syscard').length;
-    q<HTMLButtonElement>(root, '.sysenumadd[data-i="0"]').click();
-    expect(root.querySelectorAll('.syscard').length).toBe(cards + 1);
-    expect(q<HTMLButtonElement>(root, '.sysenumadd[data-i="0"]').disabled).toBe(true);
-    q<HTMLButtonElement>(root, '.sysenumaddtop').click();
-    const n = Math.min(10, tiles(root).length);
-    expect(root.querySelectorAll('.syscard').length).toBe(cards + n); // the first was already in
-    expect(loadUserSystems().filter((d) => d.id.startsWith('enum-')).length).toBe(n);
-    root.remove();
-  }, 30000);
-
-  it('runs an even sample here, shows it, and keeps it across a reload', async () => {
-    const { root } = mount();
-    open(root);
-    const n = q<HTMLInputElement>(root, '.sysenumn');
-    n.value = '3';
-    q<HTMLButtonElement>(root, '.sysenumrun').click();
-    expect(q<HTMLButtonElement>(root, '.sysenumrun').disabled).toBe(true);
-    await vi.waitFor(() => expect(src(root)).toMatch(/^Your run: 3 of /), { timeout: 30000, interval: 50 });
-    expect(q<HTMLButtonElement>(root, '.sysenumrun').disabled).toBe(false);
-    root.remove();
-    const again = mount();
-    open(again.root);
-    expect(src(again.root)).toMatch(/^Your run: 3 of /);
-    again.root.remove();
-  }, 60000);
-});
-
-describe('app: learn a weight set (Systems tab, from the score database)', () => {
+describe('app: learn a weight set (Database tab)', () => {
   beforeEach(() => {
     history.replaceState(null, '', '#');
     localStorage.removeItem('diagram-evolver:systems');
     localStorage.removeItem('diagram-evolver:scoredb');
     localStorage.removeItem('diagram-evolver:weightsets');
   });
-  const open = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="systems"]').click();
-  const ready = async (root: HTMLElement): Promise<void> => {
-    const n = q<HTMLInputElement>(root, '.sysn');
-    n.value = '3';
-    n.dispatchEvent(new Event('change'));
-    const total = BUILTIN_SYSTEMS.length * 3;
-    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysrankinfo').textContent).toMatch(new RegExp(`^${total} of ${total} results stored`)), { timeout: 30000, interval: 50 });
-  };
   const learn = (root: HTMLElement, target: string): string => {
     const sel = q<HTMLSelectElement>(root, '.syslearntarget');
     sel.value = target;
@@ -1893,37 +1861,39 @@ describe('app: learn a weight set (Systems tab, from the score database)', () =>
     return q<HTMLElement>(root, '.syslearnhead').textContent!;
   };
 
-  it('bars under the Default: nothing to change, ranges shown, nothing to save', async () => {
+  it('learns against every system in the database and saves a learned set that applies globally', async () => {
     const { root } = mount();
-    open(root);
-    await ready(root);
-    expect(learn(root, 'bars')).toMatch(/already wins on all 3 datasets/);
+    dbOpen(root);
+    await dbReady(root);
+    const top = q<HTMLElement>(root, '.dbtable tbody tr').dataset.id!;
+    const second = root.querySelectorAll<HTMLElement>('.dbtable tbody tr')[1]!.dataset.id!;
+    const name = q<HTMLElement>(root, `.dbtable tr[data-id="${second}"] td:nth-child(3)`).firstChild!.textContent!.trim();
+    const head = learn(root, second);
+    expect(head).toMatch(/wins on \d+ of 10 datasets|No weights in range/);
     expect(root.querySelectorAll('.syslearntable tbody tr').length).toBe(5);
-    expect(root.querySelector('.syslearnsave')).toBeNull();
+    if (/wins on 10 of 10 datasets with these weights/.test(head)) {
+      q<HTMLButtonElement>(root, '.syslearnsave').click();
+      const chip = q<HTMLElement>(root, '#scoringpanel .sclearned');
+      expect(chip.textContent).toContain(name.slice(0, 10));
+      chip.click(); // apply it globally: the learned winner now tops the ranking
+      await vi.waitFor(() => expect(q<HTMLElement>(root, '.dbtable tbody tr').dataset.id).toBe(second), { timeout: 30000, interval: 50 });
+    } else expect(top).not.toBe(second);
     root.remove();
   }, 60000);
 
-  it('mirrored bars: learns the change that makes it win, saves it as a learned set that applies globally', async () => {
-    const { root } = mount();
-    open(root);
-    await ready(root);
-    expect(learn(root, 'mirrored-bars')).toMatch(/wins on 3 of 3 datasets with these weights \(now 0 of 3/);
-    q<HTMLButtonElement>(root, '.syslearnsave').click();
-    const chip = q<HTMLElement>(root, '#scoringpanel .sclearned');
-    expect(chip.textContent).toContain('Mirrored');
-    chip.click(); // select it globally: mirrored bars now top the ranking
-    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysranktable tbody tr td:nth-child(2)').textContent).toMatch(/[Mm]irrored/), { timeout: 30000, interval: 50 });
-    root.remove();
+  it('waits for the database before learning', async () => {
+    const keep = config.systems.database.fillTop;
+    config.systems.database.fillTop = 50;
+    try {
+      const { root } = mount();
+      dbOpen(root);
+      await dbReady(root);
+      q<HTMLButtonElement>(root, '#databasetab .sctoggle[data-opt="countLooks"]').click(); // a setup the bundle lacks
+      q<HTMLButtonElement>(root, '.syslearnrun').click();
+      expect(q<HTMLElement>(root, '.syslearnout').textContent).toMatch(/still scoring/);
+      root.remove();
+    } finally {
+      config.systems.database.fillTop = keep;
+    }
   }, 60000);
-
-  it('waits for the database before learning', () => {
-    const { root } = mount();
-    open(root);
-    const n = q<HTMLInputElement>(root, '.sysn');
-    n.value = '40';
-    n.dispatchEvent(new Event('change'));
-    q<HTMLButtonElement>(root, '.syslearnrun').click();
-    expect(q<HTMLElement>(root, '.syslearnout').textContent).toMatch(/still scoring/);
-    root.remove();
-  });
 });

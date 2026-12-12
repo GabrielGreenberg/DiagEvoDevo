@@ -20,7 +20,7 @@
 // point), kept if every constraint holds within tolerance, read back by the extractor, and deduped
 // by system key. The census then scores the distinct systems across datasets.
 
-import type { Config } from '../../config';
+import { N_PARAMS, type Config } from '../../config';
 import { seedToDataSet, type DataSet } from '../data';
 import type { Figure } from '../figure';
 import { frameFromConfig, pageFromConfig } from '../frame';
@@ -343,4 +343,46 @@ function hashKey(s: string): string {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
+}
+
+// ── guards (the database bundle and merged reports are read from JSON) ────────────────────
+
+const ROLES: readonly Role[] = ['still', 'order', 'values', 'values-reversed'];
+
+const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const strs = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === 'string');
+
+/** A found system (`withTotal` false: as the database bundle stores it, without its score). */
+export function isFoundSystem(x: unknown, withTotal = true): x is FoundSystem {
+  const f = x as FoundSystem;
+  return (
+    !!f &&
+    typeof f.key === 'string' &&
+    typeof f.label === 'string' &&
+    !!f.spec &&
+    strs(f.spec.readings) &&
+    Array.isArray(f.spec.roles) &&
+    f.spec.roles.length === f.spec.readings.length &&
+    f.spec.roles.every((r) => ROLES.includes(r)) &&
+    finite(f.template) &&
+    Array.isArray(f.figure) &&
+    f.figure.length === N_PARAMS &&
+    f.figure.every(finite) &&
+    (!withTotal || finite(f.total)) &&
+    finite(f.specs)
+  );
+}
+
+export function isEnumerationReport(x: unknown): x is EnumerationReport {
+  const r = x as EnumerationReport;
+  return (
+    !!r &&
+    finite(r.dataSeed) &&
+    strs(r.readings) &&
+    finite(r.specCount) &&
+    finite(r.specsTried) &&
+    finite(r.feasible) &&
+    Array.isArray(r.systems) &&
+    r.systems.every((f) => isFoundSystem(f))
+  );
 }

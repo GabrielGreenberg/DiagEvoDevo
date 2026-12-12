@@ -100,6 +100,7 @@ import { createSystemLibrary } from './systemLibrary';
 import { createGalleryStore } from './galleryStore';
 import { mountGalleryTab } from './galleryTab';
 import { mountSystemsTab } from './systemsTab';
+import { mountDatabaseTab } from './databaseTab';
 import { mountCompetitionTab } from './competitionTab';
 import { mountTabs, tabFromHash, type TabId } from './tabs';
 
@@ -160,6 +161,7 @@ export function startApp(
     <main class="main" data-tab="competition" id="competitiontab" hidden></main>
     <main class="main" data-tab="sandbox" id="sandboxtab" hidden></main>
     <main class="main" data-tab="systems" id="systemstab" hidden></main>
+    <main class="main" data-tab="database" id="databasetab" hidden></main>
     <main class="main tabpage" data-tab="gallery" id="gallerytab" hidden></main>
     <main class="main tabpage" data-tab="library" hidden>
       <div class="tabcol"><div class="panel librarypanel" id="librarypanel"></div></div>
@@ -709,6 +711,14 @@ export function startApp(
       selectTab('sandbox');
     },
     library,
+  });
+  const databaseTab = mountDatabaseTab(root.querySelector('#databasetab') as HTMLElement, {
+    getCfg: pendingCfg,
+    openInSandbox: (f) => {
+      sandbox.setFigure(f);
+      selectTab('sandbox');
+    },
+    library,
     getWeightSets: () => allWeightSets(),
     cfgForValues: (values) => {
       const st = store.get();
@@ -749,6 +759,7 @@ export function startApp(
   const evolveSide = root.querySelector('#evolveside') as HTMLElement;
   const sandboxSide = sandboxRoot.querySelector('.sidepane') as HTMLElement;
   const systemsSide = root.querySelector('#systemstab .sidepane') as HTMLElement;
+  const databaseSide = root.querySelector('#databasetab .sidepane') as HTMLElement;
   const tabs = mountTabs(
     root.querySelector('#tabbar') as HTMLElement,
     sections,
@@ -760,7 +771,8 @@ export function startApp(
           evolve: { parent: evolveSide, before: optimizerRoot },
           // after the comparison (the sandbox's headline), before the full score breakdown
           sandbox: { parent: sandboxSide, before: sandboxSide.querySelector<HTMLElement>('.sbxscore') },
-          // under the Rankings, so toggling an option re-ranks the systems right above it
+          // under the database's scoring summary, so toggling an option re-ranks the systems beside it
+          database: { parent: databaseSide, before: null },
           systems: { parent: systemsSide, before: systemsSide.querySelector<HTMLElement>('.syscensus') },
         },
       },
@@ -768,6 +780,7 @@ export function startApp(
     (id) => {
       if (id === 'sandbox') sandbox.refresh();
       if (id === 'systems') systemsTab.refresh();
+      if (id === 'database') databaseTab.refresh();
       if (id === 'competition') competitionTab.refresh();
       if (id === 'gallery') galleryTab.refresh();
     },
@@ -778,6 +791,7 @@ export function startApp(
   store.subscribe(() => {
     sandbox.refresh();
     systemsTab.refresh();
+    databaseTab.refresh();
     galleryTab.refresh();
   });
 

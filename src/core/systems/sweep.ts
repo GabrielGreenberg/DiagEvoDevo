@@ -171,9 +171,12 @@ export function learnWeights(rows: readonly MarginRow[], w0: LinearWeights, boun
   const width = keys.map((k) => Math.max(1e-9, bounds[k]![1] - bounds[k]![0]));
   const clamp = (x: number[]): number[] => x.map((v, i) => Math.min(bounds[keys[i]!]![1], Math.max(bounds[keys[i]!]![0], v)));
   const start = clamp(keys.map((k) => w0[k] ?? 0));
-  const A = rows.map((r) => keys.map((k) => r.a[k] ?? 0));
-  const C = rows.map((r) => r.c);
   const eps = opts.margin;
+  // A row met with the margin at EVERY point of the box never contributes to the penalty: drop it
+  // (exact). With thousands of rivals in the database, almost every row is such a row.
+  const binding = rows.filter((r) => keys.reduce((m, k) => m + Math.min((r.a[k] ?? 0) * bounds[k]![0], (r.a[k] ?? 0) * bounds[k]![1]), r.c) < eps);
+  const A = binding.map((r) => keys.map((k) => r.a[k] ?? 0));
+  const C = binding.map((r) => r.c);
   let x = start.slice();
   for (const mu of opts.stages) {
     const value = (y: number[]): { f: number; g: number[] } => {

@@ -10,6 +10,29 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 8: the Database tab — every complete system over 9 readings (2026-12-12)
+User ask: "a database of all possible systems … a database tab … we don't need all possible
+readings, just these": left x, right x, lower y, upper y, fr·near dist, fr·far dist, length, tilt,
+fr·mid angle (config `systems.database.readings`; off: mid x, mid y, fr·mid dist, |run|, |rise|).
+- `core/systems/database.ts`: `databaseCfg` (exactly those readings on), `databaseSeeds`
+  (`systems.database.datasets` = 10), the bundle type, `bundleDefinitions`/`bundleSystems`
+  (library definitions, ids `enum-<hash>`), `scoreSystemsSteps` (draw once per dataset, score
+  under every setup). The database knobs are outside the score signature.
+- Bundle `core/systems/database.json` (`npm run enumerate -- --database` ×4 shards, merge with
+  `--keep 1000000`, then `npm run database -- --enum … --shard k/4`, `--merge`): 14,133 specs,
+  3,706 drawn exactly, 2,437 distinct systems; raw terms on 10 datasets under Default and Neutral
+  (6 significant digits). ~10 min + ~8 min on 4 cloud cores.
+- Database tab: ranking of built-ins + your library + every bundled system over the database
+  readings under the current scoring options (weights re-rank instantly; a structural setup the
+  bundle lacks is scored in the background for yours, the built-ins and the top
+  `systems.database.fillTop` under Default, "Score all" for the rest; your cells live in
+  localStorage apart from the bundle), filter, Show more, thumbnails, Sandbox / Add, a column per
+  weight set, Learn a weight set (rivals = every fully scored system; `learnWeights` now drops rows
+  that hold everywhere in the box — exact), export/import of your cells.
+- Moved off the Systems tab: Rankings, weight-set matrix, Learn, and the "Every complete system"
+  panel (deleted with persistence/enumeration.ts and the 14-reading enumerated.json; the report
+  guards moved to core/systems/enumerate.ts). `npm run census -- --enumerated K` reads the bundle.
+
 ### ✅ WORKBENCH step 7: Sandbox constraints + counterexample gallery (2026-12-06)
 User asks: "fix certain constraints if i want (e.g. length=sales). these can be part of the process";
 a counterexample = "similar ranked to the bar chart, but intuitively worse — some additional parameter

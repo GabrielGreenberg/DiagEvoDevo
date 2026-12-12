@@ -92,6 +92,16 @@ describe('sweep: learning the nearest weights that make a system win', () => {
   const opts = config.systems.sweep;
   const row = (c: number, a: Record<string, number>, seed = 1, rivalId = 'r'): MarginRow => ({ seed, rivalId, c, a });
 
+  it('rows met everywhere in the box change nothing (they are pruned, exactly)', () => {
+    const b = { x: [0, 5] as [number, number], y: [0, 5] as [number, number] };
+    const binding = [row(-1, { x: 1, y: 1 }), row(-0.5, { x: 2, y: -1 })];
+    const slack = Array.from({ length: 2000 }, (_, i) => row(1 + i, { x: 0.1, y: -0.1 }, i));
+    const a = learnWeights(binding, { x: 0, y: 0 }, b, opts);
+    const c = learnWeights([...slack, ...binding], { x: 0, y: 0 }, b, opts);
+    expect(c.x).toBe(a.x);
+    expect(c.y).toBe(a.y);
+  });
+
   it('already winning everywhere: the weights come back unchanged', () => {
     const w0 = { x: 0.3, y: 0.7 };
     const w = learnWeights([row(0.5, { x: 1, y: -1 })], w0, { x: [0, 1], y: [0, 1] }, opts);

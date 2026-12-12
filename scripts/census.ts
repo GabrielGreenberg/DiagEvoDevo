@@ -3,17 +3,17 @@
 // The system census from the command line (CLAUDE.md principle II: a repeatable workflow). Scores
 // every built-in system across N random datasets under the config defaults and prints the ranking,
 // the readings that separate the baseline from most rivals, and the per-rival term gaps — the same
-// generator the Systems tab runs (core/systems/census.ts). With --enumerated K the best K systems of
-// the enumeration (the bundled full run, or --from a merged report) join the built-ins, as the same
-// library definitions the Systems tab's "Add to Systems" makes.
+// generator the Systems tab runs (core/systems/census.ts). With --enumerated K the first K systems of
+// the system database (database.json, best on its reference dataset first; or --from a merged
+// enumeration report) join the built-ins, as the same library definitions "Add to Systems" makes.
 
 import { config } from '../src/config';
 import { readFileSync } from 'node:fs';
 import { BUILTIN_SYSTEMS } from '../src/core/systems/builtins';
 import { systemFromDefinition } from '../src/core/systems/define';
-import { foundDefinition } from '../src/core/systems/enumerate';
-import bundled from '../src/core/systems/enumerated.json';
-import { isEnumerationReport } from '../src/persistence/enumeration';
+import { foundDefinition, isEnumerationReport } from '../src/core/systems/enumerate';
+import bundled from '../src/core/systems/database.json';
+import { bundleSystems, isDatabaseBundle } from '../src/core/systems/database';
 import { runCensus, defaultSeeds, distinctiveReadings } from '../src/core/systems/census';
 
 declare const process: { argv: string[] };
@@ -27,9 +27,16 @@ const baselineId = arg('baseline') ?? 'bars';
 
 const k = Number(arg('enumerated') ?? 0);
 const from = arg('from');
-const enumRep: unknown = from ? JSON.parse(readFileSync(from, 'utf8')) : bundled;
-if (k > 0 && !isEnumerationReport(enumRep)) throw new Error('census: not an enumeration report');
-const found = k > 0 && isEnumerationReport(enumRep) ? enumRep.systems.slice(0, k).map((f) => systemFromDefinition(foundDefinition(f, enumRep, config, 0))) : [];
+let found: ReturnType<typeof systemFromDefinition>[] = [];
+if (k > 0 && from) {
+  const enumRep: unknown = JSON.parse(readFileSync(from, 'utf8'));
+  if (!isEnumerationReport(enumRep)) throw new Error('census: not an enumeration report');
+  found = enumRep.systems.slice(0, k).map((f) => systemFromDefinition(foundDefinition(f, enumRep, config, 0)));
+} else if (k > 0) {
+  const b: unknown = bundled;
+  if (!isDatabaseBundle(b)) throw new Error('census: no system database bundled (npm run database)');
+  found = bundleSystems({ ...b, systems: b.systems.slice(0, k) }, config);
+}
 
 const t0 = Date.now();
 const rep = runCensus({ systems: [...BUILTIN_SYSTEMS, ...found], baselineId, dataSeeds: defaultSeeds(n), cfg: config });

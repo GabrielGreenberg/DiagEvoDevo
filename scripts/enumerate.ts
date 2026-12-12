@@ -3,7 +3,10 @@
 //   npm run enumerate -- --shard 0/4 --out enum-0.json     one shard of the spec list
 //   npm run enumerate -- --merge enum-*.json --out all.json merge shard reports (keeps the best
 //                                                           config.systems.enumerate.keep; --keep N)
-//   The bundled full run is src/core/systems/enumerated.json (merge output, read by the Systems tab).
+//   npm run enumerate -- --database ...                     over the system database's readings
+//                                                           (config systems.database.readings);
+//                                                           scripts/database.ts turns the merged
+//                                                           report into the Database tab's bundle.
 //   npm run enumerate -- --limit 200                        a quick sample (prints the top systems)
 //
 // The same generator the Systems tab runs (core/systems/enumerate.ts; CLAUDE.md principle II).
@@ -12,6 +15,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { config } from '../src/config';
 import { seedToDataSet } from '../src/core/data';
+import { databaseCfg } from '../src/core/systems/database';
 import { compactReport, enumerateSteps, enumerationPlan, mergeReports, type EnumerationReport } from '../src/core/systems/enumerate';
 
 declare const process: { argv: string[]; stdout: { write(s: string): void } };
@@ -22,6 +26,8 @@ const arg = (name: string): string | undefined => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const out = arg('out');
+// --database: enumerate over the system database's readings (config systems.database.readings)
+const cfg = argv.includes('--database') ? databaseCfg(config) : config;
 const print = (rep: EnumerationReport): void => {
   console.log(`specs ${rep.specsTried}/${rep.specCount} · feasible ${rep.feasible} · distinct systems ${rep.systems.length}`);
   for (const s of rep.systems.slice(0, 25)) console.log(`${s.total.toFixed(3)}  ×${s.specs}  ${s.label}`);
@@ -36,9 +42,9 @@ if (argv.includes('--merge')) {
 } else {
   const [k, n] = (arg('shard') ?? '0/1').split('/').map(Number);
   const limit = arg('limit') ? Number(arg('limit')) : undefined;
-  const plan = enumerationPlan(config);
+  const plan = enumerationPlan(cfg);
   console.log(`readings ${plan.readings.length} · independent 4-sets ${plan.sets.length} · specs ${plan.specCount}`);
-  const g = enumerateSteps(config, seedToDataSet(config.seeds.data), { shard: k ?? 0, of: n ?? 1, ...(limit ? { limit } : {}) });
+  const g = enumerateSteps(cfg, seedToDataSet(config.seeds.data), { shard: k ?? 0, of: n ?? 1, ...(limit ? { limit } : {}) });
   const t0 = Date.now();
   let r = g.next();
   while (!r.done) {
