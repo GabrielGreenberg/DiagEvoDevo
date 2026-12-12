@@ -147,7 +147,9 @@ describe('enumeration: canonical drawing', () => {
   const data = seedToDataSet(config.seeds.data);
   const frame = frameFromConfig(config);
   const page = pageFromConfig(config);
+  // the reader's (tie-blurred) readings, and the ink's own (true min/max: what a drawing is held to)
   const read = (id: string, fig: Float64Array): Float64Array => carriers(config).find((c) => c.id === id)!.measurement.extract(fig, frame, page);
+  const ink = (id: string, fig: Float64Array): Float64Array => carriers(config).find((c) => c.id === id)!.measurement.extract(fig, frame, page, 0);
   const bars: Spec = { readings: [MID_X, LOWER_Y, UPPER_Y, TILT], roles: ['order', 'still', 'values', 'still'] };
   const tol = 0.5; // page units: well inside the agreement tolerance σ_eq (5)
 
@@ -181,9 +183,11 @@ describe('enumeration: canonical drawing', () => {
   });
 
   it('bars come out as bars: on the axis, upright, evenly spaced — whatever figure they start from', () => {
-    const a = realizeSpec(bars, data, config, [1]);
-    const b = realizeSpec(bars, data, config, [2]);
-    expect(a.feasible && b.feasible).toBe(true);
+    const a = realizeSpec(bars, data, config);
+    expect(a.feasible).toBe(true);
+    // a second, visibly different free drawing of the same spec: shove every endpoint around
+    const shoved = Float64Array.from(a.figure, (x, i) => x + 8 * Math.sin(1.7 * i + 0.3));
+    const b = { figure: idealize(specParts(bars, data, config), data, config, shoved, { freeze: false, exact: false }).figure };
     // the two free drawings really differ (the quirks a canonical drawing must remove)
     expect(Math.max(...a.figure.map((x, i) => Math.abs(x - b.figure[i]!)))).toBeGreaterThan(5);
     const ca = canonicalize(bars, data, config, a.figure)!;
@@ -192,16 +196,16 @@ describe('enumeration: canonical drawing', () => {
     expect(ca.result.spec.canonical).toEqual(cb.result.spec.canonical);
     const fa = ca.result.figure;
     for (const id of [MID_X, LOWER_Y, UPPER_Y]) {
-      const ra = read(id, fa);
-      const rb = read(id, cb.result.figure);
+      const ra = ink(id, fa);
+      const rb = ink(id, cb.result.figure);
       for (let i = 0; i < ra.length; i++) expect(Math.abs(ra[i]! - rb[i]!)).toBeLessThan(tol);
     }
     // on the axis
-    for (const y of read(LOWER_Y, fa)) expect(Math.abs(y)).toBeLessThan(tol);
+    for (const y of ink(LOWER_Y, fa)) expect(Math.abs(y)).toBeLessThan(tol);
     // upright: every segment vertical
     for (let i = 0; i < 12; i++) expect(Math.abs(fa[4 * i]! - fa[4 * i + 2]!)).toBeLessThan(tol);
     // evenly spaced in label order
-    const xs = Array.from(read(MID_X, fa)).sort((p, q) => p - q);
+    const xs = Array.from(ink(MID_X, fa)).sort((p, q) => p - q);
     const gaps = xs.slice(1).map((v, i) => v - xs[i]!);
     for (const g of gaps) expect(Math.abs(g - gaps[0]!)).toBeLessThan(tol);
     expect(specWords(ca.result.spec, config)).toMatch(/lower y held still at 0.*tilt held still at 90°/);
@@ -216,8 +220,8 @@ describe('enumeration: canonical drawing', () => {
     for (let i = 0; i < 12; i++) expect(Math.abs(Math.min(fig[4 * i + 1]!, fig[4 * i + 3]!))).toBeLessThan(1e-3);
     // heights exactly proportional to the values
     const uy = exact(UPPER_Y);
-    const ratio = Array.from(uy, (u, i) => u / data.values[i]!);
-    expect(Math.max(...ratio) - Math.min(...ratio)).toBeLessThan(1e-6 * Math.max(...ratio));
+    const k = Math.max(...Array.from(uy, (u, i) => u / data.values[i]!));
+    for (let i = 0; i < 12; i++) expect(Math.abs(uy[i]! - k * data.values[i]!)).toBeLessThan(1e-3);
     // the reader's own (tie-blurred) lower y is NOT constant on a perfectly grounded bar chart:
     // min is smoothed with ε_sort, so a bar of height h reads ≈ −ε²/(4h) — the score sees a slightly
     // uneven baseline that the ink does not have (a finding reported to the user, not a bug here)

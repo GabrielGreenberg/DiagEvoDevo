@@ -60,7 +60,13 @@ const pen = {
   onPageStrength: penalty ?? maxOf('onPageStrength'),
 };
 
-const name = (id: string): string => systems.find((s) => s.id === id)?.name ?? id;
+// enumerated systems share labels ("values → length · label order → lower y" names many): name
+// them by their defining spec, which is unique
+const name = (id: string): string => {
+  const s = systems.find((x) => x.id === id);
+  if (!s) return id;
+  return id.startsWith('enum-') ? s.note.replace(/^Found by enumeration: /, '').replace(/\.$/, '') : s.name;
+};
 console.log(`# Database variants: ${systems.length.toLocaleString()} systems × ${b.seeds.length} datasets`);
 console.log(`\nMeaningless variation and off-page ink at ${pen.meaninglessVariationStrength} and ${pen.onPageStrength}; every other strength at its default.\n`);
 console.log(`| extra matches | agreement | ruler | uneven baselines | Bar chart rank | Bar chart mean | best other | its mean | bars − best other | wins (bars) | top ${top} |`);

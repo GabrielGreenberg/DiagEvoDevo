@@ -10,6 +10,34 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 9: canonical, EXACT system drawings + all scoring setups + variants (2026-12-12)
+User: "the point of moving to systems … is so that we can fix expressive adequacy — any reading that
+is supposed to carry an order/value must do so perfectly" (the step-8 drawings showed evolved quirks:
+lumpy spacing, common leans, bars wobbling off the baseline).
+- Root causes: (1) "drawable" meant within σ_eq (5 page units); (2) ordinal targets enforced order
+  only and level-free constants took the random template's level; (3) the solver held the READER's
+  readings, which sort endpoints with smin/smax (census.epsSort = 2), so "lower y = 0" floated each
+  bar ≈ 1/h above the axis.
+- Canonical drawing (enumerate.ts `canonicalize`, `standardLevels`, `Spec.canonical {still, start}`,
+  config `systems.enumerate.canonical`): order at EXACTLY evenly spaced levels from the axis
+  (`Correspondence.exact`), held-still readings at standard levels (positions 0/½/1 of the order span;
+  tilts 0/45/90/135° — the axial reading is the doubled angle; bearings 0/45/90°), the score picking
+  the combination; other order starts only if none holds. Angle value scales keep a margin off both ends.
+- Exact (idealize phase 3, config `solver.exactTol` 1e-4 σ_eq, `polishFrom`, `polishRounds`,
+  `drawEpsSort` 0): proximal re-anchored polish on the ink's own readings (`Measurement.extract(…,
+  epsSort)` override; the score path is untouched). Canonical drawings must hold to exactTol.
+- Rebuilt bundle (version 2): 14,133 specs → 3,791 drawable within σ_eq → 1,959 with no exact
+  canonical drawing (sampled: most only ever held approximately) → 1,226 distinct systems; scored on
+  10 datasets under ALL 6 distinct structural setups (`structuralSetups`). Enumeration ~2 h on 4
+  cloud cores (was 10 min), scoring ~4 min.
+- `npm run variants` (scripts/variants.ts): 36 switch combinations, meaningless variation + off-page
+  at 2. Bars #1 in 27/36; every loss has uneven baselines OFF and agreement ≠ "same number"; the
+  rival is the centered horizontal (butterfly) chart. With uneven baselines on, bars win 100% of
+  datasets in every variant; runners-up there include a degenerate all-overlapping figure (left x
+  values reversed, lower/upper y held at 90, length order) — a gallery candidate.
+- Finding (not changed, user's call): with census.epsSort = 2 a perfectly grounded bar reads lower y
+  ≈ −ε²/(4h), so the score sees a slightly uneven baseline that the ink does not have.
+
 ### ✅ WORKBENCH step 8: the Database tab — every complete system over 9 readings (2026-12-12)
 User ask: "a database of all possible systems … a database tab … we don't need all possible
 readings, just these": left x, right x, lower y, upper y, fr·near dist, fr·far dist, length, tilt,
