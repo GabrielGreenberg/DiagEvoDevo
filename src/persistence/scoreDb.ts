@@ -11,7 +11,7 @@ import { emptyDb, type RawTerms, type ScoreDbData, type SetupTable } from '../co
 
 const KEY = 'diagram-evolver:scoredb';
 
-interface PackedTable {
+export interface PackedTable {
   signature: string;
   createdAt: number;
   rel: string[];
@@ -19,12 +19,14 @@ interface PackedTable {
   /** systemId → seed → [rel values…, raw values…] */
   cells: Record<string, Record<string, number[]>>;
 }
-interface Packed {
+export interface PackedScoreDb {
   version: 1;
   tables: PackedTable[];
 }
 
-function pack(db: ScoreDbData): Packed {
+/** The compact form (term keys once per table, each cell a number array). `digits` rounds the
+ *  cells to that many significant digits (the bundled database; storage keeps them exact). */
+export function pack(db: ScoreDbData, digits?: number): PackedScoreDb {
   return {
     version: 1,
     tables: Object.values(db.setups).map((t) => {
@@ -34,16 +36,16 @@ function pack(db: ScoreDbData): Packed {
       const cells: PackedTable['cells'] = {};
       for (const [sys, bySeed] of Object.entries(t.entries)) {
         cells[sys] = {};
-        for (const [seed, r] of Object.entries(bySeed)) cells[sys]![seed] = [...rel.map((k) => r.rel[k] ?? 0), ...raw.map((k) => r.raw[k] ?? 0)];
+        for (const [seed, r] of Object.entries(bySeed)) cells[sys]![seed] = [...rel.map((k) => r.rel[k] ?? 0), ...raw.map((k) => r.raw[k] ?? 0)].map((x) => (digits ? Number(x.toPrecision(digits)) : x));
       }
       return { signature: t.signature, createdAt: t.createdAt, rel, raw, cells };
     }),
   };
 }
 
-function unpack(p: unknown): ScoreDbData {
+export function unpack(p: unknown): ScoreDbData {
   const db = emptyDb();
-  const pk = p as Packed;
+  const pk = p as PackedScoreDb;
   if (!pk || pk.version !== 1 || !Array.isArray(pk.tables)) return db;
   for (const t of pk.tables) {
     if (!t || typeof t.signature !== 'string' || !Array.isArray(t.rel) || !Array.isArray(t.raw) || !t.cells) continue;

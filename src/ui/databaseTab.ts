@@ -1,0 +1,463 @@
+// src/ui/databaseTab.ts
+//
+// The DATABASE tab (Gabriel, 2026-12-11: "a database of all possible systems … we don't need all
+// possible readings, just these"): every complete system over the database readings (config
+// systems.database.readings), found by `npm run enumerate -- --database` and scored on a fixed set
+// of datasets by `npm run database` (core/systems/database.ts; bundled as database.json), plus the
+// built-in systems and the ones in your library — ranked by their average score.
+//
+// The ranking is always over the DATABASE readings with the scoring options you have now (the
+// Scoring panel; the readings switched on in the app are a separate choice). A weight change
+// re-ranks at once from stored raw terms. A structural option the bundle was not scored under is
+// scored here in the background — your systems, the built-ins and the `fillTop` best bundled systems
+// under Default; "Score all" does the rest — and kept (localStorage) apart from the bundle.
+
+import type { Config } from '../config';
+import type { ScoringValues } from '../scoringOptions';
+import { seedToDataSet } from '../core/data';
+import type { Figure } from '../core/figure';
+import { frameFromConfig } from '../core/frame';
+import { allCarriers } from '../core/measurements/registry';
+import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
+import { bundleDefinitions, databaseCfg, databaseSeeds, isDatabaseBundle, type DatabaseBundle } from '../core/systems/database';
+import { LINEAR_KEYS, emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow, type ScoreDbData } from '../core/systems/scoreDb';
+import { learnWeights, marginRows, summarize, weightRanges, type SweepSummary } from '../core/systems/sweep';
+import type { RepSystem } from '../core/systems/system';
+import { exportScoreDb, importScoreDb, loadScoreDb, saveScoreDb, unpack } from '../persistence/scoreDb';
+import { boundsOf, learnableWeights, makeWeightSet, representable, valuesWithWeights, type WeightSet } from '../weightSets';
+import { figureBounds, renderCanvas, type Viewport } from './canvas';
+import type { SystemLibrary } from './systemLibrary';
+import { systemFromDefinition, type SystemDefinition } from '../core/systems/define';
+
+export interface DatabaseDeps {
+  getCfg(): Config;
+  openInSandbox(f: Figure): void;
+  library: SystemLibrary;
+  /** Every weight set (built-in presets first). The ranking shows a column per set. */
+  getWeightSets(): readonly WeightSet[];
+  /** The full scoring setup a set of values stands for. */
+  cfgForValues(values: ScoringValues): Config;
+  /** The scoring values as the panel stands (what a learned set starts from). */
+  currentValues(): ScoringValues;
+  saveWeightSet(set: WeightSet): void;
+  /** The bundled database (default: the lazily imported database.json). */
+  loadBundle?: () => Promise<unknown>;
+}
+
+export interface DatabaseApi {
+  refresh(): void;
+}
+
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): DatabaseApi {
+  root.innerHTML = `
+    <section class="syspane dbpane">
+      <div class="sysintro muted">Every complete representational system over the database readings, each drawn by the solver and scored on the same datasets, ranked by its average score under the scoring options you have now. A complete system fixes four independent readings per segment: each is held still, carries label order, or carries the values. Change a weight and the ranking updates at once. The built-in systems and the ones in your library are ranked with them.</div>
+      <div class="muted dbinfo"></div>
+      <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <span class="muted dbbars"></span></div>
+      <div class="syswide"><table class="sbxterms dbtable"><thead><tr><th>#</th><th></th><th>system</th><th>mean score</th><th>spread</th><th>wins</th><th title="rank under the Default scoring setup">Default</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="sysctl"><button class="dbmore">Show more</button></div>
+    </section>
+    <aside class="sidepane">
+      <div class="panel sysrank">
+        <h3>Database</h3>
+        <div class="muted sysrankinfo"></div>
+        <div class="sysctl"><button class="dbscoreall" hidden>Score all</button></div>
+        <details class="sysbysets"><summary class="muted">Ranks under each weight set</summary>
+          <div class="muted sysnote2">Rank of each shown system under every weight set (hover a rank for its mean score). Save weight sets from the Scoring panel's “save as…”.</div>
+          <div class="syswide"><table class="sbxterms syssettable"><thead></thead><tbody></tbody></table></div>
+        </details>
+        <details class="syslearn"><summary class="muted">Learn a weight set</summary>
+          <div class="muted sysnote2">The smallest change to the current weights under which the chosen system beats every other scored system on every dataset (by at least <span class="syslearnmargin"></span>).</div>
+          <div class="sysctl"><label>make <select class="syslearntarget"></select> win</label> <button class="syslearnrun">Learn</button></div>
+          <div class="syslearnout"></div>
+        </details>
+        <div class="sysrankbtns"><button class="sysdbexport" title="Download the scores computed here (not the bundled ones) as a JSON file">Export database</button> <label class="sysdbimportlbl"><span class="filebtn">Import…</span><input type="file" accept=".json,application/json" class="sysdbimport" hidden></label></div>
+      </div>
+    </aside>`;
+  const q = <T extends HTMLElement>(sel: string): T => root.querySelector(sel) as T;
+  const info = q<HTMLElement>('.dbinfo');
+  const barsLine = q<HTMLElement>('.dbbars');
+  const filter = q<HTMLInputElement>('.dbfilter');
+  const body = q<HTMLElement>('.dbtable tbody');
+  const moreBtn = q<HTMLButtonElement>('.dbmore');
+  const rankInfo = q<HTMLElement>('.sysrankinfo');
+  const scoreAllBtn = q<HTMLButtonElement>('.dbscoreall');
+  const setHead = q<HTMLElement>('.syssettable thead');
+  const setBody = q<HTMLElement>('.syssettable tbody');
+  let shown = deps.getCfg().systems.database.show;
+
+  // ── the bundle (read-only) and your scores (localStorage), kept apart ───────────────────
+  let bundle: DatabaseBundle | null = null;
+  let bundleState: 'loading' | 'ready' | 'none' = 'loading';
+  let bundled: RepSystem[] = [];
+  let bundledDefs = new Map<string, SystemDefinition>();
+  let bundledDb: ScoreDbData = emptyDb();
+  const mine = loadScoreDb();
+  void (deps.loadBundle ?? (() => import('../core/systems/database.json').then((m: { default: unknown }) => m.default)))()
+    .then((b) => {
+      if (isDatabaseBundle(b)) {
+        bundle = b;
+        const defs = bundleDefinitions(b, databaseCfg(deps.getCfg()));
+        bundledDefs = new Map(defs.map((d) => [d.id, d]));
+        bundled = defs.map(systemFromDefinition);
+        bundledDb = unpack(b.scores);
+        bundleState = 'ready';
+      } else bundleState = 'none';
+      merged = null;
+      render();
+    })
+    .catch(() => {
+      bundleState = 'none';
+      render();
+    });
+
+  /** The bundle's cells under your own (yours never overwrite the bundle's, and are saved alone). */
+  let merged: ScoreDbData | null = null;
+  const db = (): ScoreDbData => {
+    if (merged) return merged;
+    const m = emptyDb();
+    for (const src of [bundledDb, mine])
+      for (const [sig, t] of Object.entries(src.setups)) {
+        const into = (m.setups[sig] ??= { signature: sig, createdAt: t.createdAt, entries: {} });
+        for (const [id, bySeed] of Object.entries(t.entries)) into.entries[id] = { ...(into.entries[id] ?? {}), ...bySeed };
+      }
+    return (merged = m);
+  };
+  const remember = (cfg: Config, id: string, seed: number): void => {
+    // a cell just scored lives in `merged`; copy it into yours (what is saved)
+    const sig = structuralSignature(cfg);
+    const cell = merged?.setups[sig]?.entries[id]?.[seed];
+    if (!cell) return;
+    const t = (mine.setups[sig] ??= { signature: sig, createdAt: Date.now(), entries: {} });
+    (t.entries[id] ??= {})[seed] = cell;
+  };
+
+  // ── which systems, which setup, which datasets ──────────────────────────────────────────
+  const systems = (): RepSystem[] => {
+    const out: RepSystem[] = [...BUILTIN_SYSTEMS];
+    const seen = new Set(out.map((s) => s.id));
+    for (const s of [...deps.library.all(), ...bundled])
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        out.push(s);
+      }
+    return out;
+  };
+  const cfgNow = (): Config => databaseCfg(deps.getCfg());
+  const seeds = (): number[] => bundle?.seeds ?? databaseSeeds(deps.getCfg());
+  let setMemo: { sets: readonly WeightSet[]; base: Config; cfgs: Config[] } | null = null;
+  const setCfgs = (): { set: WeightSet; cfg: Config }[] => {
+    const sets = deps.getWeightSets();
+    const base = deps.getCfg();
+    const same = setMemo && setMemo.base === base && setMemo.sets.length === sets.length && setMemo.sets.every((w, i) => w === sets[i]);
+    if (!same) setMemo = { sets, base, cfgs: sets.map((w) => databaseCfg(deps.cfgForValues(w.values))) };
+    return sets.map((set, i) => ({ set, cfg: setMemo!.cfgs[i]! }));
+  };
+  const defaultCfg = (): Config => setCfgs().find((x) => x.set.id === 'default')?.cfg ?? cfgNow();
+
+  // ranking memo: recombining every system is cheap, but not free at ~thousands × datasets
+  let rankMemo: { db: ScoreDbData; cfg: Config; n: number; rows: RankRow[]; def: Map<string, number> } | null = null;
+  const ranking = (): { rows: RankRow[]; def: Map<string, number> } => {
+    const cfg = cfgNow();
+    const sys = systems();
+    const d = db();
+    const stale = !rankMemo || rankMemo.db !== d || rankMemo.n !== sys.length || structuralSignature(rankMemo.cfg) !== structuralSignature(cfg) || JSON.stringify(linearWeights(rankMemo.cfg)) !== JSON.stringify(linearWeights(cfg));
+    if (stale) {
+      const rows = rank(d, cfg, sys, seeds());
+      const def = new Map(rank(d, defaultCfg(), sys, seeds()).map((r, i) => [r.systemId, i + 1]));
+      rankMemo = { db: d, cfg, n: sys.length, rows, def };
+    }
+    return rankMemo!;
+  };
+
+  // ── background scoring of what the setup is missing ─────────────────────────────────────
+  let filling: { sig: string; all: boolean } | null = null;
+  let fillToken = 0;
+  /** What to score for cfg: yours and the built-ins, then the top `fillTop` under Default (or all). */
+  const toScore = (cfg: Config, all: boolean): RepSystem[] => {
+    const sys = systems();
+    if (all) return sys;
+    const byDefault = ranking().def;
+    const lib = new Set(deps.library.all().map((s) => s.id));
+    const mustHave = (s: RepSystem): boolean => BUILTIN_SYSTEMS.includes(s) || lib.has(s.id);
+    const best = sys
+      .filter((s) => !mustHave(s) && byDefault.has(s.id))
+      .sort((a, b) => byDefault.get(a.id)! - byDefault.get(b.id)!)
+      .slice(0, cfg.systems.database.fillTop);
+    return [...sys.filter(mustHave), ...best];
+  };
+  function ensureFilled(all = false): void {
+    if (bundleState === 'loading') return;
+    const cfg = cfgNow();
+    const sig = structuralSignature(cfg);
+    if (filling?.sig === sig && (filling.all || !all)) return;
+    const jobs = [cfg, ...setCfgs().map((x) => x.cfg)].filter((c, i, a) => a.findIndex((x) => structuralSignature(x) === structuralSignature(c)) === i);
+    const work = jobs.map((c) => ({ c, sys: toScore(c, all && structuralSignature(c) === sig) })).filter((j) => missing(db(), j.c, j.sys, seeds()).length > 0);
+    if (!work.length) {
+      filling = null;
+      return;
+    }
+    const token = ++fillToken;
+    filling = { sig, all };
+    const d = db();
+    const gens = work.map((j) => ({ c: j.c, todo: missing(d, j.c, j.sys, seeds()), g: fillSteps(d, j.c, j.sys, seeds()) }));
+    let lastSave = Date.now();
+    const save = (): void => {
+      saveScoreDb(mine);
+      lastSave = Date.now();
+    };
+    const tick = (): void => {
+      if (token !== fillToken) return;
+      const t0 = Date.now();
+      while (gens.length && Date.now() - t0 < 30) {
+        const j = gens[0]!;
+        const r = j.g.next();
+        if (r.done) {
+          for (const { system, seed } of j.todo) remember(j.c, system.id, seed);
+          gens.shift();
+        }
+      }
+      rankMemo = null;
+      if (Date.now() - lastSave > 3000) {
+        for (const j of gens) for (const { system, seed } of j.todo) remember(j.c, system.id, seed);
+        save();
+      }
+      if (!gens.length) {
+        filling = null;
+        save();
+      }
+      if (root.isConnected && !root.hidden) renderRanking();
+      if (gens.length) setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
+  }
+  scoreAllBtn.addEventListener('click', () => ensureFilled(true));
+
+  // ── rendering ────────────────────────────────────────────────────────────────────────────
+  const figMemo = new Map<string, Figure>();
+  const refFigure = (s: RepSystem): Figure => {
+    let f = figMemo.get(s.id);
+    if (!f) {
+      const src = s.source;
+      const cfg = cfgNow();
+      f = src.kind === 'extracted' ? Float64Array.from(src.figure) : s.realize(seedToDataSet(cfg.seeds.data, cfg), cfg);
+      figMemo.set(s.id, f);
+    }
+    return f;
+  };
+  const readingLabel = (id: string): string => allCarriers(deps.getCfg()).find((c) => c.id === id)?.label ?? id;
+  /** The four readings that DEFINE an enumerated system and their roles (the name only says what
+   *  carries the data, so two systems can share a name and differ here). */
+  const specLine = (s: RepSystem | undefined): string =>
+    s && s.id.startsWith('enum-') ? `<div class="muted dbstill">${esc(s.note.replace(/^Found by enumeration: /, '').replace(/\.$/, ''))}</div>` : '';
+
+  function renderInfo(): void {
+    const cfg = deps.getCfg();
+    const names = cfg.systems.database.readings.map(readingLabel).join(', ');
+    if (bundleState === 'loading') info.textContent = 'Loading the database…';
+    else if (!bundle) info.textContent = `No bundled database: run npm run database. Ranking the built-in systems and yours over the database readings (${names}).`;
+    else
+      info.textContent = `${bundle.systems.length.toLocaleString()} complete systems over ${bundle.readings.length} readings (${bundle.readings.map(readingLabel).join(', ')}), from ${bundle.enumeration.specCount.toLocaleString()} candidates (${bundle.enumeration.feasible.toLocaleString()} could be drawn exactly), each scored on ${bundle.seeds.length} datasets.`;
+  }
+
+  function renderRanking(): void {
+    const cfg = cfgNow();
+    const sys = systems();
+    const byId = new Map(sys.map((s) => [s.id, s]));
+    const { rows, def } = ranking();
+    const total = sys.length;
+    const scored = rows.filter((r) => r.n === seeds().length).length;
+    const nSetups = Object.keys(db().setups).length;
+    rankInfo.textContent =
+      `${scored.toLocaleString()} of ${total.toLocaleString()} systems scored on all ${seeds().length} datasets under this scoring setup` +
+      (filling ? ', scoring more…' : '.') +
+      ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.`;
+    scoreAllBtn.hidden = scored >= total || filling?.all === true;
+    if (!scoreAllBtn.hidden) scoreAllBtn.textContent = `Score all ${total.toLocaleString()} under this setup (about ${Math.max(1, Math.round((missing(db(), cfg, sys, seeds()).length * cfg.systems.database.secondsPerCell) / 60))} min)`;
+    const barsAt = rows.findIndex((r) => r.systemId === 'bars');
+    barsLine.textContent = barsAt >= 0 ? `Bar chart ranks #${barsAt + 1} of ${rows.length.toLocaleString()}.` : '';
+    const needle = filter.value.trim().toLowerCase();
+    const hay = (r: RankRow): string => `${r.name} ${byId.get(r.systemId)?.note ?? ''}`.toLowerCase();
+    const hits = rows.map((r, i) => ({ r, i })).filter(({ r }) => !needle || hay(r).includes(needle));
+    const page = hits.slice(0, shown);
+    moreBtn.hidden = hits.length <= shown;
+    const lib = new Set(deps.library.all().map((s) => s.id));
+    body.innerHTML = page
+      .map(({ r, i }) => {
+        const d = def.get(r.systemId);
+        const move = d === undefined ? '' : d === i + 1 ? `${d}` : `${d} <span class="${d > i + 1 ? 'pos' : 'neg'}">${d > i + 1 ? '▲' : '▼'}</span>`;
+        const builtin = BUILTIN_SYSTEMS.some((s) => s.id === r.systemId);
+        const add = builtin || lib.has(r.systemId) ? '' : `<button class="dbadd" data-id="${esc(r.systemId)}" title="Add to the Systems tab library">Add</button>`;
+        return `<tr data-id="${esc(r.systemId)}"${r.systemId === 'bars' ? ' class="sysbaseline"' : ''}><td class="num">${i + 1}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num">±${r.sd.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
+      })
+      .join('');
+    const frame = frameFromConfig(cfg);
+    for (const c of body.querySelectorAll<HTMLCanvasElement>('canvas.dbthumb')) {
+      const s = byId.get(c.dataset.id!);
+      if (!s) continue;
+      const fig = refFigure(s);
+      const b = figureBounds(fig, frame);
+      const m = 0.08 * Math.max(b.maxX - b.minX, b.maxY - b.minY, 1);
+      const view: Viewport = { minX: b.minX - m, minY: b.minY - m, maxX: b.maxX + m, maxY: b.maxY + m };
+      renderCanvas(c, fig, view, { frame, page: cfg.pageBounds, pad: 2, lineWidth: 1.5 });
+    }
+    // one column per weight set: the rank of each SHOWN system under it
+    const cols = setCfgs().map(({ set, cfg: c }) => {
+      const rs = rank(db(), c, sys, seeds());
+      return { set, at: new Map(rs.map((x, j) => [x.systemId, { j, mean: x.mean }])) };
+    });
+    setHead.innerHTML = `<tr><th></th>${cols.map((c) => `<th title="${esc(c.set.help)}">${esc(c.set.label)}</th>`).join('')}</tr>`;
+    setBody.innerHTML = page
+      .map(({ r }) => {
+        const cells = cols
+          .map((c) => {
+            const x = c.at.get(r.systemId);
+            return x ? `<td class="num" title="mean ${x.mean.toFixed(3)}">${x.j + 1}</td>` : '<td class="num muted">…</td>';
+          })
+          .join('');
+        return `<tr${r.systemId === 'bars' ? ' class="sysbaseline"' : ''}><td>${esc(r.name)}</td>${cells}</tr>`;
+      })
+      .join('');
+    renderLearnTargets(page.map(({ r }) => r));
+  }
+
+  filter.addEventListener('input', () => {
+    shown = deps.getCfg().systems.database.show;
+    renderRanking();
+  });
+  moreBtn.addEventListener('click', () => {
+    shown += deps.getCfg().systems.database.show;
+    renderRanking();
+  });
+  body.addEventListener('click', (e) => {
+    const el = e.target as HTMLElement;
+    const open = el.closest('.dbopen') as HTMLElement | null;
+    const add = el.closest('.dbadd') as HTMLButtonElement | null;
+    const s = systems().find((x) => x.id === (open ?? add)?.dataset.id);
+    if (!s) return;
+    if (open) deps.openInSandbox(refFigure(s));
+    else if (add) {
+      const def = bundledDefs.get(s.id);
+      if (!def) return;
+      deps.library.add(def);
+      add.disabled = true;
+    }
+  });
+
+  // ── learn a weight set (core/systems/sweep.ts) ─────────────────────────────────────────
+  const learnTarget = q<HTMLSelectElement>('.syslearntarget');
+  const learnOut = q<HTMLElement>('.syslearnout');
+  q<HTMLElement>('.syslearnmargin').textContent = String(deps.getCfg().systems.sweep.margin);
+  let learned: { values: ScoringValues; targetName: string } | null = null;
+  function renderLearnTargets(rows: readonly RankRow[]): void {
+    const keep = learnTarget.value || 'bars';
+    const opts = [...rows];
+    if (!opts.some((r) => r.systemId === keep)) {
+      const extra = ranking().rows.find((r) => r.systemId === keep);
+      if (extra) opts.unshift(extra);
+    }
+    learnTarget.innerHTML = opts.map((r) => `<option value="${esc(r.systemId)}">${esc(r.name)}</option>`).join('');
+    if (opts.some((r) => r.systemId === keep)) learnTarget.value = keep;
+  }
+  const fmtW = (v: number): string => (v === 0 ? 'off' : v >= 0.01 ? v.toFixed(2) : v.toPrecision(2));
+  const winsLine = (s: SweepSummary): string => `${s.wins} of ${s.datasets} datasets`;
+  q<HTMLButtonElement>('.syslearnrun').addEventListener('click', () => {
+    const cfg = cfgNow();
+    const sys = systems();
+    if (filling) {
+      learnOut.innerHTML = '<div class="muted">The database is still scoring this setup; learn when it has finished.</div>';
+      return;
+    }
+    const target = sys.find((s) => s.id === learnTarget.value);
+    if (!target) return;
+    const ls = learnableWeights(LINEAR_KEYS);
+    const keys = ls.map((l) => l.key);
+    const bounds = boundsOf(ls);
+    // rivals: every system scored on all the datasets under this setup
+    const rivals = ranking().rows.filter((r) => r.n === seeds().length).map((r) => r.systemId);
+    const rows = marginRows(db(), cfg, target.id, rivals, seeds(), keys);
+    const w0 = linearWeights(cfg);
+    const before = summarize(rows, w0);
+    const values = valuesWithWeights(deps.currentValues(), representable(learnWeights(rows, w0, bounds, cfg.systems.sweep), ls), ls);
+    const w = linearWeights(databaseCfg(deps.cfgForValues(values)));
+    const after = summarize(rows, w);
+    const ranges = weightRanges(rows, w, bounds);
+    const changed = ls.some((l) => Math.abs((w[l.key] ?? 0) - (w0[l.key] ?? 0)) > 1e-9);
+    const name = target.name;
+    const losses = Object.entries(after.lossesTo)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([id, n]) => `${esc(sys.find((x) => x.id === id)?.name ?? id)} (${n})`)
+      .join(', ');
+    let head: string;
+    if (before.wins === before.datasets && !changed) head = `${esc(name)} already wins on all ${before.datasets} datasets under the current weights: nothing to change. The ranges show how far each weight can move before it loses one.`;
+    else if (after.wins === after.datasets) head = `${esc(name)} wins on ${winsLine(after)} with these weights (now ${winsLine(before)}).`;
+    else head = `No weights in range make ${esc(name)} win everywhere. The closest: it wins on ${winsLine(after)} (now ${winsLine(before)}), and still loses to ${losses}.`;
+    learned = changed ? { values, targetName: name } : null;
+    learnOut.innerHTML = `<div class="syslearnhead">${head}</div>
+      <table class="sbxterms syslearntable"><thead><tr><th>weight</th><th>now</th><th>learned</th><th title="holding the others, the range over which it keeps every win it has">keeps its wins</th></tr></thead><tbody>${ls
+        .map((l) => {
+          const r = ranges[l.key]!;
+          const moved = Math.abs((w[l.key] ?? 0) - (w0[l.key] ?? 0)) > 1e-9;
+          return `<tr><td>${esc(l.label)}</td><td class="num">${fmtW(w0[l.key] ?? 0)}</td><td class="num${moved ? ' pos' : ''}">${fmtW(w[l.key] ?? 0)}</td><td class="num">${r.hi - r.lo < 1e-9 ? `${fmtW(r.lo)} only` : `${fmtW(r.lo)} – ${fmtW(r.hi)}`}</td></tr>`;
+        })
+        .join('')}</tbody></table>
+      ${learned ? `<div class="sysctl"><input class="sbxsysname syslearnname" value="${esc(`${name} wins (learned)`)}"> <button class="syslearnsave">Save as weight set</button></div>` : ''}`;
+  });
+  learnOut.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('.syslearnsave') as HTMLButtonElement | null;
+    if (!btn || !learned) return;
+    const label = (learnOut.querySelector('.syslearnname') as HTMLInputElement).value;
+    deps.saveWeightSet(makeWeightSet(label, learned.values, 'learned', `Learned on the Database tab: the smallest change from the weights you had under which ${learned.targetName} wins on every dataset against every scored system.`));
+    btn.disabled = true;
+    btn.textContent = 'Saved ✓';
+  });
+
+  // ── export / import (your scores only; the bundle ships with the app) ───────────────────
+  q<HTMLButtonElement>('.sysdbexport').addEventListener('click', () => {
+    const blob = new Blob([exportScoreDb(mine)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'diagram-evolver-score-database.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  q<HTMLInputElement>('.sysdbimport').addEventListener('change', (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    void file.text().then((txt) => {
+      try {
+        const added = importScoreDb(mine, txt);
+        saveScoreDb(mine);
+        merged = null;
+        rankInfo.textContent = `Imported ${added} results.`;
+        renderRanking();
+      } catch {
+        rankInfo.textContent = 'That file is not a score database.';
+      }
+    });
+  });
+
+  deps.library.subscribe(() => {
+    rankMemo = null;
+    render();
+  });
+
+  function render(): void {
+    if (!root.isConnected || root.hidden) return;
+    // a NEW setup cancels a fill running for an older one; what it finished is kept
+    if (filling && filling.sig !== structuralSignature(cfgNow())) {
+      fillToken++;
+      filling = null;
+      saveScoreDb(mine);
+    }
+    renderInfo();
+    ensureFilled();
+    renderRanking();
+  }
+  render();
+  return { refresh: render };
+}
+

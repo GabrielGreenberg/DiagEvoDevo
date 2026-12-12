@@ -688,7 +688,31 @@ export const config = {
       priority: 1e4, // phase 2: the system's own terms outweigh freezing by this factor (≈ lexicographic)
       anchorWeight: 1e-3, // weight of "stay near the template" per coordinate (resolves leftover freedom)
     },
-    // ENUMERATION (core/systems/enumerate.ts; Systems tab "Every complete system", `npm run
+    // SYSTEM DATABASE (core/systems/database.ts; Database tab, `npm run database`): every complete
+    // system over THESE readings (Gabriel, 2026-12-11: "we don't need all possible readings, just
+    // these"), each redrawn and scored on `datasets` datasets. It fixes WHICH systems are listed
+    // and where they are drawn, not what a score means, so it stays out of the score database's
+    // signature. The readings switched on in the app are independent of this list.
+    database: {
+      readings: [
+        'frame.lo.projPar', // left x
+        'frame.hi.projPar', // right x
+        'frame.lo.projPerp', // lower y
+        'frame.hi.projPerp', // upper y
+        'frame.lo.magnitude', // fr·near dist
+        'frame.hi.magnitude', // fr·far dist
+        'page.displacement.magnitude', // length
+        'page.displacement.angle', // tilt
+        'frame.midpoint.angle', // fr·mid angle
+      ] as string[],
+      datasets: 10,
+      show: 100, // rows shown in the Database tab's ranking at once
+      // a scoring setup the bundle was not scored under: score the built-ins, your systems and this
+      // many of the best under Default in the background ("Score all" does the rest)
+      fillTop: 100,
+      secondsPerCell: 0.06, // measured cost of drawing and scoring one system on one dataset (one core)
+    },
+    // ENUMERATION (core/systems/enumerate.ts; Database tab, `npm run
     // enumerate`): every assignment of roles to 4 independent switched-on readings, drawn by the
     // solver. Canonical scales make specs differ only in WHICH reading plays WHICH role. These knobs
     // decide which systems are found, not what a system scores, so they stay out of the score
@@ -699,8 +723,6 @@ export const config = {
       angleMargin: 0.05, // carried values on an angle (interval): keep this fraction of the range off the wrap
       templates: [1, 2], // generic random figures (seeds) the solver starts from; first that fits wins
       keep: 400, // distinct systems stored per run (the best on the reference dataset)
-      show: 24, // systems shown on the Systems tab
-      sample: 1000, // default number of specs an in-browser run tries (an even sample of the plan)
       secondsPerSpec: 0.11, // measured cost of one spec on one core (for the time estimate shown)
     },
     // SANDBOX CONSTRAINTS (core/systems/constraints.ts): holding them after a Relax step is a warm
