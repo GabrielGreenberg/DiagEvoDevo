@@ -5,7 +5,8 @@
 //     the database knobs are not part of what a score means.
 //   • COMPLETE — the bundle is the WHOLE plan over those readings (every spec tried), on the
 //     configured datasets, and every system (bundled and built-in) has a cell for every dataset
-//     under the Default and Neutral setups — the app ranks it without scoring anything.
+//     under every structural setup the Scoring panel's switches reach — the app ranks any switch
+//     combination without scoring anything.
 //   • FAITHFUL — a stored cell recombines to the score of the system drawn afresh (to the bundle's
 //     6 significant digits), under both setups.
 
@@ -15,14 +16,14 @@ import { seedToDataSet } from '../data';
 import { allCarriers, carriers } from '../measurements/registry';
 import { SCORING_PRESETS, applyScoringValues } from '../../scoringOptions';
 import { BUILTIN_SYSTEMS } from './builtins';
-import { bundleSystems, databaseCfg, databaseSeeds, isDatabaseBundle, onDatabaseReadings, type DatabaseBundle } from './database';
+import { bundleSystems, databaseCfg, databaseSeeds, isDatabaseBundle, onDatabaseReadings, structuralSetups, type DatabaseBundle } from './database';
 import { enumerationPlan } from './enumerate';
 import { linearWeights, missing, rawTermsFor, recombine, structuralSignature } from './scoreDb';
 import { unpack } from '../../persistence/scoreDb';
 import bundled from './database.json';
 
 const cfg = databaseCfg(config);
-const setups: Config[] = SCORING_PRESETS.filter((p) => p.id === 'default' || p.id === 'neutral').map((p) => applyScoringValues(cfg, p.values));
+const setups: Config[] = structuralSetups(config).map((x) => x.cfg);
 
 describe('database: readings', () => {
   it('databaseCfg switches on exactly the database readings, from any starting set', () => {
@@ -31,6 +32,15 @@ describe('database: readings', () => {
     expect(onDatabaseReadings(config)).toBe(config.systems.database.readings.length === allCarriers(config).length);
     const fewer: Config = { ...config, carriers: { disabled: [config.systems.database.readings[0]!] } };
     expect(structuralSignature(databaseCfg(fewer))).toBe(structuralSignature(cfg));
+  });
+
+  it('the switches reach a handful of structural setups, Default and Neutral among them; every other switch is a weight', () => {
+    const sigs = setups.map((c) => structuralSignature(c));
+    expect(new Set(sigs).size).toBe(sigs.length);
+    for (const p of SCORING_PRESETS) expect(sigs).toContain(structuralSignature(databaseCfg(applyScoringValues(config, p.values))));
+    // flipping a bonus or penalty on/off, or its strength, never leaves the set
+    const v = { ...SCORING_PRESETS[0]!.values, agreement: false, visibleRuler: true, constantBaseline: true, onPageStrength: 2, meaninglessVariationStrength: 2 };
+    expect(sigs).toContain(structuralSignature(databaseCfg(applyScoringValues(config, v))));
   });
 
   it('the database knobs do not change what a score means', () => {
@@ -52,7 +62,7 @@ describe('database: the bundle', () => {
     expect(new Set(b.systems.map((s) => s.key)).size).toBe(b.systems.length);
   });
 
-  it('every system has every dataset under Default and Neutral (nothing left to score)', () => {
+  it('every system has every dataset under every structural setup (nothing left to score)', () => {
     const db = unpack(b.scores);
     const sys = [...BUILTIN_SYSTEMS, ...bundleSystems(b, cfg)];
     for (const s of setups) expect(missing(db, s, sys, b.seeds)).toHaveLength(0);

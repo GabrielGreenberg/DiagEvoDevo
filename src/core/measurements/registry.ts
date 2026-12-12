@@ -117,11 +117,11 @@ function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: Sc
     stamp,
     unitClass: unitClassOf(reading),
     angleKind: angleKindOf(part, reading),
-    extract(f: Figure, frame: PositedFrame = frameFromConfig(), page: Page = pageFromConfig()) {
+    extract(f: Figure, frame: PositedFrame = frameFromConfig(), page: Page = pageFromConfig(), epsSort?: number) {
       const dir = anchorDir(anchor, page.direction, frame.direction);
       const out = new Float64Array(N_ITEMS);
       for (let i = 0; i < N_ITEMS; i++) {
-        out[i] = readingScalar(f, i, anchor, part, reading, dir, frame);
+        out[i] = readingScalar(f, i, anchor, part, reading, dir, frame, epsSort);
       }
       return out;
     },

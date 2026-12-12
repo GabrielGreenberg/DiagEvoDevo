@@ -8,6 +8,10 @@
 //     segments: the four endpoint coordinates are, a set with mid x beside left x and right x is not.
 //   • REALIZATION — a bar-like spec is drawn exactly from a random start and reads back as the
 //     system it asked for; a held-still reading really is constant.
+//   • CANONICAL DRAWING — fixing the roles fixes the drawing: held-still readings sit at standard
+//     levels (tilts at 0°/45°/90°/135° as a reader sees them, positions on the axis), order at
+//     EXACTLY evenly spaced levels, and nothing of the starting figure survives (two different
+//     starts give the same drawing). Bars come out as bars: upright, on the axis, evenly spaced.
 //   • SHARDS — shards partition the plan: merged shards equal one run (same systems, counts).
 //   • DEFINITIONS — a found system becomes a valid, persistable library definition (stable id,
 //     every other reading entailed) that redraws for a new dataset.
@@ -25,6 +29,7 @@ import { systemFromDefinition, systemKey } from './define';
 import { idealize } from './idealize';
 import { structuralSignature } from './scoreDb';
 import {
+  canonicalize,
   compactReport,
   enumerateSteps,
   isEnumerationReport,
@@ -33,7 +38,9 @@ import {
   mergeReports,
   realizeSpec,
   specParts,
+  specWords,
   specs,
+  standardLevels,
   type EnumerationReport,
   type Spec,
 } from './enumerate';
@@ -136,6 +143,104 @@ describe('enumeration: realization', () => {
   });
 });
 
+describe('enumeration: canonical drawing', () => {
+  const data = seedToDataSet(config.seeds.data);
+  const frame = frameFromConfig(config);
+  const page = pageFromConfig(config);
+  const read = (id: string, fig: Float64Array): Float64Array => carriers(config).find((c) => c.id === id)!.measurement.extract(fig, frame, page);
+  const bars: Spec = { readings: [MID_X, LOWER_Y, UPPER_Y, TILT], roles: ['order', 'still', 'values', 'still'] };
+  const tol = 0.5; // page units: well inside the agreement tolerance σ_eq (5)
+
+  it('standard tilts are horizontal, 45°, vertical and 135° as drawn (the axial reading doubles the angle)', () => {
+    const tilt = carriers(config).find((c) => c.id === TILT)!;
+    const lv = standardLevels(tilt, config);
+    expect(lv).toHaveLength(4);
+    // one segment at each physical angle, read back
+    const fig = new Float64Array(48);
+    [0, 45, 90, 135].forEach((deg, k) => {
+      const a = (deg * Math.PI) / 180;
+      fig.set([0, 0, 10 * Math.cos(a), 10 * Math.sin(a)], 4 * k);
+    });
+    const r = tilt.measurement.extract(fig, frame, page);
+    for (let k = 0; k < 4; k++) expect(Math.abs(Math.sin((r[k]! - lv[k]!) / 2))).toBeLessThan(1e-6);
+    // positions: on the axis first
+    expect(standardLevels(carriers(config).find((c) => c.id === LOWER_Y)!, config)[0]).toBe(0);
+  });
+
+  it('a canonical spec pins every level: still readings valued, order exact and evenly spaced from its start', () => {
+    const p = specParts({ ...bars, canonical: { still: [0, Math.PI], start: [10] } }, data, config);
+    expect(p.constants.map((k) => k.value)).toEqual([0, Math.PI]);
+    const ord = p.correspondences.find((k) => k.relation === 'order')!;
+    expect(ord.exact).toBe(true);
+    expect(ord.scale.levels![0]).toBe(10);
+    const gaps = ord.scale.levels!.slice(1).map((v, i) => v - ord.scale.levels![i]!);
+    for (const g of gaps) expect(g).toBeCloseTo(gaps[0]!, 9);
+    // without `canonical`, nothing is pinned (the free drawing the enumeration starts from)
+    const free = specParts(bars, data, config);
+    expect(free.correspondences.some((k) => k.exact)).toBe(false);
+  });
+
+  it('bars come out as bars: on the axis, upright, evenly spaced — whatever figure they start from', () => {
+    const a = realizeSpec(bars, data, config, [1]);
+    const b = realizeSpec(bars, data, config, [2]);
+    expect(a.feasible && b.feasible).toBe(true);
+    // the two free drawings really differ (the quirks a canonical drawing must remove)
+    expect(Math.max(...a.figure.map((x, i) => Math.abs(x - b.figure[i]!)))).toBeGreaterThan(5);
+    const ca = canonicalize(bars, data, config, a.figure)!;
+    const cb = canonicalize(bars, data, config, b.figure)!;
+    expect(ca && cb).toBeTruthy();
+    expect(ca.result.spec.canonical).toEqual(cb.result.spec.canonical);
+    const fa = ca.result.figure;
+    for (const id of [MID_X, LOWER_Y, UPPER_Y]) {
+      const ra = read(id, fa);
+      const rb = read(id, cb.result.figure);
+      for (let i = 0; i < ra.length; i++) expect(Math.abs(ra[i]! - rb[i]!)).toBeLessThan(tol);
+    }
+    // on the axis
+    for (const y of read(LOWER_Y, fa)) expect(Math.abs(y)).toBeLessThan(tol);
+    // upright: every segment vertical
+    for (let i = 0; i < 12; i++) expect(Math.abs(fa[4 * i]! - fa[4 * i + 2]!)).toBeLessThan(tol);
+    // evenly spaced in label order
+    const xs = Array.from(read(MID_X, fa)).sort((p, q) => p - q);
+    const gaps = xs.slice(1).map((v, i) => v - xs[i]!);
+    for (const g of gaps) expect(Math.abs(g - gaps[0]!)).toBeLessThan(tol);
+    expect(specWords(ca.result.spec, config)).toMatch(/lower y held still at 0.*tilt held still at 90°/);
+  }, 60_000);
+
+  it('EXACT (expressive adequacy): every reading holds to exactTol, read off the ink — no bar floats', () => {
+    const c = canonicalize(bars, data, config, realizeSpec(bars, data, config).figure)!;
+    const fig = c.result.figure;
+    expect(c.result.worst).toBeLessThanOrEqual(config.systems.solver.exactTol);
+    const exact = (id: string): Float64Array => carriers(config).find((k) => k.id === id)!.measurement.extract(fig, frame, page, 0);
+    // the physical lower endpoint of every bar is ON the axis (to well under a thousandth of a unit)
+    for (let i = 0; i < 12; i++) expect(Math.abs(Math.min(fig[4 * i + 1]!, fig[4 * i + 3]!))).toBeLessThan(1e-3);
+    // heights exactly proportional to the values
+    const uy = exact(UPPER_Y);
+    const ratio = Array.from(uy, (u, i) => u / data.values[i]!);
+    expect(Math.max(...ratio) - Math.min(...ratio)).toBeLessThan(1e-6 * Math.max(...ratio));
+    // the reader's own (tie-blurred) lower y is NOT constant on a perfectly grounded bar chart:
+    // min is smoothed with ε_sort, so a bar of height h reads ≈ −ε²/(4h) — the score sees a slightly
+    // uneven baseline that the ink does not have (a finding reported to the user, not a bug here)
+    const blurred = read(LOWER_Y, fig);
+    if (config.census.epsSort > 0) expect(Math.max(...blurred) - Math.min(...blurred)).toBeGreaterThan(1e-3);
+  }, 60_000);
+
+
+  it('the canonical drawing reads back as the system it asked for, and the guard checks its levels', () => {
+    const c = canonicalize(bars, data, config, realizeSpec(bars, data, config).figure)!;
+    const carriesValues = c.parts.correspondences.filter((k) => k.relation === 'sales').flatMap((k) => k.readings);
+    const carriesOrder = c.parts.correspondences.filter((k) => k.relation === 'order').flatMap((k) => k.readings);
+    expect(carriesValues).toContain(UPPER_Y);
+    expect(carriesOrder).toContain(MID_X);
+    const sys = { key: 'k', label: 'l', spec: c.result.spec, template: -1, figure: Array.from(c.result.figure), total: 1, specs: 1 };
+    const rep = { dataSeed: 1, readings: bars.readings, specCount: 1, specsTried: 1, feasible: 1, uncanonical: 0, systems: [sys] };
+    expect(isEnumerationReport(rep)).toBe(true);
+    expect(isEnumerationReport({ ...rep, systems: [{ ...sys, spec: { ...bars, canonical: { still: [0], start: [0] } } }] })).toBe(false);
+    expect(isEnumerationReport({ ...rep, systems: [{ ...sys, spec: { ...bars, canonical: { still: [0, 1], start: [] } } }] })).toBe(false);
+    expect(isEnumerationReport({ ...rep, systems: [{ ...sys, spec: { ...bars, canonical: { still: [0, NaN], start: [0] } } }] })).toBe(false);
+  }, 60_000);
+});
+
 describe('enumeration: shards and definitions', () => {
   // a small plan: one independent 4-set of mostly unsigned readings (69 specs)
   const cfg = only([NEAR, FAR, LENGTH, MID_ANGLE]);
@@ -153,7 +258,10 @@ describe('enumeration: shards and definitions', () => {
     expect(m.feasible).toBe(whole.feasible);
     expect(m.systems.map((s) => s.key)).toEqual(whole.systems.map((s) => s.key));
     expect(m.systems.map((s) => s.specs)).toEqual(whole.systems.map((s) => s.specs));
-    expect(whole.systems.reduce((n, s) => n + s.specs, 0)).toBe(whole.feasible);
+    expect(m.uncanonical).toBe(whole.uncanonical);
+    // every drawable spec either has a canonical drawing (and counts toward a system) or is counted out
+    expect(whole.systems.reduce((n, s) => n + s.specs, 0)).toBe(whole.feasible - whole.uncanonical);
+    for (const s of whole.systems) expect(s.spec.canonical).toBeDefined();
     expect(() => mergeReports([a, { ...b, dataSeed: b.dataSeed + 1 }])).toThrow();
   }, 180_000);
 
@@ -168,6 +276,12 @@ describe('enumeration: shards and definitions', () => {
     const sys = systemFromDefinition(def);
     const fig = sys.realize(seedToDataSet(7), cfg);
     expect(fig.every(Number.isFinite)).toBe(true);
+    // canonical: its held-still readings are valued, its order exact — the redraw is determinate
+    for (const k of def.parts.constants) expect(k.value).toBeTypeOf('number');
+    for (const k of def.parts.correspondences) if (k.strength === 'ord') expect(k.exact).toBe(true);
+    // the canonical levels are part of the id
+    const other = { ...f, spec: { ...f.spec, canonical: { still: f.spec.canonical!.still.map((v) => v + 1), start: f.spec.canonical!.start } } };
+    if (other.spec.canonical.still.length) expect(foundDefinition(other, whole, cfg, 1).id).not.toBe(def.id);
   }, 60_000);
 
   it('compacting keeps the best systems and rounds coordinates', () => {

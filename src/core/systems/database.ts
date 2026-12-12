@@ -10,6 +10,8 @@ import type { Config } from '../../config';
 import { allCarriers } from '../measurements/registry';
 import { defaultSeeds } from './census';
 import type { DataSet } from '../data';
+import type { Figure } from '../figure';
+import { SCORING_OPTIONS, applyScoringValues, defaultScoringValues, type OptionValue } from '../../scoringOptions';
 import { seedToDataSet } from '../data';
 import { BUILTIN_SYSTEMS } from './builtins';
 import { systemFromDefinition, type SystemDefinition } from './define';
@@ -41,13 +43,14 @@ export function onDatabaseReadings(cfg: Config): boolean {
 export type DatabaseSystem = Omit<FoundSystem, 'total'>;
 
 export interface DatabaseBundle {
-  version: 1;
+  /** 2: systems carry their canonical drawing (enumerate.ts canonicalize). */
+  version: 2;
   /** The readings the systems are complete over (config systems.database.readings when built). */
   readings: string[];
   /** The datasets every system is scored on. */
   seeds: number[];
   /** What the enumeration did: the reference dataset, specs in the plan, how many could be drawn. */
-  enumeration: { dataSeed: number; specCount: number; feasible: number };
+  enumeration: { dataSeed: number; specCount: number; feasible: number; uncanonical: number };
   systems: DatabaseSystem[];
   /** Raw terms per (structural setup, system id, seed), in the score database's packed form. */
   scores: unknown;
@@ -74,6 +77,9 @@ export function* scoreSystemsSteps(
   seeds: readonly number[],
   setups: readonly Config[],
   drawCfg: Config,
+  /** Drawings by `${systemId}|${seed}`: reused when present, added when drawn (a scalar sweep
+   *  redraws nothing — a drawing does not depend on the scoring setup). */
+  drawings: Map<string, Figure> = new Map(),
 ): Generator<{ done: number; total: number }, void, void> {
   const data = new Map<number, DataSet>();
   const total = systems.length * seeds.length;
@@ -82,7 +88,9 @@ export function* scoreSystemsSteps(
     for (const seed of seeds) {
       let d = data.get(seed);
       if (!d) data.set(seed, (d = seedToDataSet(seed, drawCfg)));
-      const fig = s.realize(d, drawCfg);
+      const key = `${s.id}|${seed}`;
+      let fig = drawings.get(key);
+      if (!fig) drawings.set(key, (fig = s.realize(d, drawCfg)));
       for (const cfg of setups) {
         const sig = structuralSignature(cfg);
         const t = (db.setups[sig] ??= { signature: sig, createdAt: 0, entries: {} });
@@ -99,7 +107,7 @@ export function isDatabaseBundle(x: unknown): x is DatabaseBundle {
   const b = x as DatabaseBundle;
   return (
     !!b &&
-    b.version === 1 &&
+    b.version === 2 &&
     Array.isArray(b.readings) &&
     Array.isArray(b.seeds) &&
     !!b.enumeration &&
@@ -107,3 +115,28 @@ export function isDatabaseBundle(x: unknown): x is DatabaseBundle {
     b.systems.every((s) => isFoundSystem(s, false))
   );
 }
+
+/**
+ * One representative setup per DISTINCT structural signature reachable with the Scoring panel's
+ * on/off and choice options (numbers at their defaults): every combination is applied, and those
+ * that differ only in linear weights (bonus/penalty on/off and strengths) collapse to one. These are
+ * the setups the bundle stores, so every toggle combination ranks without scoring anything.
+ */
+export function structuralSetups(cfg: Config): { signature: string; values: Record<string, OptionValue>; cfg: Config }[] {
+  const switches = SCORING_OPTIONS.filter((o) => o.kind.type !== 'number');
+  const out = new Map<string, { signature: string; values: Record<string, OptionValue>; cfg: Config }>();
+  const rec = (i: number, v: Record<string, OptionValue>): void => {
+    if (i === switches.length) {
+      const c = databaseCfg(applyScoringValues(cfg, v));
+      const signature = structuralSignature(c);
+      if (!out.has(signature)) out.set(signature, { signature, values: { ...v }, cfg: c });
+      return;
+    }
+    const o = switches[i]!;
+    const vals: OptionValue[] = o.kind.type === 'toggle' ? [true, false] : o.kind.type === 'choice' ? o.kind.choices.map((c) => c.value) : [];
+    for (const x of vals) rec(i + 1, { ...v, [o.id]: x });
+  };
+  rec(0, { ...defaultScoringValues() });
+  return [...out.values()];
+}
+

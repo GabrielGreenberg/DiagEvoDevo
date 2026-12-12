@@ -253,13 +253,14 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   const specLine = (s: RepSystem | undefined): string =>
     s && s.id.startsWith('enum-') ? `<div class="muted dbstill">${esc(s.note.replace(/^Found by enumeration: /, '').replace(/\.$/, ''))}</div>` : '';
 
+  const unpackedSetups = (): number => Object.keys(bundledDb.setups).length;
   function renderInfo(): void {
     const cfg = deps.getCfg();
     const names = cfg.systems.database.readings.map(readingLabel).join(', ');
     if (bundleState === 'loading') info.textContent = 'Loading the database…';
     else if (!bundle) info.textContent = `No bundled database: run npm run database. Ranking the built-in systems and yours over the database readings (${names}).`;
     else
-      info.textContent = `${bundle.systems.length.toLocaleString()} complete systems over ${bundle.readings.length} readings (${bundle.readings.map(readingLabel).join(', ')}), from ${bundle.enumeration.specCount.toLocaleString()} candidates (${bundle.enumeration.feasible.toLocaleString()} could be drawn exactly), each scored on ${bundle.seeds.length} datasets.`;
+      info.textContent = `${bundle.systems.length.toLocaleString()} complete systems over ${bundle.readings.length} readings (${bundle.readings.map(readingLabel).join(', ')}), from ${bundle.enumeration.specCount.toLocaleString()} candidates (${bundle.enumeration.feasible.toLocaleString()} could be drawn exactly${bundle.enumeration.uncanonical ? `, ${bundle.enumeration.uncanonical.toLocaleString()} of them not at the standard levels and left out` : ''}). Each is drawn canonically: order at evenly spaced positions, held-still readings at standard levels (on the axis; horizontal, 45° or vertical), the score choosing among them. Each is scored on ${bundle.seeds.length} datasets under every combination of the Scoring panel's switches (${unpackedSetups()} distinct setups; strengths re-rank instantly, other numbers are scored here).`;
   }
 
   function renderRanking(): void {

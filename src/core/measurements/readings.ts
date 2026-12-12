@@ -97,7 +97,10 @@ export function readScalar(v: Vec2, reading: Reading, dir: readonly [number, num
 
 /**
  * ONE cell's scalar for line i — the single extraction formula of the sorted census (the Value
- * twin readingScalarV is the same formula in lockstep). ε_sort = config.census.epsSort.
+ * twin readingScalarV is the same formula in lockstep). ε_sort = config.census.epsSort, unless
+ * `epsSort` overrides it: the system solver DRAWS with 0 (the true min/max and |·|), so a system's
+ * geometric claims hold of the ink itself — a grounded bar sits ON the axis, not 1/h above it to
+ * cancel the reader's tie bias (config systems.solver.drawEpsSort).
  */
 export function readingScalar(
   f: Figure,
@@ -107,12 +110,13 @@ export function readingScalar(
   reading: Reading,
   dir: readonly [number, number],
   frame: PositedFrame,
+  epsSort: number = config.census.epsSort,
 ): number {
   if (part === 'lo' || part === 'hi') {
     // post-projection sort: BOTH endpoints through the identical channel, then smin/smax
     const a = readScalar(pointVector(f, i, 'p1', anchor, frame), reading, dir);
     const b = readScalar(pointVector(f, i, 'p2', anchor, frame), reading, dir);
-    const epsSq = config.census.epsSort * config.census.epsSort;
+    const epsSq = epsSort * epsSort;
     return part === 'lo' ? smoothMinN(a, b, epsSq) : smoothMaxN(a, b, epsSq);
   }
   if (part === 'midpoint') {
@@ -137,7 +141,7 @@ export function readingScalar(
   }
   // |run| / |rise| = sabs(Δ∥ / Δ⊥): order-free (sabs erases the exchange negation), ratio stamp
   // preserved (a difference has a true zero).
-  return sabsN(readScalar(v, reading, dir), config.census.epsSort);
+  return sabsN(readScalar(v, reading, dir), epsSort);
 }
 
 // ── differentiable (Value) path ─────────────────────────────────────────────────

@@ -53,6 +53,11 @@ export interface Correspondence {
   quality: number;
   /** The representative's fitted scale on the source figure. */
   scale: ReadingScale;
+  /** Ordinal only: draw the readings AT the scale's levels, not merely in order. A system's
+   *  CANONICAL drawing sets this (label order at evenly spaced positions, enumerate.ts), so the
+   *  drawing is fixed by the system, not inherited from whatever figure it started from. The claim
+   *  stays ordinal; only the drawing is pinned. */
+  exact?: boolean;
 }
 
 export interface ConstantReading {
