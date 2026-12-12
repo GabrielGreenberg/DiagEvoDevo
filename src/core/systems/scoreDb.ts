@@ -91,7 +91,7 @@ export function structuralSignature(cfg: Config): string {
   for (const k of Object.keys(c).sort()) if (!NON_SCORING.has(k)) kept[k] = c[k];
   // the census size is a UI default, the enumeration knobs decide which systems are FOUND and the
   // sweep knobs how weights are LEARNED — none is part of what a score means
-  if (kept.systems) kept.systems = { ...(kept.systems as Record<string, unknown>), censusDatasets: undefined, enumerate: undefined, sweep: undefined };
+  if (kept.systems) kept.systems = { ...(kept.systems as Record<string, unknown>), censusDatasets: undefined, enumerate: undefined, sweep: undefined, constraints: undefined, gallery: undefined };
   const json = JSON.stringify(kept, (_k, v: unknown) => (v instanceof Float64Array ? Array.from(v) : v));
   let h = 5381;
   for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;

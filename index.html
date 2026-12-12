@@ -278,6 +278,17 @@
 
       /* SANDBOX tab: hand-built figure + live comparison with the bar chart. */
       .sbxbar { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; flex-wrap: wrap; font-size: 12px; }
+      .galpane { padding: 12px; }
+      .galgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-top: 10px; }
+      .galsummary { margin: 8px 0; }
+      .galcard.galbad { border-color: var(--neg, #e06c75); }
+      .galverdict { margin-left: auto; font-weight: 600; }
+      .galclaim { margin: 4px 0; }
+      .galdiag { font-size: 12px; margin: 4px 0; }
+      .sbxgalnote { width: 100%; box-sizing: border-box; background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12px; }
+      .sbxconsadd { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; }
+      .sbxconsadd select { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; }
+      .sbxconsadd .sbxconsval { width: 70px; }
       .sbxbar select { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; }
       .sbxcanvas {
         flex: 1; width: 100%; min-height: 0; border-radius: 10px; touch-action: none;

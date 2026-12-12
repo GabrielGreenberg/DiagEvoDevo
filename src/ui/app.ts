@@ -97,6 +97,8 @@ import { mountSandbox, type SandboxApi } from './sandbox';
 import { BUILTIN_WEIGHT_SETS, makeWeightSet, type WeightSet } from '../weightSets';
 import { loadWeightSets, saveWeightSets } from '../persistence/weightSets';
 import { createSystemLibrary } from './systemLibrary';
+import { createGalleryStore } from './galleryStore';
+import { mountGalleryTab } from './galleryTab';
 import { mountSystemsTab } from './systemsTab';
 import { mountCompetitionTab } from './competitionTab';
 import { mountTabs, tabFromHash, type TabId } from './tabs';
@@ -158,6 +160,7 @@ export function startApp(
     <main class="main" data-tab="competition" id="competitiontab" hidden></main>
     <main class="main" data-tab="sandbox" id="sandboxtab" hidden></main>
     <main class="main" data-tab="systems" id="systemstab" hidden></main>
+    <main class="main tabpage" data-tab="gallery" id="gallerytab" hidden></main>
     <main class="main tabpage" data-tab="library" hidden>
       <div class="tabcol"><div class="panel librarypanel" id="librarypanel"></div></div>
     </main>
@@ -687,11 +690,14 @@ export function startApp(
   const sandboxRoot = root.querySelector('#sandboxtab') as HTMLElement;
   // ONE system library shared by the Systems, Sandbox and Competition tabs
   const library = createSystemLibrary();
+  // ONE counterexample gallery: the repo's claims + yours (Sandbox saves, Gallery tab judges)
+  const gallery = createGalleryStore();
   const sandbox: SandboxApi = mountSandbox(sandboxRoot, {
     getData: () => liveData,
     getCfg: pendingCfg,
     getEvolveFigure: evolveFigure,
     library,
+    gallery,
   });
   // late-bound: the Systems tab's "Open in Sandbox" needs the tab switcher, built just below
   let selectTab: (id: TabId) => void = () => {};
@@ -727,6 +733,16 @@ export function startApp(
     sandbox.setFigure(f);
     selectTab('sandbox');
   });
+  const galleryTab = mountGalleryTab(root.querySelector('#gallerytab') as HTMLElement, {
+    getCfg: pendingCfg,
+    gallery,
+    openInSandbox: (f, dataSeed) => {
+      sandbox.setFigure(f);
+      if (dataSeed !== liveData.seed)
+        sandbox.note(`This claim is about data seed ${dataSeed}; it is shown here on data seed ${liveData.seed}. Set the data seed to ${dataSeed} to see it on its own data.`);
+      selectTab('sandbox');
+    },
+  });
   const sections = Object.fromEntries(
     [...root.querySelectorAll<HTMLElement>('main[data-tab]')].map((el) => [el.dataset.tab, el]),
   ) as Record<TabId, HTMLElement>;
@@ -753,6 +769,7 @@ export function startApp(
       if (id === 'sandbox') sandbox.refresh();
       if (id === 'systems') systemsTab.refresh();
       if (id === 'competition') competitionTab.refresh();
+      if (id === 'gallery') galleryTab.refresh();
     },
     typeof location !== 'undefined' ? tabFromHash(location.hash) : 'evolve',
   );
@@ -761,6 +778,7 @@ export function startApp(
   store.subscribe(() => {
     sandbox.refresh();
     systemsTab.refresh();
+    galleryTab.refresh();
   });
 
   store.set({}); // first structural render

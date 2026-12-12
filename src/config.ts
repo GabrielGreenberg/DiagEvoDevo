@@ -703,6 +703,21 @@ export const config = {
       sample: 1000, // default number of specs an in-browser run tries (an even sample of the plan)
       secondsPerSpec: 0.11, // measured cost of one spec on one core (for the time estimate shown)
     },
+    // SANDBOX CONSTRAINTS (core/systems/constraints.ts): holding them after a Relax step is a warm
+    // solve from a nearly feasible figure, so a few LM iterations suffice (an edit gets the full
+    // solver.iterations).
+    constraints: {
+      iterations: 3,
+    },
+    // COUNTEREXAMPLE GALLERY (core/gallery/gallery.ts): a 'same' claim holds when the entry and its
+    // reference differ by at most this (score units). `noise` is the numerical floor below which a
+    // gap is a tie: saved coordinates are rounded to 1e-4, which moves a score by ~1e-7, so 'below'
+    // needs the reference ahead by more than this and 'atLeast' tolerates a shortfall up to it.
+    // Judging knobs, not scoring ones.
+    gallery: {
+      sameTolerance: 0.01,
+      noise: 1e-6,
+    },
     // WEIGHT SWEEP (core/systems/sweep.ts; Systems tab "Learn a weight set"): the linear weights
     // under which a chosen system wins by the widest margin, from the score database. Learning
     // knobs, not scoring ones: kept out of the score database's signature.

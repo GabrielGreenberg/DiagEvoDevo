@@ -11,6 +11,8 @@
 
 import type { Config } from '../config';
 import { Session } from './session';
+import { seedToDataSet } from '../core/data';
+import { holdConstraints, type Constraint } from '../core/systems/constraints';
 
 export interface CompetitorJob {
   id: number;
@@ -20,6 +22,9 @@ export interface CompetitorJob {
   cfg: Config;
   /** Evolve from this figure instead of the seeded one (Relax). */
   start?: number[];
+  /** Hold these constraints after every step (the Sandbox's Relax with constraints on). Plain data,
+   *  so a job stays serializable for workers. */
+  constraints?: Constraint[];
 }
 
 export interface CompetitorUpdate {
@@ -47,11 +52,15 @@ export function competitorCfg(cfg: Config, maxSteps: number): Config {
  * return value. Deterministic in (figureSeed, dataSeed, cfg, maxSteps).
  */
 export function* competitorSteps(job: CompetitorJob, every = 50): Generator<CompetitorUpdate, CompetitorUpdate, void> {
+  const cfg = competitorCfg(job.cfg, job.maxSteps);
+  const cs = job.constraints;
+  const data = cs?.length ? seedToDataSet(job.dataSeed, cfg) : null;
   const s = new Session(
     job.figureSeed,
     job.dataSeed,
-    competitorCfg(job.cfg, job.maxSteps),
+    cfg,
     job.start ? Float64Array.from(job.start) : undefined,
+    cs?.length && data ? { project: (f) => holdConstraints(cs, f, data, cfg, cfg.systems.constraints.iterations).figure } : {},
   );
   const snapshot = (done: boolean): CompetitorUpdate => {
     const r = s.result();
