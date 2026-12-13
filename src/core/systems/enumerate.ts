@@ -55,6 +55,8 @@ export interface Canonical {
 
 export interface EnumerationPlan {
   readings: Carrier[];
+  /** The roles each reading may play (indices as `readings`). */
+  roles: Role[][];
   /** Independent 4-sets (indices into readings). */
   sets: number[][];
   /** Total specs over all sets (after the lossless reductions). */
@@ -70,8 +72,14 @@ export function canBeNegative(c: Carrier): boolean {
   return m.part !== 'displacement' && SIGNED.has(m.reading);
 }
 
-function rolesFor(c: Carrier): Role[] {
-  return canBeNegative(c) ? ['still', 'order', 'values', 'values-reversed'] : ['still', 'order', 'values'];
+/** The roles a reading may play. "Values reversed" (a bigger value → a smaller reading) only on a
+ *  reading that can be negative, and only where config systems.enumerate.reversed allows it:
+ *  'none' (Gabriel 2026-12-13: no negative-for-positive — no bars hanging down or pointing left, no
+ *  angle growing clockwise), 'angles' (angles only), 'all'. */
+function rolesFor(c: Carrier, cfg: Config): Role[] {
+  const R = cfg.systems.enumerate.reversed;
+  const rev = canBeNegative(c) && (R === 'all' || (R === 'angles' && c.unitClass === 'angle'));
+  return rev ? ['still', 'order', 'values', 'values-reversed'] : ['still', 'order', 'values'];
 }
 
 function rank4(rows: number[][]): number {
@@ -119,9 +127,10 @@ export function enumerationPlan(cfg: Config): EnumerationPlan {
     for (let b = a + 1; b < n; b++)
       for (let c = b + 1; c < n; c++)
         for (let d = c + 1; d < n; d++) if (J.every((j) => rank4([j[a]!, j[b]!, j[c]!, j[d]!]) === 4)) sets.push([a, b, c, d]);
+  const roles = cs.map((c) => rolesFor(c, cfg));
   let specCount = 0;
-  for (const set of sets) specCount += countComplete(set.map((i) => rolesFor(cs[i]!)));
-  return { readings: cs, sets, specCount };
+  for (const set of sets) specCount += countComplete(set.map((i) => roles[i]!));
+  return { readings: cs, roles, sets, specCount };
 }
 
 /** Role assignments carrying BOTH relations, counted without listing them. */
@@ -136,7 +145,7 @@ function countComplete(options: Role[][]): number {
 /** Every spec of the plan, in a fixed order (so shards and resumption are deterministic). */
 export function* specs(plan: EnumerationPlan): Generator<Spec, void, void> {
   for (const set of plan.sets) {
-    const opts = set.map((i) => rolesFor(plan.readings[i]!));
+    const opts = set.map((i) => plan.roles[i]!);
     const idx = [0, 0, 0, 0];
     for (;;) {
       const roles = idx.map((k, j) => opts[j]![k]!);
@@ -172,14 +181,19 @@ export function specParts(spec: Spec, data: DataSet, cfg: Config): { corresponde
       constants.push(K ? { readings: [id], value: K.still[si++]! } : { readings: [id] });
     } else if (role === 'order') {
       const start = K ? K.start[oi++]! : 0;
-      const levels = Array.from({ length: vals.length }, (_, k) => start + (k / (vals.length - 1)) * span);
+      // n evenly spaced levels ONE STEP above the start, reaching start + span: no item sits at the
+      // start itself, where a magnitude (length, a distance) would be zero — a bar of length 0 is a
+      // dot, and its tilt is undefined, so such a drawing could never be exact (Gabriel 2026-12-13:
+      // "bar lengths = order, bar order = value" was forced off the page by a start at 0)
+      const step = span / vals.length;
+      const levels = Array.from({ length: vals.length }, (_, k) => start + (k + 1) * step);
       correspondences.push({
         relation: 'order',
         readings: [id],
         strength: 'ord',
         direction: 1,
         quality: 1,
-        scale: { slope: span / (vals.length - 1), intercept: start, lo: 0, hi: vals.length - 1, levels },
+        scale: { slope: step, intercept: start + step, lo: 0, hi: vals.length - 1, levels },
         ...(K ? { exact: true } : {}),
       });
     } else {
@@ -242,7 +256,7 @@ function* product(options: readonly number[][]): Generator<number[]> {
 
 /**
  * The CANONICAL drawing of a drawable spec: every combination of standard levels for its held-still
- * readings, order at exactly evenly spaced levels starting on the axis (0), solved from `figure`
+ * readings, order at exactly evenly spaced levels from one step above the axis, solved from `figure`
  * (the spec's free drawing). A combination counts only if it holds EXACTLY (expressive adequacy:
  * every reading to solver.exactTol, read off the ink itself with solver.drawEpsSort), not merely
  * within the agreement tolerance. Of those, the score on `data` picks the best.
