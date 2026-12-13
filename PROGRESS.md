@@ -10,6 +10,19 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 10: no reversed values, order off the zero, enlarge a graph (2026-12-13)
+- User: "a bar graph, with bar lengths = order, and bar order = value" was missing. It was there
+  (#19) but its order started at 0 → a zero-length bar can't be drawn exactly → fell back to a start
+  of 45 → off the page. Order levels now sit ONE STEP above their start (k+1)·span/n: that system
+  draws upright on the axis, exactly (#18 of 714 under Default; #55 with the last two penalties at 2).
+- User chose "drop all reversed": config `systems.enumerate.reversed` ('none' | 'angles' | 'all',
+  default 'none'); `EnumerationPlan.roles`. 6,200 specs → 1,964 drawable → 703 distinct exact systems.
+  Enumeration ~45 min on 4 cloud cores, scoring ~2 min. Variants: bars #1 in 33/36.
+- Database tab: click a thumbnail → a pop-up with just the graph (whole page, axes) and its defining
+  readings; closes with ×, Esc or a click outside.
+- Next (approved): every system as a guaranteed PRODUCTION RULE — per-segment construction (with
+  exact levels the segments decouple: 4 equations, 4 unknowns each, many starts).
+
 ### ✅ WORKBENCH step 9: canonical, EXACT system drawings + all scoring setups + variants (2026-12-12)
 User: "the point of moving to systems … is so that we can fix expressive adequacy — any reading that
 is supposed to carry an order/value must do so perfectly" (the step-8 drawings showed evolved quirks:

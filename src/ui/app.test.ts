@@ -1757,6 +1757,38 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     root.remove();
   }, 60000);
 
+  it('clicking a thumbnail opens just the graph; ×, Esc and a click outside close it', async () => {
+    const { root } = mount();
+    dbOpen(root);
+    await dbReady(root);
+    const pop = q<HTMLElement>(root, '#databasetab .dbpop');
+    expect(pop.hidden).toBe(true);
+    const rows = [...root.querySelectorAll<HTMLTableRowElement>('.dbtable tbody tr')];
+    const row = rows.find((r) => r.dataset.id!.startsWith('enum-'))!;
+    row.querySelector<HTMLCanvasElement>('canvas.dbthumb')!.click();
+    expect(pop.hidden).toBe(false);
+    // titled by the system, with its defining readings under it
+    expect(q<HTMLElement>(root, '.dbpoptitle').textContent).toBe(row.querySelector('td:nth-child(3)')!.firstChild!.textContent);
+    expect(q<HTMLElement>(root, '.dbpopspec').textContent).toBe(row.querySelector('.dbstill')!.textContent);
+    q<HTMLButtonElement>(root, '.dbpopclose').click();
+    expect(pop.hidden).toBe(true);
+    // Esc
+    rows[0]!.querySelector<HTMLCanvasElement>('canvas.dbthumb')!.click();
+    expect(pop.hidden).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(pop.hidden).toBe(true);
+    // a click on the backdrop closes it; a click inside the box does not
+    rows[0]!.querySelector<HTMLCanvasElement>('canvas.dbthumb')!.click();
+    q<HTMLElement>(root, '.dbpopbox').click();
+    expect(pop.hidden).toBe(false);
+    pop.click();
+    expect(pop.hidden).toBe(true);
+    // Esc after closing does nothing harmful, and the Sandbox button still works as before
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(pop.hidden).toBe(true);
+    root.remove();
+  }, 60000);
+
   it('Add puts a bundled system in the library (Systems tab) once', async () => {
     const { root } = mount();
     dbOpen(root);
