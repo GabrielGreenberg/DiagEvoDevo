@@ -75,7 +75,14 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         </details>
         <div class="sysrankbtns"><button class="sysdbexport" title="Download the scores computed here (not the bundled ones) as a JSON file">Export database</button> <label class="sysdbimportlbl"><span class="filebtn">Import…</span><input type="file" accept=".json,application/json" class="sysdbimport" hidden></label></div>
       </div>
-    </aside>`;
+    </aside>
+    <div class="dbpop" hidden>
+      <div class="dbpopbox" role="dialog" aria-modal="true" aria-labelledby="dbpoptitle">
+        <div class="dbpophead"><span class="dbpoptitle" id="dbpoptitle"></span><button class="dbpopclose" title="Close (Esc)" aria-label="Close">×</button></div>
+        <div class="muted dbpopspec"></div>
+        <canvas class="dbpopcanvas"></canvas>
+      </div>
+    </div>`;
   const q = <T extends HTMLElement>(sel: string): T => root.querySelector(sel) as T;
   const info = q<HTMLElement>('.dbinfo');
   const barsLine = q<HTMLElement>('.dbbars');
@@ -291,7 +298,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         const move = d === undefined ? '' : d === i + 1 ? `${d}` : `${d} <span class="${d > i + 1 ? 'pos' : 'neg'}">${d > i + 1 ? '▲' : '▼'}</span>`;
         const builtin = BUILTIN_SYSTEMS.some((s) => s.id === r.systemId);
         const add = builtin || lib.has(r.systemId) ? '' : `<button class="dbadd" data-id="${esc(r.systemId)}" title="Add to the Systems tab library">Add</button>`;
-        return `<tr data-id="${esc(r.systemId)}"${r.systemId === 'bars' ? ' class="sysbaseline"' : ''}><td class="num">${i + 1}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num">±${r.sd.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
+        return `<tr data-id="${esc(r.systemId)}"${r.systemId === 'bars' ? ' class="sysbaseline"' : ''}><td class="num">${i + 1}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num">±${r.sd.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
       })
       .join('');
     const frame = frameFromConfig(cfg);
@@ -332,8 +339,45 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     shown += deps.getCfg().systems.database.show;
     renderRanking();
   });
+  // ── the enlarged graph: click a thumbnail; close with ×, Esc or a click outside ────────────
+  const pop = q<HTMLElement>('.dbpop');
+  const popCanvas = q<HTMLCanvasElement>('.dbpopcanvas');
+  const closePop = (): void => {
+    pop.hidden = true;
+    document.removeEventListener('keydown', onPopKey);
+  };
+  const onPopKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') closePop();
+  };
+  function openPop(s: RepSystem): void {
+    const cfg = cfgNow();
+    const frame = frameFromConfig(cfg);
+    const fig = refFigure(s);
+    q<HTMLElement>('.dbpoptitle').textContent = s.name;
+    q<HTMLElement>('.dbpopspec').textContent = s.id.startsWith('enum-') ? s.note.replace(/^Found by enumeration: /, '').replace(/\.$/, '') : s.note;
+    pop.hidden = false;
+    document.addEventListener('keydown', onPopKey);
+    // the whole page (so the axes and the page edge give the graph its place), widened to any overhang
+    const b = figureBounds(fig, frame);
+    const P = cfg.pageBounds;
+    const minX = Math.min(P.x0, b.minX), maxX = Math.max(P.x1, b.maxX), minY = Math.min(P.y0, b.minY), maxY = Math.max(P.y1, b.maxY);
+    const m = 0.04 * Math.max(maxX - minX, maxY - minY);
+    renderCanvas(popCanvas, fig, { minX: minX - m, minY: minY - m, maxX: maxX + m, maxY: maxY + m }, { frame, page: P, pad: 8, lineWidth: 3 });
+    q<HTMLButtonElement>('.dbpopclose').focus();
+  }
+  q<HTMLButtonElement>('.dbpopclose').addEventListener('click', closePop);
+  pop.addEventListener('click', (e) => {
+    if (e.target === pop) closePop(); // the backdrop, not the box
+  });
+
   body.addEventListener('click', (e) => {
     const el = e.target as HTMLElement;
+    const thumb = el.closest('canvas.dbthumb') as HTMLCanvasElement | null;
+    if (thumb) {
+      const s = systems().find((x) => x.id === thumb.dataset.id);
+      if (s) openPop(s);
+      return;
+    }
     const open = el.closest('.dbopen') as HTMLElement | null;
     const add = el.closest('.dbadd') as HTMLButtonElement | null;
     const s = systems().find((x) => x.id === (open ?? add)?.dataset.id);

@@ -335,7 +335,14 @@
       .cmpgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
       .dbtable { width: 100%; }
       .dbtable td { vertical-align: middle; }
-      .dbthumb { width: 64px; height: 40px; background: #0d0f16; border-radius: 4px; display: block; }
+      .dbthumb { width: 64px; height: 40px; background: #0d0f16; border-radius: 4px; display: block; cursor: zoom-in; }
+      .dbpop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 50; }
+      .dbpop[hidden] { display: none; }
+      .dbpopbox { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; width: min(80vmin, 720px); display: flex; flex-direction: column; gap: 6px; }
+      .dbpophead { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+      .dbpopclose { font-size: 18px; line-height: 1; padding: 2px 9px; }
+      .dbpopspec { font-size: 11px; }
+      .dbpopcanvas { width: 100%; aspect-ratio: 1; background: #0d0f16; border-radius: 6px; display: block; }
       .dbtable button { font-size: 11px; padding: 2px 6px; margin-right: 3px; }
       .dbfilter { width: 220px; }
       .dbbars { margin-left: 10px; }

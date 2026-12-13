@@ -82,6 +82,21 @@ describe('enumeration: counting', () => {
     expect(n).toBeGreaterThan(0);
   });
 
+  it('by default no reading carries values reversed; with reversed "angles", only angles do', () => {
+    for (const sp of specs(plan)) expect(sp.roles).not.toContain('values-reversed');
+    const ang = enumerationPlan({ ...config, systems: { ...config.systems, enumerate: { ...config.systems.enumerate, reversed: 'angles' as const } } });
+    const byId = new Map(ang.readings.map((c) => [c.id, c]));
+    let seen = 0;
+    for (const sp of specs(ang))
+      sp.readings.forEach((id, i) => {
+        if (sp.roles[i] === 'values-reversed') {
+          seen++;
+          expect(byId.get(id)!.unitClass).toBe('angle');
+        }
+      });
+    expect(seen).toBeGreaterThan(0);
+  });
+
   it('never asks a reading that cannot be negative to carry values reversed', () => {
     const unsigned = new Set([LENGTH, NEAR, FAR, 'page.displacement.projPar', 'page.displacement.projPerp', 'frame.midpoint.magnitude']);
     for (const s of specs(plan)) s.readings.forEach((id, i) => unsigned.has(id) && expect(s.roles[i]).not.toBe('values-reversed'));
@@ -101,8 +116,12 @@ describe('enumeration: counting', () => {
     const small = enumerationPlan(only([LEFT_X, LOWER_Y, RIGHT_X, UPPER_Y]));
     expect(small.readings).toHaveLength(4);
     expect(small.sets).toHaveLength(1);
-    // 4 signed readings: 4⁴ − 3⁴ (no order) − 2⁴ (no values) + 1 (neither)
-    expect(small.specCount).toBe(256 - 81 - 16 + 1);
+    // 4 signed readings, no reversed values (the default): 3⁴ − 2⁴ (no order) − 2⁴ (no values) + 1 (neither)
+    expect(config.systems.enumerate.reversed).toBe('none');
+    expect(small.specCount).toBe(81 - 16 - 16 + 1);
+    // reversed allowed everywhere: 4⁴ − 3⁴ − 2⁴ + 1
+    const all = { ...config, systems: { ...config.systems, enumerate: { ...config.systems.enumerate, reversed: 'all' as const } } };
+    expect(enumerationPlan(only([LEFT_X, LOWER_Y, RIGHT_X, UPPER_Y], all)).specCount).toBe(256 - 81 - 16 + 1);
     expect(enumerationPlan(only([LEFT_X, LOWER_Y, RIGHT_X])).specCount).toBe(0);
   });
 });
@@ -174,7 +193,11 @@ describe('enumeration: canonical drawing', () => {
     expect(p.constants.map((k) => k.value)).toEqual([0, Math.PI]);
     const ord = p.correspondences.find((k) => k.relation === 'order')!;
     expect(ord.exact).toBe(true);
-    expect(ord.scale.levels![0]).toBe(10);
+    // one step above the start (no item AT the start, where a length would be zero), reaching start + span
+    const lv = ord.scale.levels!;
+    const step = (lv[lv.length - 1]! - 10) / lv.length;
+    expect(step).toBeGreaterThan(0);
+    expect(lv[0]).toBeCloseTo(10 + step, 9);
     const gaps = ord.scale.levels!.slice(1).map((v, i) => v - ord.scale.levels![i]!);
     for (const g of gaps) expect(g).toBeCloseTo(gaps[0]!, 9);
     // without `canonical`, nothing is pinned (the free drawing the enumeration starts from)
@@ -246,17 +269,17 @@ describe('enumeration: canonical drawing', () => {
 });
 
 describe('enumeration: shards and definitions', () => {
-  // a small plan: one independent 4-set of mostly unsigned readings (69 specs)
+  // a small plan: one independent 4-set of mostly unsigned readings (50 specs: no reversed values)
   const cfg = only([NEAR, FAR, LENGTH, MID_ANGLE]);
   const data = seedToDataSet(config.seeds.data);
   let whole: EnumerationReport;
 
   it('merged shards equal a single run', () => {
-    expect(enumerationPlan(cfg).specCount).toBe(69);
+    expect(enumerationPlan(cfg).specCount).toBe(50);
     whole = drain(enumerateSteps(cfg, data));
     const a = drain(enumerateSteps(cfg, data, { shard: 0, of: 2 }));
     const b = drain(enumerateSteps(cfg, data, { shard: 1, of: 2 }));
-    expect(a.specsTried + b.specsTried).toBe(69);
+    expect(a.specsTried + b.specsTried).toBe(50);
     const m = mergeReports([a, b]);
     expect(m.specsTried).toBe(whole.specsTried);
     expect(m.feasible).toBe(whole.feasible);

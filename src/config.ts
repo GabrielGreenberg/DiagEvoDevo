@@ -737,6 +737,10 @@ export const config = {
       templates: [1, 2], // generic random figures (seeds) the solver starts from; first that fits wins
       keep: 400, // distinct systems stored per run (the best on the reference dataset)
       secondsPerSpec: 0.11, // measured cost of one spec on one core (for the time estimate shown)
+      // Which readings may carry values REVERSED (a bigger value → a smaller reading): 'none' (Gabriel
+      // 2026-12-13: no negative-for-positive), 'angles' (an angle may grow clockwise), or 'all'
+      // (also positions running negative). Lengths and distances never can.
+      reversed: 'none' as 'none' | 'angles' | 'all',
       // CANONICAL DRAWING (Gabriel 2026-12-12: fixing the readings' roles should fix the drawing):
       // order is drawn at evenly spaced levels, and each held-still reading at one of a few standard
       // levels; the score picks the best combination. Positions/lengths: these fractions of the
