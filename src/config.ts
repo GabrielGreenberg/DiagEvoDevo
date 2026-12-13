@@ -700,6 +700,10 @@ export const config = {
       // short bars visibly off the baseline.) The score still reads with census.epsSort.
       drawEpsSort: 0,
       polishRounds: 8,
+      // PRODUCTION RULES (idealize.ts construct): a determinate system is built segment by segment
+      // from these generic starting segments (seeds), after the previous item's construction.
+      constructSeeds: [1, 2, 3, 4, 5, 6],
+      constructEps: [0.2, 0.02, 0.002, 0.0002, 0], // tie widths narrowed through, ending at the ink's own (drawEpsSort)
     },
     // SYSTEM DATABASE (core/systems/database.ts; Database tab, `npm run database`): every complete
     // system over THESE readings (Gabriel, 2026-12-11: "we don't need all possible readings, just

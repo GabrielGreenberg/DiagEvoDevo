@@ -268,6 +268,54 @@ describe('enumeration: canonical drawing', () => {
   }, 60_000);
 });
 
+describe('production rules: a canonical system is constructed segment by segment', () => {
+  // Gabriel 2026-12-13: each system a production rule — data in, an accurate drawing out, whatever
+  // figure the solver is handed.
+  const data = seedToDataSet(config.seeds.data);
+  const frame = frameFromConfig(config);
+  const page = pageFromConfig(config);
+  const ink = (id: string, fig: Float64Array): Float64Array => carriers(config).find((c) => c.id === id)!.measurement.extract(fig, frame, page, 0);
+  const swapped: Spec = { readings: [LEFT_X, LOWER_Y, LENGTH, TILT], roles: ['values', 'still', 'order', 'still'], canonical: { still: [0, Math.PI], start: [0] } };
+
+  it('the drawing is a function of the data and the system, not of the starting figure', () => {
+    const p = specParts(swapped, data, config);
+    const starts = [new Float64Array(48), Float64Array.from({ length: 48 }, (_, i) => 70 * Math.sin(3.1 * i)), realizeSpec({ readings: swapped.readings, roles: swapped.roles }, data, config).figure];
+    const draws = starts.map((t) => idealize(p, data, config, t, { freeze: false }).figure);
+    for (const id of [LEFT_X, LOWER_Y, RIGHT_X, UPPER_Y, LENGTH]) {
+      const a = ink(id, draws[0]!);
+      for (const d of draws.slice(1)) {
+        const b = ink(id, d);
+        for (let i = 0; i < 12; i++) expect(Math.abs(a[i]! - b[i]!)).toBeLessThan(1e-9);
+      }
+    }
+  }, 60_000);
+
+  it('bar lengths = order, bar positions = values: exact to machine precision, upright on the axis', () => {
+    const fig = idealize(specParts(swapped, data, config), data, config, new Float64Array(48), { freeze: false }).figure;
+    const lx = ink(LEFT_X, fig);
+    const rx = ink(RIGHT_X, fig);
+    const ly = ink(LOWER_Y, fig);
+    const len = ink(LENGTH, fig);
+    const k = lx[0]! / data.values[0]!;
+    const step = len[0]!; // LABEL order: item i (the i-th label) gets length (i + 1)·step
+    for (let i = 0; i < 12; i++) {
+      expect(Math.abs(lx[i]! - k * data.values[i]!)).toBeLessThan(1e-8); // position = value
+      expect(Math.abs(rx[i]! - lx[i]!)).toBeLessThan(1e-8); // upright
+      expect(Math.abs(ly[i]!)).toBeLessThan(1e-8); // on the axis
+    }
+    for (let i = 0; i < 12; i++) expect(Math.abs(len[i]! - (i + 1) * step)).toBeLessThan(1e-8); // length = label order, from one step
+    expect(step).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('a system with no drawing is reported, not faked: positions both = value force an upright segment, so tilt cannot carry order', () => {
+    const imp: Spec = { readings: [LEFT_X, RIGHT_X, TILT, NEAR], roles: ['values', 'values', 'order', 'values'], canonical: { still: [], start: [0] } };
+    const res = idealize(specParts(imp, data, config), data, config, new Float64Array(48), { freeze: false });
+    const worst = Math.max(...res.residuals.filter((r) => r.role === 'carries' || r.role === 'constant').map((r) => r.rms));
+    expect(worst).toBeGreaterThan(config.systems.solver.exactTol);
+    expect(canonicalize({ readings: imp.readings, roles: imp.roles }, data, config, res.figure)).toBeNull();
+  }, 120_000);
+});
+
 describe('enumeration: shards and definitions', () => {
   // a small plan: one independent 4-set of mostly unsigned readings (50 specs: no reversed values)
   const cfg = only([NEAR, FAR, LENGTH, MID_ANGLE]);
