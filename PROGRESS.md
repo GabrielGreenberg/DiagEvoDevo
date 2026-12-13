@@ -10,6 +10,22 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 11: every database system is a PRODUCTION RULE (2026-12-13)
+User: "turn each system into a production rule … guaranteeing that the production rule basically
+takes you from the data to an accurate drawing"; the score then judges what lies beyond adequacy.
+- `idealize.ts` `construct`: when every term names a value per item (`determinate`: a canonical
+  system), the 12 segments decouple. Each is solved alone (Levenberg on its 4 coordinates) from a
+  FIXED list of starts — the previous item's construction, then `solver.constructSeeds`, the template
+  last — through narrowing tie widths (`solver.constructEps` → the ink's own), first start to hold to
+  exactTol wins. The drawing is a function of data + system, not of any starting figure (tested from
+  three unrelated templates: identical to 1e-9). Bars and the swapped bar chart are exact to ~1e-13.
+- Systems still without a drawing only have degenerate near-solutions (segments shrinking toward
+  zero, e.g. left x = right x = value with tilt carrying order): reported, not faked.
+- Rebuilt bundle: 6,200 specs → 1,964 drawable → 520 with no exact drawing (was 973 with the joint
+  solver) → 910 distinct systems. Enumeration ~25 min on 4 cloud cores. Bars #1 in 33/36 variants;
+  the swapped bar chart (x = values, length = label order) #22 of 921 under Default, #63 with the last
+  two penalties at 2.
+
 ### ✅ WORKBENCH step 10: no reversed values, order off the zero, enlarge a graph (2026-12-13)
 - User: "a bar graph, with bar lengths = order, and bar order = value" was missing. It was there
   (#19) but its order started at 0 → a zero-length bar can't be drawn exactly → fell back to a start
