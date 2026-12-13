@@ -7,17 +7,19 @@
 //   npm run database -- --enum enum.json --merge scores-*.json --out src/core/systems/database.json
 //   npm run database -- --enum enum.json --limit 20                   a quick timing sample
 //
-// Each system is drawn once per dataset and scored under the Default and Neutral setups (the
-// built-in weight sets' structural setups). The built-in systems are scored in shard 0.
+// Each system is drawn once per dataset and scored under every distinct structural setup the
+// Scoring panel's switches can reach (core/systems/database.ts structuralSetups — 6 today; every
+// other switch is a linear weight). The built-in systems are scored in shard 0.
+//   --drawings-out FILE / --drawings-in FILE   save / reuse the drawings (a later scalar sweep then
+//                                             only scores; drawings never depend on the setup)
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { config } from '../src/config';
 import { BUILTIN_SYSTEMS } from '../src/core/systems/builtins';
-import { bundleSystems, databaseCfg, databaseSeeds, scoreSystemsSteps, type DatabaseBundle } from '../src/core/systems/database';
+import { bundleSystems, databaseCfg, databaseSeeds, scoreSystemsSteps, structuralSetups, type DatabaseBundle } from '../src/core/systems/database';
 import type { EnumerationReport } from '../src/core/systems/enumerate';
 import { emptyDb, type ScoreDbData } from '../src/core/systems/scoreDb';
 import { exportScoreDb, importScoreDb, pack } from '../src/persistence/scoreDb';
-import { SCORING_PRESETS, applyScoringValues } from '../src/scoringOptions';
 
 declare const process: { argv: string[]; stdout: { write(s: string): void } };
 
@@ -33,7 +35,7 @@ const cfg = databaseCfg(config);
 if (rep.readings.slice().sort().join() !== cfg.systems.database.readings.slice().sort().join())
   throw new Error('the enumeration was not run over the database readings (npm run enumerate -- --database)');
 const seeds = databaseSeeds(cfg);
-const setups = SCORING_PRESETS.map((p) => applyScoringValues(cfg, p.values));
+const setups = structuralSetups(config).map((x) => x.cfg);
 const out = arg('out');
 
 if (argv.includes('--merge')) {
@@ -41,10 +43,10 @@ if (argv.includes('--merge')) {
   const db: ScoreDbData = emptyDb();
   for (const f of files) importScoreDb(db, readFileSync(f, 'utf8'));
   const bundle: DatabaseBundle = {
-    version: 1,
+    version: 2,
     readings: rep.readings,
     seeds,
-    enumeration: { dataSeed: rep.dataSeed, specCount: rep.specCount, feasible: rep.feasible },
+    enumeration: { dataSeed: rep.dataSeed, specCount: rep.specCount, feasible: rep.feasible, uncanonical: rep.uncanonical ?? 0 },
     // figures exactly as the shards drew from (the merged report's, already rounded to 1e-4): the app
     // redraws each system from this template, so it must be the one the scores were made from
     systems: rep.systems.map(({ total: _t, ...s }) => s),
@@ -57,11 +59,14 @@ if (argv.includes('--merge')) {
 } else {
   const [k, n] = (arg('shard') ?? '0/1').split('/').map(Number);
   const limit = arg('limit') ? Number(arg('limit')) : Infinity;
-  const all = bundleSystems({ systems: rep.systems, readings: rep.readings, enumeration: { dataSeed: rep.dataSeed, specCount: 0, feasible: 0 } }, cfg);
+  const all = bundleSystems({ systems: rep.systems, readings: rep.readings, enumeration: { dataSeed: rep.dataSeed, specCount: 0, feasible: 0, uncanonical: 0 } }, cfg);
   const mine = [...(k === 0 ? BUILTIN_SYSTEMS : []), ...all.filter((_, i) => i % (n ?? 1) === (k ?? 0))].slice(0, limit);
   console.log(`shard ${k}/${n}: ${mine.length} systems × ${seeds.length} datasets × ${setups.length} setups`);
   const db = emptyDb();
-  const g = scoreSystemsSteps(db, mine, seeds, setups, cfg);
+  const drawings = new Map<string, Float64Array>();
+  const din = arg('drawings-in');
+  if (din) for (const [k, v] of Object.entries(JSON.parse(readFileSync(din, 'utf8')) as Record<string, number[]>)) drawings.set(k, Float64Array.from(v));
+  const g = scoreSystemsSteps(db, mine, seeds, setups, cfg, drawings);
   const t0 = Date.now();
   let r = g.next();
   while (!r.done) {
@@ -73,4 +78,6 @@ if (argv.includes('--merge')) {
   }
   console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   if (out) writeFileSync(out, exportScoreDb(db));
+  const dout = arg('drawings-out');
+  if (dout) writeFileSync(dout, JSON.stringify(Object.fromEntries([...drawings].map(([k, f]) => [k, Array.from(f)]))));
 }

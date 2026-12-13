@@ -29,7 +29,7 @@ const out = arg('out');
 // --database: enumerate over the system database's readings (config systems.database.readings)
 const cfg = argv.includes('--database') ? databaseCfg(config) : config;
 const print = (rep: EnumerationReport): void => {
-  console.log(`specs ${rep.specsTried}/${rep.specCount} · feasible ${rep.feasible} · distinct systems ${rep.systems.length}`);
+  console.log(`specs ${rep.specsTried}/${rep.specCount} · feasible ${rep.feasible} · no canonical drawing ${rep.uncanonical ?? 0} · distinct systems ${rep.systems.length}`);
   for (const s of rep.systems.slice(0, 25)) console.log(`${s.total.toFixed(3)}  ×${s.specs}  ${s.label}`);
 };
 

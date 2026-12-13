@@ -687,6 +687,19 @@ export const config = {
       ordGap: 2, // an ordinal correspondence's consecutive items must differ by ≥ this × the legibility spread floor
       priority: 1e4, // phase 2: the system's own terms outweigh freezing by this factor (≈ lexicographic)
       anchorWeight: 1e-3, // weight of "stay near the template" per coordinate (resolves leftover freedom)
+      // EXACTNESS (Gabriel 2026-12-12, expressive adequacy: "any reading that is supposed to carry an
+      // order/value must do so perfectly"). The anchor biases a solve slightly off the system, so the
+      // solver re-anchors to its own result and solves again (a proximal step) until every carrying
+      // reading and constant holds to `exactTol` (σ_eq units: 1e-4 × 5 = 5e-4 page units), at most
+      // `polishRounds` times.
+      exactTol: 1e-4,
+      polishFrom: 1, // polish only a drawing already within this (σ_eq units): polishing refines, it never rescues
+      // The reader's tie width (census.epsSort) used while DRAWING a system: 0 = the true
+      // min/max/|·|, so "lower y held still at 0" puts the ink ON the axis. (With the reader's
+      // ε_sort = 2, a bar of height h would have to float ≈ 1/h above the axis to read as 0 —
+      // short bars visibly off the baseline.) The score still reads with census.epsSort.
+      drawEpsSort: 0,
+      polishRounds: 8,
     },
     // SYSTEM DATABASE (core/systems/database.ts; Database tab, `npm run database`): every complete
     // system over THESE readings (Gabriel, 2026-12-11: "we don't need all possible readings, just
@@ -724,6 +737,14 @@ export const config = {
       templates: [1, 2], // generic random figures (seeds) the solver starts from; first that fits wins
       keep: 400, // distinct systems stored per run (the best on the reference dataset)
       secondsPerSpec: 0.11, // measured cost of one spec on one core (for the time estimate shown)
+      // CANONICAL DRAWING (Gabriel 2026-12-12: fixing the readings' roles should fix the drawing):
+      // order is drawn at evenly spaced levels, and each held-still reading at one of a few standard
+      // levels; the score picks the best combination. Positions/lengths: these fractions of the
+      // order span (0 = on the axis); angles: multiples of this step across the reading's range.
+      canonical: {
+        lengthLevels: [0, 0.5, 1],
+        angleStepDeg: 45,
+      },
     },
     // SANDBOX CONSTRAINTS (core/systems/constraints.ts): holding them after a Relax step is a warm
     // solve from a nearly feasible figure, so a few LM iterations suffice (an edit gets the full

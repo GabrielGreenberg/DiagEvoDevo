@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { val, type Value } from '../autograd/engine';
 import { seedToFigure } from '../figure';
 import type { Page, PositedFrame } from '../frame';
-import { pageFromConfig } from '../frame';
+import { frameFromConfig, pageFromConfig } from '../frame';
 import { ScaleType, commensurability } from '../scale';
 import { ANCHORS, PARTS, READINGS } from './types';
 import {
@@ -465,5 +465,24 @@ describe('measurements: cross-reading vectors are unconstructable (structural)',
       expect(m.extract(seedToFigure(1)).length).toBe(N_ITEMS);
     }
     expect(seen.size).toBe(24);
+  });
+});
+
+describe('measurements: reading the ink exactly (epsSort override)', () => {
+  // The system solver draws with epsSort = 0 (config systems.solver.drawEpsSort): lo/hi become the
+  // TRUE min/max of the two endpoints and |run|/|rise| the true |·|; omitting it keeps the reader's
+  // tie-blurred readings bit-for-bit (the score's path is untouched).
+  const f = new Float64Array(48);
+  for (let i = 0; i < 12; i++) f.set([3 * i - 10, 2 * i - 5, 3 * i - 10 + (i % 3) - 1, 2 * i + 20 * ((i % 4) - 1.5)], 4 * i);
+  it('epsSort 0 gives the true min/max/|·|; omitted gives the reader readings unchanged', () => {
+    const fr = frameFromConfig();
+    const pg = pageFromConfig();
+    const lowerY = getMeasurement('frame.lo.projPerp');
+    const ex = lowerY.extract(f, fr, pg, 0);
+    for (let i = 0; i < 12; i++) expect(ex[i]).toBe(Math.min(f[4 * i + 1]!, f[4 * i + 3]!));
+    expect(Array.from(lowerY.extract(f, fr, pg, undefined))).toEqual(Array.from(lowerY.extract(f, fr, pg)));
+    expect(Array.from(lowerY.extract(f, fr, pg, config.census.epsSort))).toEqual(Array.from(lowerY.extract(f, fr, pg)));
+    const run = getMeasurement('page.displacement.projPar').extract(f, fr, pg, 0);
+    for (let i = 0; i < 12; i++) expect(run[i]).toBeCloseTo(Math.abs(f[4 * i + 2]! - f[4 * i]!), 12);
   });
 });

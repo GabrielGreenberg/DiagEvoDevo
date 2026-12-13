@@ -17,8 +17,13 @@
 // carry values reversed.
 //
 // Each spec is drawn by the general solver from generic templates (no bar chart in the starting
-// point), kept if every constraint holds within tolerance, read back by the extractor, and deduped
-// by system key. The census then scores the distinct systems across datasets.
+// point) and kept if every constraint holds within tolerance. It is then given its CANONICAL drawing
+// (Gabriel 2026-12-12: "once you fix the variant etc, you fix the system"): order at exactly evenly
+// spaced levels, each held-still reading at one of a few standard levels (config
+// systems.enumerate.canonical; 0 = on the axis, angles at multiples of 45°), the score choosing the
+// combination. Only then is it read back by the extractor and deduped by system key, so nothing of
+// the random starting figure survives into the system or its drawings. The census then scores the
+// distinct systems across datasets.
 
 import { N_PARAMS, type Config } from '../../config';
 import { seedToDataSet, type DataSet } from '../data';
@@ -36,6 +41,16 @@ export type Role = 'still' | 'order' | 'values' | 'values-reversed';
 export interface Spec {
   readings: string[];
   roles: Role[];
+  /** The CANONICAL drawing (present ⇒ every reading's levels are fixed): `still` = the levels of
+   *  the held-still readings, `start` = the first level of the order readings (each then evenly
+   *  spaced), both in spec order, in reading units. Absent ⇒ only "held still somewhere" and "in
+   *  order" are enforced, and the rest is inherited from the starting figure. */
+  canonical?: Canonical;
+}
+
+export interface Canonical {
+  still: number[];
+  start: number[];
 }
 
 export interface EnumerationPlan {
@@ -137,7 +152,10 @@ export function* specs(plan: EnumerationPlan): Generator<Spec, void, void> {
 /** The system parts a spec stands for, with canonical scales fitted to `data`. */
 export function specParts(spec: Spec, data: DataSet, cfg: Config): { correspondences: Correspondence[]; constants: ConstantReading[]; free: string[] } {
   const byId = new Map(carriers(cfg).map((c) => [c.id, c]));
-  const half = Math.min(cfg.pageBounds.x1 - cfg.pageBounds.x0, cfg.pageBounds.y1 - cfg.pageBounds.y0) / 2;
+  const half = halfExtent(cfg);
+  const K = spec.canonical;
+  let si = 0;
+  let oi = 0;
   const vals = Array.from(data.values);
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
@@ -151,23 +169,27 @@ export function specParts(spec: Spec, data: DataSet, cfg: Config): { corresponde
     const angle = c.unitClass === 'angle';
     const span = angle ? (c.measurement.angleKind === 'axial' ? Math.PI : Math.PI / 2) : E.orderFill * half;
     if (role === 'still') {
-      constants.push({ readings: [id] });
+      constants.push(K ? { readings: [id], value: K.still[si++]! } : { readings: [id] });
     } else if (role === 'order') {
-      const levels = Array.from({ length: vals.length }, (_, k) => (k / (vals.length - 1)) * span);
+      const start = K ? K.start[oi++]! : 0;
+      const levels = Array.from({ length: vals.length }, (_, k) => start + (k / (vals.length - 1)) * span);
       correspondences.push({
         relation: 'order',
         readings: [id],
         strength: 'ord',
         direction: 1,
         quality: 1,
-        scale: { slope: span / (vals.length - 1), intercept: 0, lo: 0, hi: vals.length - 1, levels },
+        scale: { slope: span / (vals.length - 1), intercept: start, lo: 0, hi: vals.length - 1, levels },
+        ...(K ? { exact: true } : {}),
       });
     } else {
       const dir: 1 | -1 = role === 'values' ? 1 : -1;
       if (angle) {
-        // interval: the values span the angle range (a small margin off the wrap)
+        // interval: the values span the angle range, a small margin off BOTH ends (an end of the
+        // range is a degenerate direction — horizontal or vertical — that a system with a held-still
+        // width or height could only reach at zero length, so it could never be drawn exactly)
         const a = E.angleMargin * span;
-        const b = span;
+        const b = span - a;
         const slope = (dir * (b - a)) / (hi - lo);
         correspondences.push({ relation: 'sales', readings: [id], strength: 'int', direction: dir, quality: 1, scale: { slope, intercept: (dir > 0 ? a : b) - slope * lo, lo, hi } });
       } else {
@@ -178,13 +200,105 @@ export function specParts(spec: Spec, data: DataSet, cfg: Config): { corresponde
   return { correspondences, constants, free: [] };
 }
 
+const halfExtent = (cfg: Config): number =>
+  Math.min(cfg.pageBounds.x1 - cfg.pageBounds.x0, cfg.pageBounds.y1 - cfg.pageBounds.y0) / 2;
+
+/** The STANDARD LEVELS of a reading, in reading units: where a held-still reading may sit, and
+ *  where an order reading may start, in a canonical drawing. Positions and lengths: fractions of the
+ *  order span (0 = on the axis). Bearings: multiples of the angle step over the quarter turn the
+ *  page spans. Tilts: every multiple of the step (horizontal, 45°, vertical, 135° at 45°) — an
+ *  axial reading is the DOUBLED angle (readings.ts), so tilt φ reads as 2φ wrapped to (−π, π]. */
+export function standardLevels(c: Carrier, cfg: Config): number[] {
+  const K = cfg.systems.enumerate.canonical;
+  if (c.unitClass !== 'angle') return K.lengthLevels.map((f) => f * cfg.systems.enumerate.orderFill * halfExtent(cfg));
+  const step = (K.angleStepDeg * Math.PI) / 180;
+  const out: number[] = [];
+  if (c.measurement.angleKind === 'axial')
+    for (let k = 0; k * step < Math.PI - 1e-9; k++) out.push(Math.atan2(Math.sin(2 * k * step), Math.cos(2 * k * step)));
+  else for (let k = 0; k * step < Math.PI / 2 + 1e-9; k++) out.push(k * step);
+  return out;
+}
+
+/** A reading value in words: angles as the angle a reader sees (tilt = half the axial reading). */
+function levelWords(c: Carrier | undefined, v: number): string {
+  if (c?.unitClass !== 'angle') return `${+v.toFixed(2)}`;
+  const deg = (v * 180) / Math.PI / (c.measurement.angleKind === 'axial' ? 2 : 1);
+  return `${Math.round(deg < 0 ? deg + 180 : deg)}°`;
+}
+
+const hardWorst = (res: { residuals: { role: string; rms: number }[] }): number =>
+  Math.max(0, ...res.residuals.filter((x) => x.role === 'carries' || x.role === 'constant').map((x) => x.rms));
+
+function* product(options: readonly number[][]): Generator<number[]> {
+  const idx = options.map(() => 0);
+  if (options.some((o) => o.length === 0)) return;
+  for (;;) {
+    yield idx.map((k, j) => options[j]![k]!);
+    let j = options.length - 1;
+    while (j >= 0 && ++idx[j]! === options[j]!.length) idx[j--] = 0;
+    if (j < 0) return;
+  }
+}
+
+/**
+ * The CANONICAL drawing of a drawable spec: every combination of standard levels for its held-still
+ * readings, order at exactly evenly spaced levels starting on the axis (0), solved from `figure`
+ * (the spec's free drawing). A combination counts only if it holds EXACTLY (expressive adequacy:
+ * every reading to solver.exactTol, read off the ink itself with solver.drawEpsSort), not merely
+ * within the agreement tolerance. Of those, the score on `data` picks the best.
+ * Only if none holds may the order readings start at other standard levels too (two readings that
+ * both start at 0 can clash: right x at 0 forces left x ≤ 0), and only then are the generic
+ * templates tried. Null if nothing holds.
+ */
+export function canonicalize(
+  spec: Spec,
+  data: DataSet,
+  cfg: Config,
+  figure: Figure,
+): { result: SpecResult; parts: ReturnType<typeof extractParts> } | null {
+  const byId = new Map(carriers(cfg).map((c) => [c.id, c]));
+  const levelsOf = (role: Role) => spec.readings.flatMap((id, i) => (spec.roles[i] === role ? [standardLevels(byId.get(id)!, cfg)] : []));
+  const stillOptions = levelsOf('still');
+  const startOptions = levelsOf('order');
+  const atAxis = startOptions.map(() => [0]);
+  const base: Spec = { readings: spec.readings, roles: spec.roles };
+  const attempt = (starts: readonly { fig: Figure; seed: number }[], orderStarts: number[][]) => {
+    // screen every combination cheaply (no polish), best score first; then polish in that order
+    // and keep the first that holds EXACTLY (re-scored as polished)
+    const S = cfg.systems.solver;
+    const near: { spec: Spec; fig: Figure; seed: number; total: number }[] = [];
+    const ns = stillOptions.length;
+    for (const levels of product([...stillOptions, ...orderStarts])) {
+      const s: Spec = { ...base, canonical: { still: levels.slice(0, ns), start: levels.slice(ns) } };
+      const parts = specParts(s, data, cfg);
+      for (const st of starts) {
+        const res = idealize(parts, data, cfg, st.fig, { freeze: false, exact: false });
+        if (hardWorst(res) > S.polishFrom) continue;
+        near.push({ spec: s, fig: res.figure, seed: st.seed, total: extractParts(res.figure, data, cfg).breakdown.total });
+        break;
+      }
+    }
+    near.sort((a, b) => b.total - a.total);
+    for (const c of near) {
+      const res = idealize(specParts(c.spec, data, cfg), data, cfg, c.fig, { freeze: false });
+      const worst = hardWorst(res);
+      if (worst > S.exactTol) continue; // expressive adequacy: exactly, not within σ_eq
+      return { result: { spec: c.spec, feasible: true, worst, figure: res.figure, template: c.seed }, parts: extractParts(res.figure, data, cfg) };
+    }
+    return null;
+  };
+  const own = [{ fig: figure, seed: -1 }];
+  const generic = cfg.systems.enumerate.templates.map((t) => ({ fig: randomFigure(t, cfg), seed: t }));
+  return attempt(own, atAxis) ?? attempt(own, startOptions) ?? attempt(generic, atAxis) ?? attempt(generic, startOptions);
+}
+
 export interface SpecResult {
   spec: Spec;
   feasible: boolean;
   /** Worst hard-constraint residual (σ_eq units). */
   worst: number;
   figure: Figure;
-  /** Template seed that drew it. */
+  /** Template seed that drew it (−1: solved from the spec's own free drawing). */
   template: number;
 }
 
@@ -193,7 +307,8 @@ export function realizeSpec(spec: Spec, data: DataSet, cfg: Config, templates: r
   const parts = specParts(spec, data, cfg);
   let best: SpecResult | null = null;
   for (const t of templates) {
-    const res = idealize(parts, data, cfg, randomFigure(t, cfg), { freeze: false });
+    // a free drawing within σ_eq: the screen and the start for canonicalize (which draws exactly)
+    const res = idealize(parts, data, cfg, randomFigure(t, cfg), { freeze: false, exact: false });
     const worst = Math.max(0, ...res.residuals.filter((x) => x.role === 'carries' || x.role === 'constant').map((x) => x.rms));
     if (!best || worst < best.worst) best = { spec, feasible: worst <= 1, worst, figure: res.figure, template: t };
     if (best.feasible) break;
@@ -223,6 +338,8 @@ export interface EnumerationReport {
   specCount: number;
   specsTried: number;
   feasible: number;
+  /** Drawable specs with no canonical drawing (no standard levels hold): left out. */
+  uncanonical: number;
   systems: FoundSystem[];
 }
 
@@ -243,6 +360,7 @@ export function* enumerateSteps(
   let i = -1;
   let done = 0;
   let feasible = 0;
+  let uncanonical = 0;
   for (const spec of specs(plan)) {
     if (++i % of !== shard) continue;
     if (done >= total) break;
@@ -250,14 +368,19 @@ export function* enumerateSteps(
     done++;
     if (r.feasible) {
       feasible++;
-      const ex = extractParts(r.figure, data, cfg);
-      const key = systemKey(ex);
-      const t = ex.breakdown.total;
-      const prev = found.get(key);
-      if (!prev) found.set(key, { key, label: systemLabel(ex, cfg), spec, template: r.template, figure: Array.from(r.figure), total: t, specs: 1 });
+      const c = canonicalize(spec, data, cfg, r.figure);
+      if (!c) uncanonical++;
       else {
-        prev.specs++;
-        if (t > prev.total) Object.assign(prev, { spec, template: r.template, figure: Array.from(r.figure), total: t, label: systemLabel(ex, cfg) });
+        const { spec: cs, figure, template } = c.result;
+        const ex = c.parts;
+        const key = systemKey(ex);
+        const t = ex.breakdown.total;
+        const prev = found.get(key);
+        if (!prev) found.set(key, { key, label: systemLabel(ex, cfg), spec: cs, template, figure: Array.from(figure), total: t, specs: 1 });
+        else {
+          prev.specs++;
+          if (t > prev.total) Object.assign(prev, { spec: cs, template, figure: Array.from(figure), total: t, label: systemLabel(ex, cfg) });
+        }
       }
     }
     yield { done, total };
@@ -268,6 +391,7 @@ export function* enumerateSteps(
     specCount: plan.specCount,
     specsTried: done,
     feasible,
+    uncanonical,
     systems: [...found.values()].sort((a, b) => b.total - a.total),
   };
 }
@@ -296,6 +420,7 @@ export function mergeReports(reports: readonly EnumerationReport[]): Enumeration
     specCount: r0.specCount,
     specsTried: reports.reduce((a, r) => a + r.specsTried, 0),
     feasible: reports.reduce((a, r) => a + r.feasible, 0),
+    uncanonical: reports.reduce((a, r) => a + (r.uncanonical ?? 0), 0),
     systems: [...found.values()].sort((a, b) => b.total - a.total),
   };
 }
@@ -305,16 +430,19 @@ export function mergeReports(reports: readonly EnumerationReport[]): Enumeration
  * it enters the Systems tab, the census and the score database on exactly the same footing. Its
  * parts are the spec's (scales fitted to the reference dataset), and because the system is complete
  * every other switched-on reading is ENTAILED: it varies only as the four chosen readings make it.
- * The id is a function of the system key, so adding the same system twice replaces, never duplicates.
+ * The id is a function of the system key (and canonical levels), so adding the same system twice
+ * replaces, never duplicates.
  */
 export function foundDefinition(f: FoundSystem, rep: Pick<EnumerationReport, 'dataSeed' | 'readings'>, cfg: Config, now = Date.now()): SystemDefinition {
   const data = seedToDataSet(rep.dataSeed);
   const parts = specParts(f.spec, data, cfg);
   const inSpec = new Set(f.spec.readings);
   return {
-    id: `enum-${hashKey(f.key)}`,
+    // a canonical drawing is part of what the system IS, so its levels are part of the id (cells
+    // scored from an earlier, free drawing of the same key can never be mistaken for it)
+    id: `enum-${hashKey(f.spec.canonical ? `${f.key}|${[...f.spec.canonical.still, ...f.spec.canonical.start].map((v) => v.toFixed(4)).join(',')}` : f.key)}`,
     name: f.label,
-    note: `Found by enumeration: ${f.spec.readings.map((id, i) => `${labelOf(id, cfg)} ${ROLE_WORDS[f.spec.roles[i]!]}`).join(', ')}.`,
+    note: `Found by enumeration: ${specWords(f.spec, cfg)}.`,
     figure: f.figure.slice(),
     dataSeed: rep.dataSeed,
     parts: { ...parts, entailed: rep.readings.filter((id) => !inSpec.has(id)) },
@@ -330,6 +458,27 @@ const ROLE_WORDS: Record<Role, string> = {
 };
 
 const labelOf = (id: string, cfg: Config): string => carriers(cfg).find((c) => c.id === id)?.label ?? id;
+
+/** A spec in words ("length carries values, lower y held still at 0, …"); a canonical spec names
+ *  its still levels, and an order start off the axis (angles in degrees, lengths in page units). */
+export function specWords(spec: Spec, cfg: Config): string {
+  const byId = new Map(carriers(cfg).map((c) => [c.id, c]));
+  const K = spec.canonical;
+  let si = 0;
+  let oi = 0;
+  return spec.readings
+    .map((id, i) => {
+      const role = spec.roles[i]!;
+      let w = `${labelOf(id, cfg)} ${ROLE_WORDS[role]}`;
+      if (K && role === 'still') w += ` at ${levelWords(byId.get(id), K.still[si++]!)}`;
+      if (K && role === 'order') {
+        const v = K.start[oi++]!;
+        if (v !== 0) w += ` from ${levelWords(byId.get(id), v)}`;
+      }
+      return w;
+    })
+    .join(', ');
+}
 
 /** A report trimmed for storage: the best `keep` systems, coordinates rounded to 1e-4 page units. */
 export function compactReport(rep: EnumerationReport, keep: number): EnumerationReport {
@@ -364,6 +513,14 @@ export function isFoundSystem(x: unknown, withTotal = true): x is FoundSystem {
     Array.isArray(f.spec.roles) &&
     f.spec.roles.length === f.spec.readings.length &&
     f.spec.roles.every((r) => ROLES.includes(r)) &&
+    (f.spec.canonical === undefined ||
+      (!!f.spec.canonical &&
+        Array.isArray(f.spec.canonical.still) &&
+        f.spec.canonical.still.every(finite) &&
+        f.spec.canonical.still.length === f.spec.roles.filter((r) => r === 'still').length &&
+        Array.isArray(f.spec.canonical.start) &&
+        f.spec.canonical.start.every(finite) &&
+        f.spec.canonical.start.length === f.spec.roles.filter((r) => r === 'order').length)) &&
     finite(f.template) &&
     Array.isArray(f.figure) &&
     f.figure.length === N_PARAMS &&
@@ -382,6 +539,7 @@ export function isEnumerationReport(x: unknown): x is EnumerationReport {
     finite(r.specCount) &&
     finite(r.specsTried) &&
     finite(r.feasible) &&
+    (r.uncanonical === undefined || finite(r.uncanonical)) &&
     Array.isArray(r.systems) &&
     r.systems.every((f) => isFoundSystem(f))
   );

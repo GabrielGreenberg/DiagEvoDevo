@@ -8,7 +8,9 @@
 //   • redraw     — draw a system for NEW data, starting from its source figure (what lets an
 //                  extracted system enter the census exactly like a built-in one);
 //   • freeze     — the system's FREE readings (visible variation that carries nothing) are held
-//                  still at their template mean, so the result keeps only meaningful variation.
+//                  still at their template mean, so the result keeps only meaningful variation;
+//   • exact      — finally the drawing is polished until the system holds to config
+//                  solver.exactTol (expressive adequacy: what carries, carries perfectly).
 //
 // It moves the 48 coordinates as little as possible (a weak anchor to the template) until every
 // correspondence returns its scale's targets on the data, and every constant holds. Residuals are
@@ -36,6 +38,9 @@ export interface IdealizeOptions {
   freeze?: boolean;
   /** Override cfg.systems.solver.iterations. */
   iterations?: number;
+  /** Polish until the system holds exactly (phase 3; default true). A caller screening many
+   *  candidates can skip it and polish only the one it keeps. */
+  exact?: boolean;
 }
 
 export interface ReadingResidual {
@@ -107,7 +112,9 @@ function buildTargets(parts: IdealizeSpec, data: DataSet, cfg: Config, template:
   for (const k of parts.correspondences) {
     const g = rungData(k.relation, data);
     const t = scaleTargets(k.scale, k.strength, g);
-    if (k.strength === 'ord') {
+    // an ordinal correspondence marked `exact` (a canonical drawing) falls through to the plain
+    // target below: its readings sit AT the scale's levels
+    if (k.strength === 'ord' && !k.exact) {
       // only ORDER is claimed: monotone + separated is the hard part; the template's levels are a
       // soft preference (they carry the template's noise, which freezing may need to override)
       const order = Array.from(g, (_, i) => i).sort((a, b) => g[a]! - g[b]! || a - b);
@@ -126,7 +133,7 @@ function buildTargets(parts: IdealizeSpec, data: DataSet, cfg: Config, template:
     for (const id of parts.free) {
       const c = byId.get(id);
       if (!c) continue;
-      const v = c.measurement.extract(template, frame, page);
+      const v = c.measurement.extract(template, frame, page, cfg.systems.solver.drawEpsSort);
       let m = 0;
       if (c.unitClass === 'angle') m = circularMean(v);
       else for (const x of v) m += x / v.length;
@@ -138,14 +145,14 @@ function buildTargets(parts: IdealizeSpec, data: DataSet, cfg: Config, template:
 
 /** The full residual vector: √(w/n)·(reading − target)/σ_eq per target item (angles by chord),
  *  then √anchor·(x − template)/σ_len per coordinate. The loss is its squared norm. */
-function residualVector(x: Figure, targets: Target[], template: Figure, cfg: Config, out: Float64Array): void {
+function residualVector(x: Figure, targets: Target[], template: Figure, cfg: Config, out: Float64Array, eps: number): void {
   const frame = frameFromConfig(cfg);
   const page = pageFromConfig(cfg);
   const memo = new Map<string, Float64Array>();
   let k = 0;
   for (const tg of targets) {
     let r = memo.get(tg.carrier.id);
-    if (!r) memo.set(tg.carrier.id, (r = tg.carrier.measurement.extract(x, frame, page)));
+    if (!r) memo.set(tg.carrier.id, (r = tg.carrier.measurement.extract(x, frame, page, eps)));
     const w = Math.sqrt(tg.weight / r.length);
     if (tg.chain) {
       const { order, dir, gap } = tg.chain;
@@ -202,6 +209,7 @@ function solve(
   template: Figure,
   cfg: Config,
   iters: number,
+  eps: number,
 ): { x: Float64Array; loss: number; it: number } {
   const S = cfg.systems.solver;
   const n = template.length;
@@ -211,7 +219,7 @@ function solve(
   const rh = new Float64Array(m);
   const rl = new Float64Array(m);
   const J = new Float64Array(m * n);
-  residualVector(x, targets, template, cfg, r);
+  residualVector(x, targets, template, cfg, r, eps);
   let loss = sq(r);
   let lambda = S.lambda0;
   let it = 0;
@@ -221,9 +229,9 @@ function solve(
     for (let j = 0; j < n; j++) {
       const xj = x[j]!;
       x[j] = xj + S.fdStep;
-      residualVector(x, targets, template, cfg, rh);
+      residualVector(x, targets, template, cfg, rh, eps);
       x[j] = xj - S.fdStep;
-      residualVector(x, targets, template, cfg, rl);
+      residualVector(x, targets, template, cfg, rl, eps);
       x[j] = xj;
       for (let i = 0; i < m; i++) J[i * n + j] = (rh[i]! - rl[i]!) / (2 * S.fdStep);
     }
@@ -250,7 +258,7 @@ function solve(
       if (d) {
         const xn = new Float64Array(n);
         for (let a = 0; a < n; a++) xn[a] = x[a]! + d[a]!;
-        residualVector(xn, targets, template, cfg, rh);
+        residualVector(xn, targets, template, cfg, rh, eps);
         const ln = sq(rh);
         if (Number.isFinite(ln) && ln < loss) {
           const gain = (loss - ln) / Math.max(loss, 1e-300);
@@ -294,16 +302,19 @@ export function idealize(
   const S = cfg.systems.solver;
   const iters = opts.iterations ?? S.iterations;
   const all = buildTargets(parts, data, cfg, template, opts.freeze ?? true);
+  // phases (1)–(2) solve with the reader's smooth readings (they converge through endpoint ties);
+  // phase (3) polishes with the exact ones (solver.drawEpsSort), from a drawing already close
+  const smooth = cfg.census.epsSort;
   const primary = all.filter((t) => t.role !== 'frozen');
   const frozen = all.filter((t) => t.role === 'frozen');
-  let { x, loss, it } = solve(template, primary, template, cfg, iters);
+  let { x, loss, it } = solve(template, primary, template, cfg, iters, smooth);
   let entailed: string[] = [];
   if (frozen.length) {
     // (2a) freeze under the WHOLE system, levels included, at priority: whatever still varies is
     //      ENTAILED — the system itself makes it vary (a bar's midpoint height follows its length)
     const hard = primary.map((t) => ({ ...t, weight: t.weight * S.priority }));
-    const a = solve(x, [...hard, ...frozen], template, cfg, iters);
-    entailed = residualsOf(a.x, frozen, cfg)
+    const a = solve(x, [...hard, ...frozen], template, cfg, iters, smooth);
+    entailed = residualsOf(a.x, frozen, cfg, smooth)
       .filter((r) => r.rms > 1)
       .map((r) => r.id);
     // (2b) freeze only the genuinely free readings; the ordinal levels (which carry the template's
@@ -313,7 +324,7 @@ export function idealize(
       const soft = primary.map((t) =>
         t.role === 'levels' ? { ...t, weight: S.freezeWeight } : { ...t, weight: t.weight * S.priority },
       );
-      const b = solve(x, [...soft, ...free], template, cfg, iters);
+      const b = solve(x, [...soft, ...free], template, cfg, iters, smooth);
       x = b.x;
       it += a.it + b.it;
       loss = b.loss;
@@ -323,15 +334,30 @@ export function idealize(
       loss = a.loss;
     }
   }
+  // (3) EXACT: the anchor pulls every solve slightly off the system. Re-anchor to the drawing just
+  //     found and solve the system's hard terms again (a proximal step: it moves only as far as
+  //     exactness needs), until each carrying reading and constant holds to exactTol. A system that
+  //     cannot be drawn stays where it was (its residuals say so).
+  const hardTargets = all.filter((t) => t.role === 'carries' || t.role === 'constant');
+  const worstOf = (fig: Figure): number => Math.max(0, ...residualsOf(fig, hardTargets, cfg).map((r) => r.rms));
+  let worst = worstOf(x);
+  for (let k = 0; (opts.exact ?? true) && k < S.polishRounds && worst > S.exactTol && worst <= S.polishFrom; k++) {
+    const p = solve(x, hardTargets, x, cfg, iters, S.drawEpsSort);
+    const w = worstOf(p.x);
+    if (!(w < worst)) break;
+    x = p.x;
+    it += p.it;
+    worst = w;
+  }
   const residuals = residualsOf(x, all, cfg);
   return { figure: x, loss, steps: it, residuals, entailed };
 }
 
-function residualsOf(fig: Figure, targets: Target[], cfg: Config): ReadingResidual[] {
+function residualsOf(fig: Figure, targets: Target[], cfg: Config, eps: number = cfg.systems.solver.drawEpsSort): ReadingResidual[] {
   const frame = frameFromConfig(cfg);
   const page = pageFromConfig(cfg);
   return targets.map((tg) => {
-    const r = tg.carrier.measurement.extract(fig, frame, page);
+    const r = tg.carrier.measurement.extract(fig, frame, page, eps);
     let s = 0;
     let n = 0;
     if (tg.chain) {

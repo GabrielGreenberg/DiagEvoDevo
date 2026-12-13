@@ -53,7 +53,9 @@ export interface Measurement {
    *  'bearing' for point bearings. Routes eq-pairing and the angular reader-resolution scales. */
   readonly angleKind: AngleKind | undefined;
   /** Plain-number path (display / exact metrics): the length-12 reading vector. */
-  extract(figure: Figure, frame?: PositedFrame, page?: Page): Float64Array;
+  /** `epsSort` overrides the reader's tie width (config.census.epsSort) — 0 reads the ink exactly
+   *  (true min/max/|·|); the system solver draws that way. Omitted: the reader's own readings. */
+  extract(figure: Figure, frame?: PositedFrame, page?: Page, epsSort?: number): Float64Array;
   /** Differentiable path: same formula over the 48 Value leaves → length-12 Value vector. */
   extractValue(leaves: Value[], frame?: PositedFrame, page?: Page): Value[];
   /** W3.2 radius gate — ANGLE readings only (undefined otherwise): per-item visibility weight

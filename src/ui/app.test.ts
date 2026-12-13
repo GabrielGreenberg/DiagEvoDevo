@@ -1696,6 +1696,11 @@ const dbNames = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLE
 const dbMeans = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(4)')].map((t) => t.textContent!);
 const dbTotal = (): number => BUILTIN_SYSTEMS.length + (bundledDb as unknown as DatabaseBundle).systems.length;
 const dbFull = (n: number): RegExp => new RegExp(`^${n.toLocaleString()} of ${n.toLocaleString()} systems scored on all ${config.systems.database.datasets} datasets`);
+const dbSetNum = (root: HTMLElement, id: string, x: number): void => {
+  const input = q<HTMLInputElement>(root, `#scoringpanel .scnum[data-opt="${id}"]`);
+  input.value = String(x);
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+};
 const dbReady = async (root: HTMLElement): Promise<void> => {
   await vi.waitFor(() => expect(q<HTMLElement>(root, '.dbinfo').textContent).toMatch(/complete systems over 9 readings/), { timeout: 30000, interval: 50 });
 };
@@ -1771,16 +1776,16 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     root.remove();
   }, 60000);
 
-  it('a setup the bundle lacks is scored in the background (yours, built-ins, the top few), kept across a reload', async () => {
+  it('a setup the bundle lacks (a changed number) is scored in the background (yours, built-ins, the top few), kept across a reload', async () => {
     const keep = config.systems.database.fillTop;
     config.systems.database.fillTop = 2;
     try {
       const { root } = mount();
       dbOpen(root);
       await dbReady(root);
-      q<HTMLButtonElement>(root, '#databasetab .sctoggle[data-opt="countLooks"]').click(); // structural
+      dbSetNum(root, 'bestDominance', 4); // a number, not a switch: not in the bundle
       const want = new RegExp(`^${(BUILTIN_SYSTEMS.length + 2).toLocaleString()} of ${dbTotal().toLocaleString()} systems scored on all`);
-      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(want.source + '.* under this scoring setup\\. The database holds 3 scoring setups')), { timeout: 60000, interval: 100 });
+      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(`${want.source}.* under this scoring setup\\. The database holds ${((bundledDb as unknown as { scores: { tables: unknown[] } }).scores.tables.length + 1)} scoring setups`)), { timeout: 60000, interval: 100 });
       expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(false);
       root.remove();
       const again = mount();
@@ -1888,7 +1893,7 @@ describe('app: learn a weight set (Database tab)', () => {
       const { root } = mount();
       dbOpen(root);
       await dbReady(root);
-      q<HTMLButtonElement>(root, '#databasetab .sctoggle[data-opt="countLooks"]').click(); // a setup the bundle lacks
+      dbSetNum(root, 'bestDominance', 4); // a setup the bundle lacks
       q<HTMLButtonElement>(root, '.syslearnrun').click();
       expect(q<HTMLElement>(root, '.syslearnout').textContent).toMatch(/still scoring/);
       root.remove();
