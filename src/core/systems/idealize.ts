@@ -26,6 +26,8 @@ import type { DataSet } from '../data';
 import type { Figure } from '../figure';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { allCarriers, type Carrier } from '../measurements/registry';
+import { anchorDir, readingScalar } from '../measurements/readings';
+import { randomFigure } from '../recipes';
 import { spreadFloorFor } from '../fidelity/rungs';
 import { rungData, scaleTargets, tolFor } from './extract';
 import type { RepSystem } from './system';
@@ -302,6 +304,11 @@ export function idealize(
   const S = cfg.systems.solver;
   const iters = opts.iterations ?? S.iterations;
   const all = buildTargets(parts, data, cfg, template, opts.freeze ?? true);
+  // a DETERMINATE system (every term names a value per item) is a production rule: construct it
+  if (determinate(all)) {
+    const c = construct(all, cfg, template, iters, opts.exact ?? true);
+    return { figure: c.x, loss: c.loss, steps: c.it, residuals: residualsOf(c.x, all, cfg), entailed: [] };
+  }
   // phases (1)–(2) solve with the reader's smooth readings (they converge through endpoint ties);
   // phase (3) polishes with the exact ones (solver.drawEpsSort), from a drawing already close
   const smooth = cfg.census.epsSort;
@@ -351,6 +358,131 @@ export function idealize(
   }
   const residuals = residualsOf(x, all, cfg);
   return { figure: x, loss, steps: it, residuals, entailed };
+}
+
+// ── PRODUCTION RULES: segment-by-segment construction ─────────────────────────────────────
+//
+// Gabriel 2026-12-13: "turn each system into a production rule … guaranteeing that the production
+// rule basically takes you from the data to an accurate drawing." When every term of a system names
+// a VALUE per item (a canonical system: order at exact levels, constants at standard levels, values
+// on their scale), segment i's terms involve segment i alone — 12 independent problems of a few
+// equations in 4 unknowns (its endpoints). Each is solved on its own, smooth readings then the ink's
+// own (narrowing the tie width through solver.constructEps), from a FIXED list of starts: the previous item's construction first (so
+// every segment takes the same branch — all bars stand the same way up), then generic segments
+// (solver.constructSeeds), the template's segment last. The first start that holds to exactTol wins,
+// so the drawing is a function of the data and the system, not of any starting figure. A segment
+// that no start can construct is reported by its residual: the rule has no drawing there.
+
+/** Every term names a value per item (no order chain, no level-free constant, nothing frozen). */
+function determinate(targets: readonly Target[]): boolean {
+  return targets.length > 0 && targets.every((t) => (t.role === 'carries' || t.role === 'constant') && !t.chain && !t.levelFree);
+}
+
+/** Segment i's residuals (σ_eq units), read for that segment alone. */
+function segResiduals(f: Figure, i: number, targets: readonly Target[], cfg: Config, eps: number, out: Float64Array): void {
+  const frame = frameFromConfig(cfg);
+  const page = pageFromConfig(cfg);
+  targets.forEach((tg, k) => {
+    const m = tg.carrier.measurement;
+    const r = readingScalar(f, i, m.anchor, m.part, m.reading, anchorDir(m.anchor, page.direction, frame.direction), frame, eps);
+    out[k] = resid(r, tg.t[i]!, tg.tol, tg.angle);
+  });
+}
+
+/** Levenberg (λ·I damping: rank-safe for 4 unknowns) on segment i's 4 coordinates, in place. */
+function solveSegment(f: Float64Array, i: number, targets: readonly Target[], cfg: Config, iters: number, eps: number): number {
+  const S = cfg.systems.solver;
+  const m = targets.length;
+  const b0 = 4 * i;
+  const r = new Float64Array(m);
+  const rh = new Float64Array(m);
+  const rl = new Float64Array(m);
+  const J = new Float64Array(m * 4);
+  segResiduals(f, i, targets, cfg, eps, r);
+  let loss = sq(r);
+  let lambda = S.lambda0;
+  let it = 0;
+  for (; it < iters && loss > 0 && Number.isFinite(loss); it++) {
+    for (let j = 0; j < 4; j++) {
+      const xj = f[b0 + j]!;
+      f[b0 + j] = xj + S.fdStep;
+      segResiduals(f, i, targets, cfg, eps, rh);
+      f[b0 + j] = xj - S.fdStep;
+      segResiduals(f, i, targets, cfg, eps, rl);
+      f[b0 + j] = xj;
+      for (let q = 0; q < m; q++) J[q * 4 + j] = (rh[q]! - rl[q]!) / (2 * S.fdStep);
+    }
+    const JtJ = new Float64Array(16);
+    const Jtr = new Float64Array(4);
+    for (let q = 0; q < m; q++)
+      for (let a = 0; a < 4; a++) {
+        Jtr[a] = Jtr[a]! - J[q * 4 + a]! * r[q]!;
+        for (let c = 0; c < 4; c++) JtJ[a * 4 + c] = JtJ[a * 4 + c]! + J[q * 4 + a]! * J[q * 4 + c]!;
+      }
+    let accepted = false;
+    for (let tries = 0; tries < 12 && !accepted; tries++) {
+      const A = Float64Array.from(JtJ);
+      for (let a = 0; a < 4; a++) A[a * 5] = A[a * 5]! + lambda;
+      const d = solveSPD(A, Jtr, 4);
+      if (d) {
+        const keep = f.slice(b0, b0 + 4);
+        for (let a = 0; a < 4; a++) f[b0 + a] = keep[a]! + d[a]!;
+        segResiduals(f, i, targets, cfg, eps, rh);
+        const ln = sq(rh);
+        if (Number.isFinite(ln) && ln < loss) {
+          const gain = (loss - ln) / Math.max(loss, 1e-300);
+          r.set(rh);
+          loss = ln;
+          lambda = Math.max(lambda / 10, 1e-12);
+          accepted = true;
+          if (gain < S.tol) return loss;
+          break;
+        }
+        f.set(keep, b0);
+      }
+      lambda *= 10;
+    }
+    if (!accepted) break;
+  }
+  return loss;
+}
+
+/** Construct a determinate system segment by segment (see the block comment above). */
+function construct(targets: Target[], cfg: Config, template: Figure, iters: number, exact: boolean): { x: Float64Array; loss: number; it: number } {
+  const S = cfg.systems.solver;
+  const n = template.length / 4;
+  const x = new Float64Array(template.length);
+  const worstSeg = (i: number): number => {
+    const out = new Float64Array(targets.length);
+    segResiduals(x, i, targets, cfg, S.drawEpsSort, out);
+    return Math.max(0, ...Array.from(out, Math.abs));
+  };
+  const generic = S.constructSeeds.map((s) => randomFigure(s, cfg));
+  let loss = 0;
+  let it = 0;
+  for (let i = 0; i < n; i++) {
+    const starts: ArrayLike<number>[] = [];
+    if (i > 0) starts.push(x.slice(4 * (i - 1), 4 * i));
+    for (const g of generic) starts.push(g.slice(4 * i, 4 * i + 4));
+    starts.push(template.slice(4 * i, 4 * i + 4));
+    let best: { seg: Float64Array; w: number } | null = null;
+    for (const st of starts) {
+      x.set(st, 4 * i);
+      // continuation in the tie width: the reader's smooth readings, then narrower and narrower
+      // down to the ink's own. A segment whose solution sits AT a tie (left x = right x: an upright
+      // segment) is a kink of the exact readings, where Newton steps stall; each narrower stage
+      // starts within reach of the next
+      solveSegment(x, i, targets, cfg, iters, cfg.census.epsSort);
+      if (exact) for (const e of S.constructEps) solveSegment(x, i, targets, cfg, iters, e);
+      it++;
+      const w = worstSeg(i);
+      if (!best || w < best.w) best = { seg: x.slice(4 * i, 4 * i + 4), w };
+      if (w <= (exact ? S.exactTol : S.polishFrom)) break;
+    }
+    x.set(best!.seg, 4 * i);
+    loss += best!.w * best!.w;
+  }
+  return { x, loss, it };
 }
 
 function residualsOf(fig: Figure, targets: Target[], cfg: Config, eps: number = cfg.systems.solver.drawEpsSort): ReadingResidual[] {
