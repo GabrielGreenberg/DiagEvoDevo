@@ -111,9 +111,12 @@ export function rawTermsOf(bd: Breakdown): RawTerms {
 
 /** The total under linear weights w (exactly Breakdown.total under withLinearWeights(cfg, w)). */
 export function recombine(t: RawTerms, w: LinearWeights): number {
+  // Summed in SORTED key order, so the result is bit-identical however the terms were stored
+  // (storage packs keys sorted; a fresh breakdown lists relations in data order).
   let s = 0;
-  for (const v of Object.values(t.rel)) s += v;
-  for (const [k, v] of Object.entries(t.raw)) {
+  for (const k of Object.keys(t.rel).sort()) s += t.rel[k]!;
+  for (const k of Object.keys(t.raw).sort()) {
+    const v = t.raw[k]!;
     const wk = w[k] ?? 0;
     if (wk === 0) continue;
     s += k.startsWith('pen:') ? -wk * v : wk * v;

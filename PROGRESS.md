@@ -10,6 +10,36 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 13: visibility as a pass/fail threshold; ± and near-ties (2026-12-13)
+User: the database's generated bar chart (#7) and the built-in one (#1) should score the same — "a
+red flag the score isn't designed correctly". Cause: the graded salience gate V/(V+θ²) kept paying for
+spread far past legibility, so layout constants (bars to 95 vs 80 units) moved the score by 0.074. User
+chose "Threshold, drop the rescale" (the fit-to-page branch claude/vector-scale-1797227300 is shelved).
+- `score.ts` gateValue/gateExact: s = ρᵏ/(1+ρᵏ), ρ = V/θ², config `salience.sharpness` = 4 (θ stays the
+  half point; k = 1 is the old expression bit for bit; `sharpnessOf` defaults a config lacking the
+  field). Scoring option "How sharp the visibility cut is" (Visibility group). salienceGate.test.ts.
+- The system READER stays on the graded gate (`systems.readSharpness` = 1, extract.ts): at k = 4 one-
+  dataset accidental agreements (a fan's horizontal run, a bar's midpoint distance) crossed carryQ and
+  over-constrained redraws. Pin files that certify other machinery run at k = 1 (lookAggregation,
+  weak-mode pins, the unwrapAtGap off-switch) — that they still pass is the threshold's off-switch.
+- Re-derived: random-figure quality bound (ratio to golden), dial salience formula, ink pull at b=60,
+  axis tail bound (≤ its ink overlap), floating-bars redraw gap (−0.05), gallery tuning test (k = 1).
+  Gallery: "Centered horizontal bars" now holds; "Bars spread across the page" now fails the other
+  way (−0.09: off-origin bars lose the distance-from-origin order readings).
+- Database tab: the ± column is the 95% interval of the mean (Student t), and ≈ marks a rank whose
+  PAIRED per-dataset difference to the system above is within noise (`RankRow.pm`, `tiesNext`).
+  User chose to keep 10 datasets for now; per-system SD across datasets ≈ 0.03–0.05. FLAGGED by user:
+  expand the database later; don't read much off fine order.
+- Rebuilt bundle (943 systems). Default: built-in Bar chart 1.735 vs the database's bar chart 1.732
+  (a tie — the original complaint is fixed). But swapped-bar systems (values → x and near distance,
+  order → length) now lead: 1.776 / 1.776 / 1.762; bars #4. With the last two penalties at 2, bars
+  are #1 in 0/36 variants (was 33/36).
+- FINDING (told to user): the swapped lead is entirely the agreement bonus (+0.06). It weights a pair
+  by shared ink, and a bar chart's short bars (small values) carry little ink, while swapped bars'
+  lengths are the evenly spaced order levels. And the mid-anchor trap (bottom, middle, top and length
+  all ∝ value) now nearly ties the page golden and beats the mirrored one (pinned as a hazard in
+  salienceGate.test.ts). Next: how the agreement bonus / repeat credit pays redundancy.
+
 ### ✅ WORKBENCH step 12: angles read on their circle; exact representatives (2026-12-13)
 User asked why the swapped bar chart scored so low with the last two penalties at 2, then "ok fix!".
 - Diagnosis: the axial tilt θ_ax of a VERTICAL mark is π, on the atan2 cut. Constructed vertical bars
