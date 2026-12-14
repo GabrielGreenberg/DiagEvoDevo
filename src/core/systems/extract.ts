@@ -24,6 +24,8 @@ import type { RungName } from '../fidelity/rungs';
 import { scoreExact, type Breakdown, type CarrierScore } from '../score';
 import { orderVector } from '../data';
 import type { ConstantReading, Correspondence, ReadingScale, RelationKey } from './system';
+import { sigmaEqFor } from '../bonuses/coincidence';
+import { unwrapAtGapN } from '../fidelity/circular';
 
 export interface ExtractedParts {
   correspondences: Correspondence[];
@@ -213,4 +215,34 @@ export function extractParts(figure: Figure, data: DataSet, cfg: Config): Extrac
   });
 
   return { correspondences, constants, free, breakdown };
+}
+
+/**
+ * How far a drawing's HELD-STILL readings are from exactly still: the widest range over the parts'
+ * constants, read off the ink with the true min/max (solver.drawEpsSort) and on the circle for
+ * angles, in units of the reading's σ_eq. 0 = every reading the parts call constant is exactly
+ * constant. Gabriel (2026-12-12): fixing the roles must fix the drawing — so when several specs read
+ * back as one system, the one whose drawing holds every constant EXACTLY represents it (a spec that
+ * leaves the baseline free can land within the quiet threshold yet visibly off the axis).
+ */
+export function constantSpread(parts: Pick<ExtractedParts, 'constants'>, figure: Figure, cfg: Config): number {
+  const byId = new Map(carriers(cfg).map((c) => [c.id, c]));
+  const frame = frameFromConfig(cfg);
+  const page = pageFromConfig(cfg);
+  let worst = 0;
+  for (const k of parts.constants)
+    for (const id of k.readings) {
+      const c = byId.get(id);
+      if (!c) continue;
+      const raw = c.measurement.extract(figure, frame, page, cfg.systems.solver.drawEpsSort);
+      const v = c.unitClass === 'angle' ? unwrapAtGapN(raw) : raw;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = 0; i < v.length; i++) {
+        lo = Math.min(lo, v[i]!);
+        hi = Math.max(hi, v[i]!);
+      }
+      worst = Math.max(worst, (hi - lo) / sigmaEqFor(c.unitClass, c.measurement.angleKind, cfg));
+    }
+  return worst;
 }

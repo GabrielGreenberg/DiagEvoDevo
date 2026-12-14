@@ -31,7 +31,7 @@ import type { Figure } from '../figure';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { carriers, type Carrier } from '../measurements/registry';
 import { randomFigure } from '../recipes';
-import { extractParts } from './extract';
+import { constantSpread, extractParts } from './extract';
 import { idealize } from './idealize';
 import { systemKey, systemLabel, type SystemDefinition } from './define';
 import type { ConstantReading, Correspondence } from './system';
@@ -341,6 +341,18 @@ export interface FoundSystem {
   total: number;
   /** How many feasible specs read back as this system. */
   specs: number;
+  /** extract.constantSpread of the drawing: ≤ solver.exactTol when every reading the system holds
+   *  still is EXACTLY still. Absent in reports from before 2026-12-13. */
+  loose?: number;
+}
+
+/** Whether found system `a` should represent its key over `b`: a drawing that holds every constant
+ *  exactly beats one that does not (expressive adequacy first), then the higher score. */
+export function betterRepresentative(a: Pick<FoundSystem, 'loose' | 'total'>, b: Pick<FoundSystem, 'loose' | 'total'>, cfg: Config): boolean {
+  const tol = cfg.systems.solver.exactTol;
+  const ea = (a.loose ?? Infinity) <= tol;
+  const eb = (b.loose ?? Infinity) <= tol;
+  return ea !== eb ? ea : a.total > b.total;
 }
 
 export interface EnumerationReport {
@@ -389,11 +401,13 @@ export function* enumerateSteps(
         const ex = c.parts;
         const key = systemKey(ex);
         const t = ex.breakdown.total;
+        const loose = constantSpread(ex, figure, cfg);
         const prev = found.get(key);
-        if (!prev) found.set(key, { key, label: systemLabel(ex, cfg), spec: cs, template, figure: Array.from(figure), total: t, specs: 1 });
+        if (!prev) found.set(key, { key, label: systemLabel(ex, cfg), spec: cs, template, figure: Array.from(figure), total: t, specs: 1, loose });
         else {
           prev.specs++;
-          if (t > prev.total) Object.assign(prev, { spec: cs, template, figure: Array.from(figure), total: t, label: systemLabel(ex, cfg) });
+          if (betterRepresentative({ loose, total: t }, prev, cfg))
+            Object.assign(prev, { spec: cs, template, figure: Array.from(figure), total: t, label: systemLabel(ex, cfg), loose });
         }
       }
     }
@@ -411,7 +425,7 @@ export function* enumerateSteps(
 }
 
 /** Merge shard reports (all from the same plan and reference dataset). */
-export function mergeReports(reports: readonly EnumerationReport[]): EnumerationReport {
+export function mergeReports(reports: readonly EnumerationReport[], cfg: Config): EnumerationReport {
   if (reports.length === 0) throw new Error('mergeReports: nothing to merge');
   const r0 = reports[0]!;
   for (const r of reports)
@@ -424,7 +438,7 @@ export function mergeReports(reports: readonly EnumerationReport[]): Enumeration
       if (!prev) found.set(s.key, { ...s });
       else {
         const n = prev.specs + s.specs;
-        if (s.total > prev.total) Object.assign(prev, s);
+        if (betterRepresentative(s, prev, cfg)) Object.assign(prev, s);
         prev.specs = n;
       }
     }
@@ -540,7 +554,8 @@ export function isFoundSystem(x: unknown, withTotal = true): x is FoundSystem {
     f.figure.length === N_PARAMS &&
     f.figure.every(finite) &&
     (!withTotal || finite(f.total)) &&
-    finite(f.specs)
+    finite(f.specs) &&
+    (f.loose === undefined || finite(f.loose))
   );
 }
 
