@@ -562,7 +562,7 @@ describe('axial cut (f): θ_ax crossing ±π at tilt = π/2 is a BOUNDED localiz
     expect(dInt).toBeLessThan(1e-4); // measured 7.6e-6 — the circular interval rung is wrap-invariant
   });
 
-  it('whole figure: a small tilt sweep through vertical never jumps the total by ≥ 0.01 (measured max step 0.0021, straddle Δ 0.0022)', () => {
+  it('whole figure: a small tilt sweep through vertical steps the total by at most the salience-gated cell bound, once', () => {
     const steps = 21;
     const half = 0.01; // ±0.01 rad of bearing around verticality, the cut inside the sweep
     let prev: number | null = null;
@@ -574,8 +574,29 @@ describe('axial cut (f): θ_ax crossing ±π at tilt = π/2 is a BOUNDED localiz
     }
     const straddle = Math.abs(scoreExact(before, data).total - scoreExact(after, data).total);
     console.log(`[axial cut] sweep max consecutive Δtotal = ${maxStep.toFixed(4)}, straddle Δtotal = ${straddle.toFixed(4)}`);
-    expect(maxStep).toBeLessThan(0.01);
-    expect(straddle).toBeLessThan(0.01);
+    // 2026-12-13 (angles.unwrapAtGap): the tilt's SALIENCE is now read on its circle, so it no
+    // longer jumps at the crossing (it used to jump 0.69 → 0.80 and, by luck, cancel most of the
+    // rung steps: measured 0.0022). What remains is the documented one-item step of the ratio and
+    // ordinal rungs, bounded per cell (test above) and gated by the now-CONTINUOUS salience: each
+    // of the two relations moves by ≤ s·bound/maxRung (LSE aggregation is 1-Lipschitz in each q).
+    // Measured 0.0376 against the derived 0.188. Everything else in the sweep stays smooth.
+    const s = scoreExact(before, data).relations[0]!.carriers.find((c) => c.id === TILT)!.salience;
+    const sAfter = scoreExact(after, data).relations[0]!.carriers.find((c) => c.id === TILT)!.salience;
+    expect(Math.abs(s - sAfter)).toBeLessThan(1e-3); // the salience no longer jumps at the cut
+    const cellBound =
+      config.weights.w_ratio * (2 / 12 / cohCeil(config.ratioSign.kappa)) + config.weights.w_ord * ((2 * 11) / 66) + 0.01;
+    const maxRung = config.weights.w_ord + config.weights.w_int + config.weights.w_ratio;
+    const bound = (2 * s * cellBound) / maxRung;
+    expect(maxStep).toBeLessThan(bound);
+    expect(straddle).toBeLessThan(bound);
+    // and only the crossing itself steps: the rest of the sweep moves by < 0.001 per step
+    let steps2 = 0;
+    for (let k = 0; k < 20; k++) {
+      const a = scoreExact(mkFig(Math.PI / 2 - half + (2 * half * k) / 20), data).total;
+      const b = scoreExact(mkFig(Math.PI / 2 - half + (2 * half * (k + 1)) / 20), data).total;
+      if (Math.abs(a - b) >= 1e-3) steps2++;
+    }
+    expect(steps2).toBe(1);
   });
 });
 

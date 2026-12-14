@@ -314,6 +314,16 @@ export const config = {
     thetaBearing: 5,
   },
 
+  // ── Angle readings live on a circle (2026-12-13, core/fidelity/circular.ts) ──
+  angles: {
+    // Read an angle carrier's SPREAD (the salience gate's variance) from its WIDEST EMPTY ARC:
+    // each item shifts by 0 or 2π so the widest gap sits on the atan2 ±π cut. Identity when the
+    // cut is already in the widest gap. (Order is still read raw: see rungs.ts ORD_RUNG.) Fixes the vertical-tilt
+    // flicker: θ_ax = π lies ON the cut, so bars vertical to 1e-13 read ±π alternately and looked
+    // like the loudest variation in the figure. false = the raw atan2 values (pre-2026-12-13).
+    unwrapAtGap: true,
+  },
+
   // ── v2 legibility floor for the ordinal surrogate margin (CONCEPT §6) ─────
   legibility: {
     // fOrd's margin denominator is T·max(spread(c), floor). The floor (per unit class of the

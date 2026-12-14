@@ -36,7 +36,7 @@ const print = (rep: EnumerationReport): void => {
 if (argv.includes('--merge')) {
   const keep = Number(arg('keep') ?? config.systems.enumerate.keep);
   const files = argv.slice(argv.indexOf('--merge') + 1).filter((f, i, a) => !f.startsWith('--') && a[i - 1] !== '--out' && a[i - 1] !== '--keep');
-  const rep = mergeReports(files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as EnumerationReport));
+  const rep = mergeReports(files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as EnumerationReport), cfg);
   if (out) writeFileSync(out, JSON.stringify(compactReport(rep, keep)));
   print(rep);
 } else {

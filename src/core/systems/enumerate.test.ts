@@ -24,11 +24,12 @@ import { seedToDataSet } from '../data';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { allCarriers, carriers } from '../measurements/registry';
 import { isDefinition } from '../../persistence/systems';
-import { extractParts } from './extract';
+import { constantSpread, extractParts } from './extract';
 import { systemFromDefinition, systemKey } from './define';
 import { idealize } from './idealize';
 import { structuralSignature } from './scoreDb';
 import {
+  betterRepresentative,
   canonicalize,
   compactReport,
   enumerateSteps,
@@ -307,6 +308,30 @@ describe('production rules: a canonical system is constructed segment by segment
     expect(step).toBeGreaterThan(0);
   }, 60_000);
 
+  it('one system, two rules: the rule that holds every constant EXACTLY represents it, whatever it scores', () => {
+    // The swapped bar chart read back from two specs: one fixes lower y and tilt outright, the other
+    // (both positions and near dist carry values, upper y carries order) leaves the baseline to fall
+    // where the solver puts it — inside the quiet threshold, but off the axis.
+    const free: Spec = { readings: [LEFT_X, RIGHT_X, UPPER_Y, NEAR], roles: ['values', 'values', 'order', 'values'], canonical: { still: [], start: [0] } };
+    const draw = (sp: Spec) => idealize(specParts(sp, data, config), data, config, new Float64Array(48), { freeze: false }).figure;
+    const fixedFig = draw(swapped);
+    const fixedParts = extractParts(fixedFig, data, config);
+    expect(constantSpread(fixedParts, fixedFig, config)).toBeLessThanOrEqual(config.systems.solver.exactTol);
+    const freeFig = draw(free);
+    const freeParts = extractParts(freeFig, data, config);
+    // a loose drawing (judged against the constants the exact rule's class claims) never wins
+    const freeLoose = Math.max(constantSpread(freeParts, freeFig, config), constantSpread(fixedParts, freeFig, config));
+    const fixed = { loose: constantSpread(fixedParts, fixedFig, config), total: fixedParts.breakdown.total };
+    const loose = { loose: Math.max(freeLoose, 2 * config.systems.solver.exactTol), total: fixed.total + 1 };
+    expect(betterRepresentative(fixed, loose, config)).toBe(true);
+    expect(betterRepresentative(loose, fixed, config)).toBe(false);
+    // between two exact rules (or two loose ones), the score decides
+    expect(betterRepresentative({ loose: 0, total: 2 }, { loose: 0, total: 1 }, config)).toBe(true);
+    expect(betterRepresentative({ loose: 1, total: 1 }, { loose: 1, total: 2 }, config)).toBe(false);
+    // an old report (no loose recorded) never displaces an exact one
+    expect(betterRepresentative({ total: 9 }, { loose: 0, total: 1 }, config)).toBe(false);
+  }, 120_000);
+
   it('a system with no drawing is reported, not faked: positions both = value force an upright segment, so tilt cannot carry order', () => {
     const imp: Spec = { readings: [LEFT_X, RIGHT_X, TILT, NEAR], roles: ['values', 'values', 'order', 'values'], canonical: { still: [], start: [0] } };
     const res = idealize(specParts(imp, data, config), data, config, new Float64Array(48), { freeze: false });
@@ -328,8 +353,11 @@ describe('enumeration: shards and definitions', () => {
     const a = drain(enumerateSteps(cfg, data, { shard: 0, of: 2 }));
     const b = drain(enumerateSteps(cfg, data, { shard: 1, of: 2 }));
     expect(a.specsTried + b.specsTried).toBe(50);
-    const m = mergeReports([a, b]);
+    const m = mergeReports([a, b], cfg);
     expect(m.specsTried).toBe(whole.specsTried);
+    // the same REPRESENTATIVE spec per system, whichever shard drew it
+    expect(m.systems.map((s) => JSON.stringify(s.spec))).toEqual(whole.systems.map((s) => JSON.stringify(s.spec)));
+    for (const s of whole.systems) expect(Number.isFinite(s.loose)).toBe(true);
     expect(m.feasible).toBe(whole.feasible);
     expect(m.systems.map((s) => s.key)).toEqual(whole.systems.map((s) => s.key));
     expect(m.systems.map((s) => s.specs)).toEqual(whole.systems.map((s) => s.specs));
@@ -337,7 +365,7 @@ describe('enumeration: shards and definitions', () => {
     // every drawable spec either has a canonical drawing (and counts toward a system) or is counted out
     expect(whole.systems.reduce((n, s) => n + s.specs, 0)).toBe(whole.feasible - whole.uncanonical);
     for (const s of whole.systems) expect(s.spec.canonical).toBeDefined();
-    expect(() => mergeReports([a, { ...b, dataSeed: b.dataSeed + 1 }])).toThrow();
+    expect(() => mergeReports([a, { ...b, dataSeed: b.dataSeed + 1 }], cfg)).toThrow();
   }, 180_000);
 
   it('a found system is a valid definition: stable id, the rest entailed, redraws for new data', () => {

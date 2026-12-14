@@ -10,6 +10,27 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 12: angles read on their circle; exact representatives (2026-12-13)
+User asked why the swapped bar chart scored so low with the last two penalties at 2, then "ok fix!".
+- Diagnosis: the axial tilt θ_ax of a VERTICAL mark is π, on the atan2 cut. Constructed vertical bars
+  carry ~1e-13 of x noise, so tilt read ±π alternately: salience 0.905 and 0.71 of the meaningless-
+  variation ink for a reading the eye sees as perfectly still (built-in bars have dx exactly 0).
+- Fix at the salience gate (`fidelity/circular.ts`, config `angles.unwrapAtGap`): an angle carrier's
+  variance is read from its widest empty arc. Identity for sets that do not straddle ±π (bit-exact).
+  The ordinal rung stays raw: a gap-chosen start reordered spokes (jittered spokes then outscored
+  their idealized system). Off-switch reproduces the old objective bit for bit (circular.test.ts).
+  Re-pinned: dial + random figures (lookAggregation §6.1, strongCoincidence weak pins), the axial-cut
+  whole-figure step (now a derived bound: the salience no longer jumps and cancels the rung steps),
+  the L-BFGS margin (the plateau near vertical is gone: gain 0.085 vs 0.036 in 300 iterations).
+- Side effect found and fixed: with tilt still, the swapped bar chart's class picked a rule that leaves
+  the baseline free (lower y within ±0.13). `extract.constantSpread` + `enumerate.betterRepresentative`:
+  a system is represented by a spec whose drawing holds every constant EXACTLY, then by score
+  (FoundSystem.loose). 822 of 932 systems have such a rule.
+- Rebuilt bundle: 932 systems. Swapped bar chart #11 of 943 under Default (1.344; was #22, 1.306), #14
+  with the last two penalties at 2 (1.029; was #63, 0.872). Bars #1 in 33/36 variants. The rest of the
+  gap to the built-in bar chart (1.421) is LAYOUT, not the swap: the database's own bar chart (order on
+  x, values as length, same canonical levels) scores 1.347.
+
 ### ✅ WORKBENCH step 11: every database system is a PRODUCTION RULE (2026-12-13)
 User: "turn each system into a production rule … guaranteeing that the production rule basically
 takes you from the data to an accurate drawing"; the score then judges what lies beyond adequacy.

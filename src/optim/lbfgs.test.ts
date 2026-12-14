@@ -85,7 +85,12 @@ describe('lbfgsMaximize (real objective)', () => {
     // STABLE at maxIter 600 and 1200 — the ε_sort smin/smax blends leave a curvature plateau the
     // line search will not cross, so the old n0/10 is unreachable at ANY budget (not a budget
     // problem). The claim's meaning — L-BFGS ends several-fold closer to stationarity — is
-    // pinned at the measured margin:
-    expect(r.gradNormInf).toBeLessThan(n0 / 5);
+    // pinned at the measured margin.
+    // RE-DERIVED 2026-12-13 (angles.unwrapAtGap): the perturbed bars sit near vertical, where the
+    // tilt used to straddle the ±π cut; with its salience read on the circle the plateau is gone
+    // and the quench keeps climbing to the budget (300 iterations: score gain 0.085 vs 0.036
+    // before, ‖∇‖∞ = n0/4.81). At unwrapAtGap = false it still stops at iteration 21, n0/6.00.
+    expect(r.score - smooth(start)).toBeGreaterThan(0.06);
+    expect(r.gradNormInf).toBeLessThan(n0 / 4);
   }, 120_000);
 });

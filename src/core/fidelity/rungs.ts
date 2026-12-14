@@ -74,7 +74,11 @@ export const ORD_RUNG: Rung = {
   weight: (cfg) => cfg.weights.w_ord,
   // v2: the rung fidelity is τ_sym (chance-corrected, direction-symmetric), floored at the
   // carrier-unit legibility scale. v2.2: on angle carriers this stays the RAW form over atan2
-  // values — order across the ±π cut misreads locally (documented limitation, behavior unchanged).
+  // values — order across the ±π cut misreads locally (documented limitation). 2026-12-13: NOT
+  // read from the widest gap (fidelity/circular.ts) — where a fan's order starts is the reader's
+  // convention, and a gap-chosen start reorders spokes and dials (measured: jittered spokes then
+  // score above their idealized system). A straddling but still carrier is silenced upstream by
+  // its salience, which IS read on the circle.
   fDiff: (c, v, cfg, unit, w, angleKind) =>
     tauSym(c, v, cfg.T, spreadFloorFor(unit, cfg, angleKind), cfg.eps.absSmooth, cfg.eps.corrVar, w),
   fExact: (c, v, _cfg, _unit, w) => tauSymExact(c, v, w),

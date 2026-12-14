@@ -360,6 +360,15 @@ stamp routes those knobs, and it also gates the coincidence pair domain (§7): a
 half-turn radians and bearing radians are not the same number in the same units, so
 eq-pairs require equal angle kind.
 
+**An angle's spread is read on its circle** (2026-12-13; `fidelity/circular.ts`, config
+`angles.unwrapAtGap`). atan2 reports angles in (−π, π], but the circle has no cut, and the
+axial tilt of a *vertical* mark is π — exactly on it. So Var(c) for an angle carrier is taken
+after reading the set from its **widest empty arc** (each item shifted by 0 or 2π so that gap
+sits on the cut): identity for any set that does not straddle ±π, and a straddling set —
+vertical bars with 10⁻¹³ of float noise, read ±π alternately — is seen as the still reading it
+is. Order (the ordinal rung) is still read raw: where a fan's order *starts* is the reader's
+convention, and a gap-chosen start reorders spokes.
+
 ### Ladder height is set by the DATA, never the figure
 The number of rungs equals the **data relation's** own scale type, not the measurement's.
 - **Sales → 3 rungs** (ordinal ⊂ interval ⊂ ratio); max `w_ord + w_int + w_ratio`.
