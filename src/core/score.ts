@@ -87,6 +87,7 @@ import {
   type AssignmentPolicy,
 } from './assignment';
 import { PathCacheValue, PathCacheExact } from './pathCache';
+import { unwrapAtGapN, unwrapAtGapV } from './fidelity/circular';
 import {
   BONUSES,
   emptyBonusBreakdown,
@@ -117,12 +118,17 @@ function referenceMap(cfg: Config): AssignmentMap {
 
 // ── salience (CONCEPT §6 v2: the reader-resolution gate) ────────────────────────
 
+/** Whether a carrier's linear statistics read it on its circle (config angles.unwrapAtGap). */
+const onCircle = (car: Carrier, cfg: Config): boolean => car.unitClass === 'angle' && cfg.angles.unwrapAtGap;
+
 /** s(c) = Var(c)/(Var(c)+θ²), differentiable. θ per the carrier's unit class.
  *  W3.2 radius gate: with per-item visibility weights (angle carriers) the variance is WEIGHTED
  *  and the whole gate scales by the mean visibility — an all-invisible carrier (every bearing
  *  anchored at the origin / zero-length ink) has salience → 0, the θ_ink collapse-killer
  *  semantics. At w ≡ 1 both factors reduce exactly to the unweighted form. */
-function salienceValue(c: Value[], theta: number, w?: Value[]): Value {
+function salienceValue(c0: Value[], theta: number, w?: Value[], circle = false): Value {
+  // an angle's spread is read on its circle, from its widest gap (fidelity/circular.ts)
+  const c = circle ? unwrapAtGapV(c0) : c0;
   if (!w) {
     const v = variance(c);
     return div(v, add(v, val(theta * theta)));
@@ -132,7 +138,8 @@ function salienceValue(c: Value[], theta: number, w?: Value[]): Value {
 }
 
 /** Exact twin. */
-function salienceExact(c: ArrayLike<number>, theta: number, w?: ArrayLike<number>): number {
+function salienceExact(c0: ArrayLike<number>, theta: number, w?: ArrayLike<number>, circle = false): number {
+  const c = circle ? unwrapAtGapN(c0) : c0;
   if (!w) {
     const v = varianceN(c);
     return v / (v + theta * theta);
@@ -208,7 +215,7 @@ export function scoreValue(
       carrier: car,
       c,
       w,
-      salience: salienceValue(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w),
+      salience: salienceValue(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w, onCircle(car, cfg)),
       q: new Map(),
     });
   }
@@ -370,7 +377,7 @@ export function scoreExact(
       carrier: car,
       c,
       w,
-      salience: salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w),
+      salience: salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w, onCircle(car, cfg)),
       q: new Map(),
     });
   }
@@ -504,7 +511,7 @@ export function rewardOf(
     const c = car.measurement.extract(figure, frame, page);
     const maxRung = maxRewardFor(rel.type, cfg) || 1;
     const re = rewardExact(c, rel.datavec, rel.type, cfg, car.unitClass, undefined, car.measurement.angleKind);
-    total += salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind)) * (re.total / maxRung);
+    total += salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), undefined, onCircle(car, cfg)) * (re.total / maxRung);
   }
   return total;
 }

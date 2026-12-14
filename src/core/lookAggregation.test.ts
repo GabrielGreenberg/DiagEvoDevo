@@ -29,6 +29,7 @@ import { gradScore } from './gradient';
 import { carriers } from './measurements/registry';
 import { dataRelations } from './assignment';
 import { looksAggregateN } from './fidelity/ladder';
+import { gapUnwrapShifts } from './fidelity/circular';
 import {
   goldenBarChart,
   pageGoldenBarChart,
@@ -180,17 +181,28 @@ function looksVectors(f: Figure, key: 'sales' | 'order'): { qs: number[]; cs: nu
 describe('look aggregation §6.1: default knobs reproduce the certified objective bit-exactly', () => {
   // PRE-BUILD PINS: scratch/repin_look.ts §1 run on commit 6b8149a (before any look-based code),
   // re-run bit-identical on the post-build tree. exact = scoreExact total, value = scoreValue
-  // total, nodes = tape node count (figure-independent: the tape structure is fixed).
+  // total, nodes = tape node count (figure-independent up to the circular read, below).
+  // RE-PINNED 2026-12-13 (angles.unwrapAtGap, fidelity/circular.ts): dial and the three random
+  // figures have an angle carrier straddling the ±π cut, so its salience is now read from the
+  // widest gap; their old values are reproduced bit-exactly at unwrapAtGap = false
+  // (circular.test.ts, off-switch). The bar charts and the spoke never straddle: unchanged.
   const PRE_BUILD: [string, Figure, number, number][] = [
     ['pageGolden(+1)', pageGoldenBarChart(data, config, 1), 1.4630419862420092, 1.4234073917629753],
     ['pageGolden(-1)', pageGoldenBarChart(data, config, -1), 1.4458896940620163, 1.4072441774758235],
-    ['dial', dialChart(data), 0.2071240503590815, 0.17909862016859668],
+    ['dial', dialChart(data), 0.21291879259993934, 0.18478476920070566],
     ['spoke', spoke, 0.863818542188389, 0.84067296402871],
-    ['random#3', seedToFigure(3), 0.10930112322303287, 0.11860102122519058],
-    ['random#7', seedToFigure(7), 0.08306683443499932, 0.07713102118782768],
-    ['random#42', seedToFigure(42), 0.19960515221665892, 0.1899089775243095],
+    ['random#3', seedToFigure(3), 0.10946564872234293, 0.11882664342605066],
+    ['random#7', seedToFigure(7), 0.08359921100013365, 0.07771871791632891],
+    ['random#42', seedToFigure(42), 0.2011240732592846, 0.19129859977371935],
   ];
+  // The fixed tape, plus one add + one constant per item of each angle carrier the circular read
+  // shifts (unwrapAtGapV builds nothing for a carrier that does not straddle).
   const PRE_BUILD_NODES = 65965;
+  const nodesFor = (f: Figure): number =>
+    PRE_BUILD_NODES +
+    carriers(config)
+      .filter((c) => c.unitClass === 'angle' && gapUnwrapShifts(c.measurement.extract(f)) !== null)
+      .reduce((a, c) => a + 2 * c.measurement.extract(f).length, 0);
 
   it('exact-path totals Object.is the pre-build pins (default cfg AND explicit-default knobs)', () => {
     for (const [name, f, exact] of PRE_BUILD) {
@@ -203,10 +215,10 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
     for (const [name, f, , value] of PRE_BUILD) {
       const sv = scoreValue(leavesOf(f), data);
       expect(Object.is(sv.total.data, value), `${name} value total`).toBe(true);
-      expect(countNodes(sv.total), `${name} nodes`).toBe(PRE_BUILD_NODES);
+      expect(countNodes(sv.total), `${name} nodes`).toBe(nodesFor(f));
       const svE = scoreValue(leavesOf(f), data, EXPLICIT_DEFAULTS);
       expect(Object.is(svE.total.data, value), `${name} explicit value total`).toBe(true);
-      expect(countNodes(svE.total), `${name} explicit nodes`).toBe(PRE_BUILD_NODES);
+      expect(countNodes(svE.total), `${name} explicit nodes`).toBe(nodesFor(f));
       expect(sv.inked, `${name} no inked field at defaults`).toBeUndefined();
     }
   });

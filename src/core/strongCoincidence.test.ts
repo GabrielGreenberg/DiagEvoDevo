@@ -545,12 +545,15 @@ describe('strong coincidence: mode "weak" (explicit) and weight 0 are bit-exact'
     // the census — these pins now document the weak objective UNDER THE SORTED CENSUS (mode:
     // 'weak', offPageInk: 0), i.e. that strong-mode machinery and future changes do not silently
     // move weak-mode numbers. The recompute-and-repin protocol on a semantics change is unchanged.
+    // RE-PINNED 2026-12-13 (angles.unwrapAtGap): the three random figures each have an angle
+    // carrier straddling the ±π cut, whose salience is now read from its widest gap; the golden
+    // never straddles (unchanged). Old values reproduce at unwrapAtGap = false (circular.test.ts).
     expect(scoreExact(golden, data, WEAK).total).toBe(1.5787770965773167);
     expect(scoreExact(golden, data, WEAK).bonuses.coincidence).toBe(0.14659009555666086);
     expect(scoreValue(leavesOf(golden), data, WEAK).total.data).toBe(1.5340843628773770);
-    expect(scoreExact(seedToFigure(3), data, WEAK).total).toBe(0.10952914290383498);
-    expect(scoreExact(seedToFigure(7), data, WEAK).total).toBe(0.083198899871925788);
-    expect(scoreExact(seedToFigure(42), data, WEAK).total).toBe(0.19976709588185748);
+    expect(scoreExact(seedToFigure(3), data, WEAK).total).toBe(0.10969366840314504);
+    expect(scoreExact(seedToFigure(7), data, WEAK).total).toBe(0.08373127643706012);
+    expect(scoreExact(seedToFigure(42), data, WEAK).total).toBe(0.20128601692448317);
   });
 
   it('weak mode records NO overlap fields; strong mode records them on path pairs only, ∈ [0,1]', () => {
