@@ -88,6 +88,7 @@ import {
 } from './assignment';
 import { PathCacheValue, PathCacheExact } from './pathCache';
 import { unwrapAtGapN, unwrapAtGapV } from './fidelity/circular';
+import { fitToPage, fitToPageV } from './pageFit';
 import {
   BONUSES,
   emptyBonusBreakdown,
@@ -199,6 +200,7 @@ export function scoreValue(
   frame: PositedFrame = frameFromConfig(cfg),
   page: Page = pageFromConfig(cfg),
 ): ScoreValue {
+  leaves = fitToPageV(leaves, cfg, frame); // a vector drawing has no size: score it at page size
   const all = carriers(cfg);
   const perRel = dataRelations(data).map((rel) => ({ rel, cands: carriersFor(rel, all, cfg) }));
 
@@ -364,6 +366,7 @@ export function scoreExact(
   frame: PositedFrame = frameFromConfig(cfg),
   page: Page = pageFromConfig(cfg),
 ): Breakdown {
+  figure = fitToPage(figure, cfg, frame); // a vector drawing has no size: score it at page size
   const all = carriers(cfg);
   const perRel = dataRelations(data).map((rel) => ({ rel, cands: carriersFor(rel, all, cfg) }));
 
@@ -502,6 +505,7 @@ export function rewardOf(
   frame: PositedFrame = frameFromConfig(cfg),
   page: Page = pageFromConfig(cfg),
 ): number {
+  figure = fitToPage(figure, cfg, frame); // same page-size view as scoreExact
   const all = carriers(cfg);
   let total = 0;
   for (const rel of dataRelations(data)) {

@@ -466,6 +466,15 @@ export const config = {
     samples: 9, // ink sample points per segment (endpoints included)
   },
 
+  // ── Diagrams as vector graphics (2026-12-13, core/pageFit.ts) ──
+  scale: {
+    // Score every figure at PAGE SIZE: scale it uniformly about the frame origin until its
+    // farthest endpoint meets pageBounds, then score. Uniform scaling becomes an exact symmetry, so
+    // a system's score no longer depends on how large it happened to be drawn (the absolute
+    // reader resolutions θ, σ_eq and floors read a page-sized view). false = score the raw figure.
+    fitToPage: true,
+  },
+
   // ── Optimizer: Adam hyperparameters (CONCEPT §9) ─────────────────────────
   adam: {
     lr: 0.05,
