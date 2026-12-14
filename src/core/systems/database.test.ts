@@ -83,4 +83,23 @@ describe('database: the bundle', () => {
         }
       }
   }, 120_000);
+
+  it('the swapped bar chart stands upright ON the axis: its tilt reads still, its rule holds lower y exactly', () => {
+    // 2026-12-13: with tilt's flicker at verticality gone, the swapped bar chart (x = values,
+    // length = label order) reads back with lower y AND tilt still, and is represented by a rule
+    // that fixes both outright — not one that leaves the baseline to fall near the axis.
+    const sw = b.systems.find((s) => s.key === 'order+frame.hi.projPerp,order+page.displacement.magnitude,sales+frame.hi.projPar,sales+frame.lo.magnitude|frame.lo.projPerp,page.displacement.angle');
+    expect(sw).toBeDefined();
+    expect(sw!.loose!).toBeLessThanOrEqual(config.systems.solver.exactTol);
+    const def = bundleSystems({ ...b, systems: [sw!] }, cfg)[0]!;
+    for (const seed of b.seeds.slice(0, 3)) {
+      const f = def.realize(seedToDataSet(seed, cfg), cfg);
+      for (let i = 0; i < 12; i++) {
+        expect(Math.abs(Math.min(f[4 * i + 1]!, f[4 * i + 3]!))).toBeLessThan(1e-6); // on the axis
+        expect(Math.abs(f[4 * i + 2]! - f[4 * i]!)).toBeLessThan(1e-6); // upright
+      }
+    }
+    // most systems hold every constant exactly; the rest have no rule that does
+    expect(b.systems.filter((s) => (s.loose ?? Infinity) <= config.systems.solver.exactTol).length).toBeGreaterThan(b.systems.length * 0.8);
+  }, 60_000);
 });
