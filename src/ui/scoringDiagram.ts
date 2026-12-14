@@ -233,7 +233,7 @@ const SCENES: Record<string, Scene> = {
       marks: [...bars([20, 20.8, 19.6, 20.4], 'bad'), text(30, 40, 'right order, but who could tell?', 'bad')],
     },
     caption:
-      'A reading whose values barely differ looks constant to the eye, so its grade is scaled toward zero even if the tiny differences are technically right.',
+      'A reading whose values barely differ looks constant to the eye, so it earns nothing even if the tiny differences are technically right. Once the differences are clearly visible the reading counts in full, however much of the page it uses.',
   },
 };
 
@@ -251,6 +251,7 @@ const BORROW: Record<string, string> = {
   constantBaseline: 'meaninglessVariation',
   proportionTolerance: 'pointsProportions',
   visibleAngle: 'visibleLength',
+  visibilitySharpness: 'visibleLength',
 };
 
 /** Options with no picture: the caption says why. */

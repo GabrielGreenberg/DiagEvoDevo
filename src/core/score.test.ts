@@ -117,10 +117,17 @@ describe('score v2 (comprehensive): distinct-carrier matrix', () => {
   });
 
   it('random figures score LOW quality (the v1 33%-chance floor is gone)', () => {
+    // RE-DERIVED 2026-12-13 (visibility threshold, salience.sharpness 4): a visible reading now
+    // counts fully, so random figures' partial accidental fits rise with golden's — measured
+    // quality seeds 1–12: 0.157 … 0.262 (was 0.122 … 0.222 at k = 1); golden 0.848 (was 0.758).
+    // The invariant is the RATIO: random stays under the old 33% floor and ≤ a third of golden.
+    const g = scoreExact(golden, data).quality;
     for (const s of [3, 7, 11]) {
-      expect(scoreExact(seedToFigure(s), data).quality).toBeLessThan(0.25);
+      const q = scoreExact(seedToFigure(s), data).quality;
+      expect(q).toBeLessThan(0.3);
+      expect(q).toBeLessThan(g / 3);
     }
-    expect(scoreExact(golden, data).quality).toBeGreaterThan(0.6);
+    expect(g).toBeGreaterThan(0.6);
   });
 });
 

@@ -27,6 +27,8 @@ import {
   recombine,
   structuralSignature,
   withLinearWeights,
+  halfWidth95,
+  t975,
 } from './scoreDb';
 
 const everythingOn: Config = applyScoringValues(
@@ -118,5 +120,42 @@ describe('fill and rank', () => {
     drain(fillSteps(db, config, systems, seeds));
     const other: Config = { ...config, weights: { ...config.weights, w_int: config.weights.w_int * 2 } };
     expect(rank(db, other, systems, seeds)).toEqual([]);
+  });
+});
+
+describe('rank: uncertainty of the mean and near-ties (Gabriel 2026-12-13: keep 10 datasets, show ±)', () => {
+  // synthetic database: a system's total on a dataset is exactly its rel.sales entry
+  const sys = (id: string) => ({ ...getSystem('bars')!, id, name: id });
+  const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const dbOf = (totals: Record<string, number[]>) => {
+    const db = emptyDb();
+    const sig = structuralSignature(config);
+    db.setups[sig] = { signature: sig, createdAt: 0, entries: {} };
+    for (const [id, v] of Object.entries(totals))
+      db.setups[sig]!.entries[id] = Object.fromEntries(seeds.map((s, i) => [s, { rel: { sales: v[i]! }, raw: {} }]));
+    return db;
+  };
+  it('t quantiles and the half-width match the textbook (n = 10: t = 2.262)', () => {
+    expect(t975(9)).toBe(2.262);
+    expect(t975(1000)).toBe(1.96);
+    expect(halfWidth95([1])).toBe(0);
+    const v = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    expect(halfWidth95(v)).toBeCloseTo((2.262 * Math.sqrt(55 / 6)) / Math.sqrt(10), 12);
+  });
+  it('a consistent lead far smaller than the spread is NOT a tie (pairing cancels dataset difficulty)', () => {
+    const hard = seeds.map((s) => Math.sin(s) * 0.2); // big shared dataset effect
+    const db = dbOf({ a: hard.map((x) => 1 + x + 0.01), b: hard.map((x) => 1 + x) });
+    const rows = rank(db, config, [sys('a'), sys('b')], seeds);
+    expect(rows.map((r) => r.systemId)).toEqual(['a', 'b']);
+    expect(rows[0]!.pm).toBeGreaterThan(0.05); // each mean alone is uncertain…
+    expect(rows[0]!.tiesNext).toBe(false); // …but a beats b on every dataset by 0.01
+    expect(rows[1]!.tiesNext).toBe(false); // the last row ties nothing
+  });
+  it('a lead that flips sign across datasets IS a tie', () => {
+    const noise = seeds.map((s) => (s % 2 ? 0.05 : -0.05));
+    const db = dbOf({ a: seeds.map((_, i) => 1.001 + noise[i]!), b: seeds.map(() => 1) });
+    const rows = rank(db, config, [sys('a'), sys('b')], seeds);
+    expect(rows[0]!.systemId).toBe('a');
+    expect(rows[0]!.tiesNext).toBe(true);
   });
 });

@@ -44,7 +44,7 @@ export function explainScore(v: ScoringValues): ExplainStep[] {
 
   steps.push({
     title: 'Discount what the eye cannot see',
-    body: `A reading whose 12 numbers spread less than about ${n(v.visibleLength)} page units (or ${n(v.visibleAngle)} radians for angles) looks constant, so its grade is scaled toward zero.`,
+    body: `A reading whose 12 numbers spread less than about ${n(v.visibleLength)} page units (or ${n(v.visibleAngle)} radians for angles) looks constant, so its grade is scaled toward zero. ${v.visibilitySharpness === 1 ? 'More spread keeps adding a little credit.' : 'Once the differences are clearly visible (a few times that spread) the reading counts in full, so how much of the page a layout uses does not matter.'}`,
   });
 
   let combine: string;

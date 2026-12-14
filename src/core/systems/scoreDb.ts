@@ -152,6 +152,28 @@ export interface RankRow {
   sd: number;
   /** Fraction of the COMMON datasets on which this system scores highest. */
   winRate: number;
+  /** Half-width of the 95% interval of `mean` (Student t over the n datasets; 0 when n < 2). */
+  pm: number;
+  /** True when this system's lead over the NEXT is within noise: the 95% interval of their PAIRED
+   *  per-dataset difference (same datasets, so dataset difficulty cancels) contains 0. Gabriel
+   *  (2026-12-13): "we can't read too much off of fine order here" — near-ties show as ties. */
+  tiesNext: boolean;
+}
+
+/** Two-sided 95% Student t quantile for `df` degrees of freedom (normal beyond 30). */
+export function t975(df: number): number {
+  const T = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08, 2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042];
+  if (df < 1) return Infinity;
+  return df <= 30 ? T[df - 1]! : 1.96;
+}
+
+/** Half-width of the 95% interval of the mean of `v` (sample SD, Student t); 0 below 2 values. */
+export function halfWidth95(v: readonly number[]): number {
+  const n = v.length;
+  if (n < 2) return 0;
+  const m = v.reduce((a, b) => a + b, 0) / n;
+  const s = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1));
+  return (t975(n - 1) * s) / Math.sqrt(n);
 }
 
 /** Datasets missing for each system under the setup (what a fill must compute). */
@@ -215,7 +237,7 @@ export function rank(
     for (const id of ids) if (totals.get(id)!.get(seed)! > totals.get(best)!.get(seed)!) best = id;
     wins.set(best, wins.get(best)! + 1);
   }
-  return ids
+  const rows: RankRow[] = ids
     .map((id) => {
       const v = [...totals.get(id)!.values()];
       const mean = v.reduce((a, b) => a + b, 0) / v.length;
@@ -227,7 +249,17 @@ export function rank(
         mean,
         sd,
         winRate: common.length ? wins.get(id)! / common.length : 0,
+        pm: halfWidth95(v),
+        tiesNext: false,
       };
     })
     .sort((a, b) => b.mean - a.mean || a.systemId.localeCompare(b.systemId));
+  for (let i = 0; i + 1 < rows.length; i++) {
+    const a = totals.get(rows[i]!.systemId)!;
+    const b = totals.get(rows[i + 1]!.systemId)!;
+    const diff = seeds.filter((seed) => a.has(seed) && b.has(seed)).map((seed) => a.get(seed)! - b.get(seed)!);
+    const m = diff.length ? diff.reduce((x, y) => x + y, 0) / diff.length : 0;
+    rows[i]!.tiesNext = diff.length < 2 || Math.abs(m) <= halfWidth95(diff);
+  }
+  return rows;
 }

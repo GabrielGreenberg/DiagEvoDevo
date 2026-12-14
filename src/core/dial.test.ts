@@ -16,7 +16,7 @@ import { val, type Value } from './autograd/engine';
 import { gradcheckBuild } from './autograd/gradcheck';
 import { config, type Config } from '../config';
 import { cloneFigure, seedToFigure, type Figure } from './figure';
-import { scoreExact, scoreValue, type Breakdown, type CarrierScore } from './score';
+import { scoreExact, scoreValue, gateExact, type Breakdown, type CarrierScore } from './score';
 import { rewardExact, thetaFor } from './fidelity/rungs';
 import { fIntCircExact, cohCeil } from './fidelity/ladder';
 import { ScaleType } from './scale';
@@ -78,8 +78,10 @@ describe('dial: a perfect gauge earns the full sales ladder through its ANGLE ca
     // θ+π, so a gauge sweeping past π/2 in bearing is ambiguous ink. Measured (probe §5):
     // ord = 0.1818, int = 0.8434, ratio = 0.4981, q = 0.4627 — far below the no-wrap gauge.
     const wrapped = salesRow(scoreExact(dialChart(data), data), TILT);
+    // RE-DERIVED 2026-12-13 (visibility threshold): the gate no longer docks the needle for
+    // spread, so q rose to 0.562; the ordering failure (ord < 0.3) is what degrades it.
     expect(rung(wrapped, 'ord')).toBeLessThan(0.3);
-    expect(wrapped.q).toBeLessThan(0.55);
+    expect(wrapped.q).toBeLessThan(0.6);
     expect(wrapped.q).toBeLessThan(tilt.q - 0.1);
   });
 
@@ -101,8 +103,10 @@ describe('dial: a perfect gauge earns the full sales ladder through its ANGLE ca
         config.salience.thetaBearing,
       ),
     );
+    // 2026-12-13: the gate is the visibility THRESHOLD ρᵏ/(1+ρᵏ), ρ = Var_w/θ² (k = sharpness);
+    // at the default k = 4 the needle's salience is 0.914 (0.644 on the graded k = 1 gate).
     expect(tilt.salience).toBeCloseTo(
-      meanN(wTilt2) * (wvarianceN(th, wTilt2) / (wvarianceN(th, wTilt2) + theta * theta)),
+      meanN(wTilt2) * gateExact(wvarianceN(th, wTilt2), theta, config.salience.sharpness),
       10,
     );
   });

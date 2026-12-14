@@ -134,11 +134,13 @@ describe('off-switch: angles.unwrapAtGap = false is the pre-2026-12-13 objective
     ['random#42', seedToFigure(42), 0.19960515221665892, 0.1899089775243095],
   ];
   it('exact and Value totals Object.is the old pins; with the read on, each of them moved', () => {
-    const off = withAngles(false);
+    // pinned on the graded visibility gate (salience.sharpness = 1; the threshold's own off-switch)
+    const graded = (c: Config): Config => ({ ...c, salience: { ...c.salience, sharpness: 1 } });
+    const off = graded(withAngles(false));
     for (const [name, f, exact, value] of OLD) {
       expect(Object.is(scoreExact(f, data, off).total, exact), `${name} exact`).toBe(true);
       expect(Object.is(scoreValue(Array.from(f, (x) => val(x)), data, off).total.data, value), `${name} value`).toBe(true);
-      expect(scoreExact(f, data).total, `${name} moved`).not.toBe(exact);
+      expect(scoreExact(f, data, graded(withAngles(true))).total, `${name} moved`).not.toBe(exact);
     }
   });
 });
