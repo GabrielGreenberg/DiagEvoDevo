@@ -90,7 +90,10 @@ describe('lbfgsMaximize (real objective)', () => {
     // tilt used to straddle the ±π cut; with its salience read on the circle the plateau is gone
     // and the quench keeps climbing to the budget (300 iterations: score gain 0.085 vs 0.036
     // before, ‖∇‖∞ = n0/4.81). At unwrapAtGap = false it still stops at iteration 21, n0/6.00.
+    // RE-DERIVED 2026-12-15 (visible-mark ink gate): the saturated golden's shortest bars now
+    // carry full agreement/inked-fraction gradient, so the start is steeper; at 300 iterations
+    // ‖∇‖∞ = n0/3.27 (gain still > 0.06). The claim — several-fold closer to stationarity — holds.
     expect(r.score - smooth(start)).toBeGreaterThan(0.06);
-    expect(r.gradNormInf).toBeLessThan(n0 / 4);
+    expect(r.gradNormInf).toBeLessThan(n0 / 3);
   }, 120_000);
 });

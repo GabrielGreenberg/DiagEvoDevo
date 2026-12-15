@@ -106,7 +106,9 @@ describe('scoring options: structure', () => {
     );
     expect(hidden(completeValues({ ...d, agreementKind: 'weak' }))).toContain('agreeInkTol');
     // the ink length gate is shared: visible while EITHER ink-based bonus is on
-    expect(hidden(completeValues({ ...d, agreement: false, visibleRuler: true }))).not.toContain('minInkLength');
+    // the visible-ruler bonus reads the visible-mark length (2026-12-15), not the agreement-only one
+    expect(hidden(completeValues({ ...d, agreement: false, visibleRuler: true }))).not.toContain('visibleMarkLength');
+    expect(hidden(completeValues({ ...d, agreement: false, visibleRuler: true }))).toContain('minInkLength');
   });
 });
 

@@ -28,7 +28,7 @@ import { config as shipped, type Config } from '../config';
 // the graded visibility gate, so it runs the whole objective at salience.sharpness = 1 — that k = 1
 // reproduces these pins bit for bit is itself the threshold's off-switch proof. The gate's own
 // shape, and what the default k changes (salienceGate.test.ts), are tested there.
-const config: Config = { ...shipped, salience: { ...shipped.salience, sharpness: 1 } };
+const config: Config = gradedObjective(shipped);
 import { cloneFigure, seedToFigure, type Figure } from './figure';
 import { scoreExact, scoreValue, carriersFor, type Breakdown } from './score';
 import { gradScore } from './gradient';
@@ -49,6 +49,7 @@ import {
   floatingGoldenBarChart,
   xyOrderBars,
   xyOrderBarsControl,
+  gradedObjective,
 } from './fixtures';
 import { mulberry32, uniform } from './rng';
 

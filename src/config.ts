@@ -240,9 +240,21 @@ export const config = {
       // on item i counts only in proportion to that segment's visible extent. THE collapse killer
       // (CONCEPT §7 caveat ii): a segment shrunk to a point has every point-reading path
       // trivially coincident, and g_i = 0 refuses it all; a bar taller than ~θ_ink keeps g ≈ 1.
-      // Scaled like the reader-resolution θ_len (salience) but deliberately at the sharper
-      // σ-scale: ink smaller than the equality tolerance itself proves nothing.
+      // Deliberately at the σ-scale: ink smaller than the equality tolerance proves nothing.
+      // Since 2026-12-15 it gates only the pairs shortness can fake (see markTheta below).
       thetaInk: 5,
+      // THE VISIBLE-MARK GATE (2026-12-15): where shortness CANNOT fake an agreement, ink only has
+      // to be a visible mark. On a segment shorter than σ_eq, any two point readings (top y vs
+      // bottom y, left x vs right x, near vs far distance) and any two extent readings (length
+      // vs |rise|) differ by at most its length, so they agree for free — those pairs keep the
+      // θ_ink gate above (the whisker-dot collapse stays dead). A MIXED pair, a point reading vs
+      // an extent (upper y ≡ length), is not bounded by the length: a short floating bar fails
+      // it. Mixed pairs, and the inked-fraction bonus (is the measurement path drawn?), use
+      // g_i = ρᵏ/(1+ρᵏ), ρ = ‖disp_i‖²/markTheta², k = markSharpness: a mark counts fully once
+      // visible. Before this, a bar chart's short bars (small values) lost the agreement and
+      // inked-fraction credit for drawing small numbers small, and swapped bars won on it.
+      markTheta: 1,
+      markSharpness: 4,
     },
     // ── Inked-fraction (SELF-DEMONSTRATION) bonus (look-based scoring L2, 2026-07-20 memo §3.4) ──
     // A reading whose measurement path is fully INKED demonstrates its own measurement: the
@@ -250,8 +262,8 @@ export const config = {
     // a floating bar's plumb crosses empty page; a spoke from the origin inks its own radial
     // ruler. Per relation R, over R's candidate carriers m that HAVE a measurement path:
     //   F_m       = mean over path samples p of [ 1 − Π_j (1 − g_j·prox_j(p)) ]   ∈ [0,1]
-    //               (g_j the coincidence ink gate ‖disp_j‖²/(‖disp_j‖²+θ_ink²) — SHARED with the
-    //               strong bonus, same cached vector; prox_j = w²/(w²+d²_j), d_j the smooth
+    //               (g_j the VISIBLE-MARK gate, coincidence.markTheta / markSharpness — the
+    //               same cached vector as the strong bonus's mixed pairs; prox_j = w²/(w²+d²_j), d_j the smooth
     //               point-to-ink-segment distance — measurements/paths.ts inkedFraction)
     //   relInk(R) = mean-form LSE over [ F_m · q_m^gateP ]  (same aggregation.beta)
     //   bonus     = weight · Σ_R relInk(R)
@@ -285,7 +297,7 @@ export const config = {
       // sabs-based odd form (|τ+1|−|τ−1|)/2 smoothed by eps.absSmooth (the |·| house guard; odd
       // ANALYTICALLY — bitwise-odd except at signed zero / denormal underflow, with zero score
       // consequence: see the paths.ts inkedFraction doc block for the measured corners). The
-      // ink gate reuses coincidence.thetaInk (the SAME cached gate vector as the strong bonus).
+      // ink gate is the visible-mark gate (coincidence.markTheta, 2026-12-15; was thetaInk).
     },
   },
 

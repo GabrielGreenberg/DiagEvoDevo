@@ -14,7 +14,7 @@ import { gapUnwrapShifts, unwrapAtGapN, unwrapAtGapV } from './circular';
 import { mulberry32, uniform } from '../rng';
 import { carriers } from '../measurements/registry';
 import { seedToFigure } from '../figure';
-import { dialChart, wellSeparatedData } from '../fixtures';
+import { dialChart, wellSeparatedData, gradedObjective } from '../fixtures';
 
 const TILT = 'page.displacement.angle';
 const N = 12;
@@ -134,8 +134,8 @@ describe('off-switch: angles.unwrapAtGap = false is the pre-2026-12-13 objective
     ['random#42', seedToFigure(42), 0.19960515221665892, 0.1899089775243095],
   ];
   it('exact and Value totals Object.is the old pins; with the read on, each of them moved', () => {
-    // pinned on the graded visibility gate (salience.sharpness = 1; the threshold's own off-switch)
-    const graded = (c: Config): Config => ({ ...c, salience: { ...c.salience, sharpness: 1 } });
+    // pinned on the pre-threshold objective (fixtures.gradedObjective; the thresholds' off-switch)
+    const graded = gradedObjective;
     const off = graded(withAngles(false));
     for (const [name, f, exact, value] of OLD) {
       expect(Object.is(scoreExact(f, data, off).total, exact), `${name} exact`).toBe(true);

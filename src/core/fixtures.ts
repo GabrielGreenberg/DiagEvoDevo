@@ -10,6 +10,7 @@
 // above every one of them, forever (score.test.ts + scripts/accept.ts).
 
 import { N_ITEMS, config } from '../config';
+import type { Config } from '../config';
 import type { DataSet } from './data';
 import { labelFor } from './data';
 import type { Figure } from './figure';
@@ -296,4 +297,19 @@ export function auditDegenerates(data: DataSet): { name: string; figure: Figure 
     { name: 'collinear pileup', figure: collinearPileup(data) },
     { name: 'value spiral', figure: valueSpiral(data) },
   ];
+}
+
+/** The PRE-THRESHOLD objective (before 2026-12-13/15): the graded visibility gate
+ *  (salience.sharpness = 1) and one σ-scale ink gate for every pair and for the inked fraction
+ *  (markTheta = thetaInk, markSharpness = 1). Pin files that certify OTHER machinery run on it —
+ *  that they still reproduce their pins bit for bit is the thresholds' off-switch. */
+export function gradedObjective(c: Config = config): Config {
+  return {
+    ...c,
+    salience: { ...c.salience, sharpness: 1 },
+    bonuses: {
+      ...c.bonuses,
+      coincidence: { ...c.bonuses.coincidence, markTheta: c.bonuses.coincidence.thetaInk, markSharpness: 1 },
+    },
+  };
 }

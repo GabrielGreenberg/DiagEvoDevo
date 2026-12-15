@@ -62,7 +62,7 @@
 // (d², shared with the gate), and each carrier's full 12-path array. Score-side, the per-PAIR
 // overlap is cached across relations (like eq). None of this is built in weak mode.
 
-import { Value, val, add, sub, mul, div, exp, neg, sqrt } from '../autograd/engine';
+import { Value, val, add, sub, mul, div, exp, neg, sqrt, pow } from '../autograd/engine';
 import { mean, sum, sabs, sabsN, smoothAbsSq, smoothAbsSqN } from '../autograd/ops';
 import { smoothMin, smoothMinN } from '../fidelity/ladder';
 import { N_ITEMS, config } from '../../config';
@@ -71,6 +71,20 @@ import { segBase, SEG } from '../figure';
 import type { Page, PositedFrame } from '../frame';
 import { unit, perp } from '../frame';
 import type { Measurement, Part, Reading } from './types';
+import type { Config } from '../../config';
+
+/** The VISIBLE-MARK gate's (θ, k) (config bonuses.coincidence.markTheta / markSharpness); a config
+ *  written before the fields existed gets the defaults, never NaN. */
+export const markGateOf = (cfg: Config): { theta: number; k: number } => ({
+  theta: cfg.bonuses.coincidence.markTheta ?? config.bonuses.coincidence.markTheta,
+  k: cfg.bonuses.coincidence.markSharpness ?? config.bonuses.coincidence.markSharpness,
+});
+
+/** An EXTENT reading measures the segment's own displacement (length, |run|, |rise|); every other
+ *  linear reading is a POINT reading (a projection or distance of one point of the segment). Two
+ *  point readings, or two extents, of one segment differ by at most its length — shortness alone
+ *  makes them agree; a point reading and an extent are not so bounded (config markTheta). */
+export const isExtent = (m: Measurement): boolean => m.part === 'displacement';
 
 /** Internal point selector — STORAGE vocabulary for path construction. 'start'/'end' feed only
  *  exchange-safe constructions: the unordered length path, the commutative midpoint, and the
@@ -214,7 +228,7 @@ export class MeasurementPathsValue {
   private sels = new Map<string, Pt2V[]>(); // soft-selected blend points per `${part}|${reading}`
   private disps: Pt2V[] | null = null; // end − start components (shared with the ink gate)
   private dispSq: Value[] | null = null; // ‖disp‖² per item
-  private gates = new Map<number, Value[]>(); // ink gate per θ_ink
+  private gates = new Map<string, Value[]>(); // ink gate per (θ_ink, sharpness)
   private byId = new Map<string, readonly PathV[] | null>(); // full per-carrier path arrays
   private inkHalves: Pt2V[] | null = null; // h_j = disp_j/2 (the ink segments' half-differences)
   private inkHSq = new Map<number, Value[]>(); // ‖h_j‖² + ε per τ-guard ε (shared across carriers)
@@ -357,12 +371,20 @@ export class MeasurementPathsValue {
     return this.dispSq;
   }
 
-  /** The ink gate g_i = ‖disp_i‖²/(‖disp_i‖² + θ_ink²), shared across every pair of the eval. */
-  inkGate(thetaInk: number): Value[] {
-    let g = this.gates.get(thetaInk);
+  /** The ink gate g_i = ρᵏ/(1+ρᵏ), ρ = ‖disp_i‖²/θ_ink² (k = bonuses.coincidence.inkSharpness),
+   *  shared across every pair of the eval. k = 1 is ‖disp_i‖²/(‖disp_i‖² + θ_ink²) bit for bit. */
+  inkGate(thetaInk: number, k = 1): Value[] {
+    const key = `${thetaInk}|${k}`;
+    let g = this.gates.get(key);
     if (g === undefined) {
-      g = this.dispSqOf().map((d2) => div(d2, add(d2, val(thetaInk * thetaInk))));
-      this.gates.set(thetaInk, g);
+      g =
+        k === 1
+          ? this.dispSqOf().map((d2) => div(d2, add(d2, val(thetaInk * thetaInk))))
+          : this.dispSqOf().map((d2) => {
+              const rk = pow(div(d2, val(thetaInk * thetaInk)), k);
+              return div(rk, add(val(1), rk));
+            });
+      this.gates.set(key, g);
     }
     return g;
   }
@@ -437,6 +459,7 @@ export class MeasurementPathsValue {
     thetaInk: number,
     tauEps: number,
     clampEpsSq: number,
+    inkSharpness = 1,
   ): Value | null {
     let frac = this.inkFracs.get(m.id);
     if (frac !== undefined) return frac;
@@ -445,7 +468,7 @@ export class MeasurementPathsValue {
       this.inkFracs.set(m.id, null);
       return null;
     }
-    const gate = this.inkGate(thetaInk);
+    const gate = this.inkGate(thetaInk, inkSharpness);
     const mids = this.pointsOf('midpoint');
     const halves = this.inkHalvesOf();
     const hSq = this.inkHSqOf(tauEps);
@@ -542,7 +565,7 @@ export class MeasurementPathsExact {
   private readonly pu: readonly [number, number];
   private readonly pw: readonly [number, number];
   private byId = new Map<string, readonly PathN[] | null>();
-  private gates = new Map<number, Float64Array>();
+  private gates = new Map<string, Float64Array>();
   private inkFracs = new Map<string, number | null>(); // inkedFraction per carrier (per-eval, one cfg)
 
   constructor(figure: Figure, frame: PositedFrame, page: Page) {
@@ -586,8 +609,9 @@ export class MeasurementPathsExact {
     ];
   }
 
-  inkGate(thetaInk: number): Float64Array {
-    let g = this.gates.get(thetaInk);
+  inkGate(thetaInk: number, k = 1): Float64Array {
+    const key = `${thetaInk}|${k}`;
+    let g = this.gates.get(key);
     if (g === undefined) {
       g = new Float64Array(N_ITEMS);
       for (let i = 0; i < N_ITEMS; i++) {
@@ -595,9 +619,13 @@ export class MeasurementPathsExact {
         const dx = this.figure[b + SEG.EX]! - this.figure[b + SEG.SX]!;
         const dy = this.figure[b + SEG.EY]! - this.figure[b + SEG.SY]!;
         const d2 = dx * dx + dy * dy;
-        g[i] = d2 / (d2 + thetaInk * thetaInk);
+        if (k === 1) g[i] = d2 / (d2 + thetaInk * thetaInk);
+        else {
+          const rk = Math.pow(d2 / (thetaInk * thetaInk), k);
+          g[i] = rk / (1 + rk);
+        }
       }
-      this.gates.set(thetaInk, g);
+      this.gates.set(key, g);
     }
     return g;
   }
@@ -620,6 +648,7 @@ export class MeasurementPathsExact {
     thetaInk: number,
     tauEps: number,
     clampEpsSq: number,
+    inkSharpness = 1,
   ): number | null {
     let frac = this.inkFracs.get(m.id);
     if (frac !== undefined) return frac;
@@ -628,7 +657,7 @@ export class MeasurementPathsExact {
       this.inkFracs.set(m.id, null);
       return null;
     }
-    const gate = this.inkGate(thetaInk);
+    const gate = this.inkGate(thetaInk, inkSharpness);
     const mx = new Float64Array(N_ITEMS);
     const my = new Float64Array(N_ITEMS);
     const hx = new Float64Array(N_ITEMS);
