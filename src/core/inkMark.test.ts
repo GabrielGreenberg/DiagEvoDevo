@@ -97,13 +97,14 @@ describe('figure-wide ink gate: small values are not docked', () => {
 
   it('a data set of mostly LOW values earns the same agreement as an evenly spread one', () => {
     // eleven small values and one large: bar by bar, most of the bars would count as dots
-    const low = dataOf([4, 3, 5, 2, 6, 3, 4, 2, 5, 3, 100, 4]);
+    const low = dataOf([4.1, 3.2, 5.3, 2.4, 6.5, 3.6, 4.7, 2.8, 5.9, 3.0, 100, 4.4]);
     const even = dataOf([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 25, 45]);
     const chart = (d: DataSet): Figure => goldenBarChart(d, { k: valueScale(d) });
     const cLow = coin(chart(low), low);
     const cEven = coin(chart(even), even);
-    expect(Math.abs(cLow - cEven)).toBeLessThan(0.02); // measured 0.233 vs 0.238
-    // bar by bar, the low data set lost most of it (measured 0.018: total 1.633 vs 1.847)
+    expect(Math.abs(cLow - cEven)).toBeLessThan(0.02); // measured 0.241 vs 0.238
+    // bar by bar, the low data set lost most of it (measured 0.032: total 1.665 vs 1.874;
+    // the even set totals 1.882 either way)
     expect(coin(chart(low), low, ITEM)).toBeLessThan(cLow - 0.1);
     // upper y ≡ length counts every bar
     expect(ov(chart(low), UPPER_Y, LENGTH)).toBeGreaterThan(0.95);

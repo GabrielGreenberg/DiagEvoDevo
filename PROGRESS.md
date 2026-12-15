@@ -24,15 +24,23 @@ penalize shortness … a data set with a bunch of low values would lead to a low
   The inked fraction uses G. Scoring option "Judge ink across the whole figure" (advanced).
 - Off-switch: `fixtures.gradedObjective` (salience k = 1, inkScope 'item', inkSharpness 1) is the
   pre-threshold objective; the pin files run on it and reproduce their pins bit for bit.
-  inkMark.test.ts: a low-value data set earns the same agreement as an even one (0.233 vs 0.238;
-  0.018 bar by bar), the shortest bar counts in full, whisker dots ≈ 0 (0.0003), long ticks added
+  inkMark.test.ts: a low-value data set earns the same agreement as an even one (0.241 vs 0.238;
+  0.032 bar by bar; totals 1.874 vs 1.882), the shortest bar counts in full, whisker dots ≈ 0 (0.0003), long ticks added
   to open the gate stay ≥ 0.28 below the golden, floating bars cannot buy upper y ≡ length, dots
   exactly 0.
 - Re-derived: golden sales triple ≈ 1 (was the 0.773 mean gate), inked-fraction pins (0.792 → 1),
   spoke |run| chord 0.22 → 0.29, mid-anchor relation coincidence (its honest |rise| ≡ length is
   paid in full: 0.446 vs golden 0.585), L-BFGS bound at 600 iterations (n0/11.7), mid-anchor
   margin +0.025.
-- REBUILD_RESULTS_PLACEHOLDER
+- Rebuilt bundle (942 systems + built-ins, 10 datasets). Default: the four bar charts lead — the
+  database's grounded vertical bars 1.850, two horizontal bar charts 1.848, the built-in Bar chart
+  1.843 (#4, 0.007 behind: layout); swapped bars fell to #5 (1.791, 0.06 behind). With the last two
+  penalties at 2 the #1 system is the database's vertical bar chart in 34/36 variants (the other 2:
+  a 45° figure, with uneven baselines off); the built-in is #2 wherever uneven baselines is on,
+  0.016–0.049 behind elsewhere (meaningless variation from its layout — the user's stated exception).
+- Side effect, not fixed: idealize-solver redraws of floating / mid-anchored bars lose 0.06–0.08 to
+  their recipes (residual tilt breaks the verticality cluster on long bars; test bound −0.1). The
+  database draws exactly (construct) and is unaffected.
 
 ### ✅ WORKBENCH step 13: visibility as a pass/fail threshold; ± and near-ties (2026-12-13)
 User: the database's generated bar chart (#7) and the built-in one (#1) should score the same — "a
