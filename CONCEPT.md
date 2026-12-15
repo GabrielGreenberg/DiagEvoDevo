@@ -596,7 +596,7 @@ pair(m₁,m₂) = eq(c₁,c₂) · strongOverlap(m₁,m₂) · q₁ᵖ · q₂�
 **Ink is judged across the whole figure** (2026-12-15; config `bonuses.coincidence.inkScope`
 = `'figure'`, `inkSharpness` = 4). The per-segment gate above docked a bar chart for its
 *small values*: its short bars counted as little ink, so a data set with many low values
-earned less agreement (measured: 0.018 vs 0.233 on eleven low values and one high) and swapped
+earned less agreement (measured: 0.032 vs 0.241 on eleven low values and one high) and swapped
 bars (lengths = evenly spaced order levels) beat bars on that alone (+0.06). Shortness is
 not a defect; it only makes a segment weak *evidence*. So the two jobs are separated:
 
