@@ -106,9 +106,18 @@ describe('scoring options: structure', () => {
     );
     expect(hidden(completeValues({ ...d, agreementKind: 'weak' }))).toContain('agreeInkTol');
     // the ink length gate is shared: visible while EITHER ink-based bonus is on
-    // the visible-ruler bonus reads the visible-mark length (2026-12-15), not the agreement-only one
-    expect(hidden(completeValues({ ...d, agreement: false, visibleRuler: true }))).not.toContain('visibleMarkLength');
-    expect(hidden(completeValues({ ...d, agreement: false, visibleRuler: true }))).toContain('minInkLength');
+    expect(hidden(completeValues({ ...d, agreement: false, visibleRuler: true }))).not.toContain('minInkLength');
+    expect(hidden(completeValues({ ...d, agreement: false, visibleRuler: true }))).not.toContain('inkWholeFigure');
+    expect(hidden(completeValues({ ...d, agreement: false, visibleRuler: false }))).toContain('inkWholeFigure');
+  });
+  it('"judge ink across the whole figure" reads the default scope and writes both', () => {
+    const o = SCORING_OPTIONS.find((x) => x.id === 'inkWholeFigure')!;
+    expect(o.read(config)).toBe(config.bonuses.coincidence.inkScope === 'figure');
+    const c = structuredClone(config) as Config;
+    o.write(c, false, defaultScoringValues());
+    expect(c.bonuses.coincidence.inkScope).toBe('item');
+    o.write(c, true, defaultScoringValues());
+    expect(c.bonuses.coincidence.inkScope).toBe('figure');
   });
 });
 

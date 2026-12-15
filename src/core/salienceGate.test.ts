@@ -102,18 +102,18 @@ describe('visibility gate: a consequence pinned as a documented hazard', () => {
   // half height, so bottom, middle, top and length ALL scale with the value) lost to the page
   // goldens by +0.059 / +0.042, its half-spread readings docked. Under the threshold every one of
   // its redundant readings counts in full and the agreement bonus pays for them: the page golden
-  // leads by only +0.021 (+0.048 with the visible-mark ink gate, 2026-12-15), and the MIRRORED
-  // page golden trails by 0.005. The fix belongs to how
+  // leads by only +0.021 (+0.025 with the figure-wide ink gate, 2026-12-15), and the MIRRORED
+  // page golden trails by 0.003. The fix belongs to how
   // redundancy is paid (agreement bonus / repeat credit), not the gate. When that lands, the second
   // assertion fails loudly and this note retires with it.
   const data = wellSeparatedData();
   const trap = scoreExact(midAnchorTrap(data), data).total;
   it('the page golden still outranks the mid-anchor trap, narrowly', () => {
     const m = scoreExact(pageGoldenBarChart(data, config, 1), data).total - trap;
-    // 2026-12-15 (visible-mark ink gate): the golden's short bars no longer lose agreement
-    // credit, so its margin grew to +0.048; the trap's redundancy is still what keeps it close.
+    // 2026-12-15 (figure-wide ink gate): neither figure's short bars lose agreement credit any
+    // more (both rise ≈ +0.08); margin +0.025 — the trap's redundancy is what keeps it close.
     expect(m).toBeGreaterThan(0);
-    expect(m).toBeLessThan(0.06);
+    expect(m).toBeLessThan(0.04);
   });
   it('HAZARD: the mirrored page golden falls just below the trap', () => {
     expect(scoreExact(pageGoldenBarChart(data, config, -1), data).total).toBeLessThan(trap);

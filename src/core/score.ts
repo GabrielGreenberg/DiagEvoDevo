@@ -27,7 +27,8 @@
 // STRONG mode (config.bonuses.coincidence.mode, 2026-07-03; CONCEPT §7): the same-ink-path version.
 //   pairScore = eq · strongOverlap(m1,m2) · q1^p · q2^p,  strongOverlap = mean_i( ov_i · g_i )
 // with ov_i the smooth orientation-symmetric overlap of the two readings' MEASUREMENT PATHS on
-// item i and g_i the ink gate ‖disp_i‖²/(‖disp_i‖²+θ_ink²) — see measurements/paths.ts. Strong =
+// item i and g_i the ink gate (per item, or the figure's G with an ink-weighted mean under
+// inkScope 'figure' — measurements/paths.ts strongOverlap). Strong =
 // weak × alignment × ink: it tells an AXIS (identity by construction) from a COLLAPSE (identity by
 // degeneration — the dot-plot / mid-anchor traps of the weak version). Pairs with no linear
 // ink-path (angle class) keep the weak formula. The overlap is computed ONCE per unordered pair

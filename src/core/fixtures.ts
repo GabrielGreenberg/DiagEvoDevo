@@ -300,8 +300,8 @@ export function auditDegenerates(data: DataSet): { name: string; figure: Figure 
 }
 
 /** The PRE-THRESHOLD objective (before 2026-12-13/15): the graded visibility gate
- *  (salience.sharpness = 1) and one σ-scale ink gate for every pair and for the inked fraction
- *  (markTheta = thetaInk, markSharpness = 1). Pin files that certify OTHER machinery run on it —
+ *  (salience.sharpness = 1) and the graded per-segment ink gate (inkScope 'item',
+ *  inkSharpness 1). Pin files that certify OTHER machinery run on it —
  *  that they still reproduce their pins bit for bit is the thresholds' off-switch. */
 export function gradedObjective(c: Config = config): Config {
   return {
@@ -309,7 +309,7 @@ export function gradedObjective(c: Config = config): Config {
     salience: { ...c.salience, sharpness: 1 },
     bonuses: {
       ...c.bonuses,
-      coincidence: { ...c.bonuses.coincidence, markTheta: c.bonuses.coincidence.thetaInk, markSharpness: 1 },
+      coincidence: { ...c.bonuses.coincidence, inkScope: 'item', inkSharpness: 1 },
     },
   };
 }

@@ -467,26 +467,29 @@ export const SCORING_OPTIONS: readonly ScoringOption[] = [
   }),
   numberOption({
     id: 'minInkLength',
-    label: 'Shortest segment whose own readings can agree',
-    help: 'Two readings of the same segment that shortness alone makes equal (top and bottom, left and right, length and rise) only earn the agreement bonus on segments longer than about this many page units.',
+    label: 'Shortest segment that counts as ink',
+    help: 'Segments shorter than about this many page units count as dots, not lines, for the ink-based bonuses. With "judge ink across the whole figure" on, it is the typical segment that must be this long, not each one.',
     group: AGREE,
-    configPath: 'bonuses.coincidence.thetaInk',
+    configPath: 'bonuses.coincidence.thetaInk (shared with the visible-ruler bonus)',
     min: 0.5, max: 30, step: 0.5,
     get: (cfg) => cfg.bonuses?.coincidence?.thetaInk, fallback: C.bonuses.coincidence.thetaInk,
     set: (cfg, x) => { cfg.bonuses.coincidence.thetaInk = x; },
-    requires: (v) => agreementOn(v) && v.agreementKind === 'strong',
-  }),
-  numberOption({
-    id: 'visibleMarkLength',
-    label: 'Shortest mark that counts as ink',
-    help: 'A segment at least about this many page units long counts fully as drawn ink: for a position agreeing with a length (top height = length) and for the visible-ruler bonus. Shorter marks count as dots.',
-    group: AGREE,
-    configPath: 'bonuses.coincidence.markTheta (shared with the visible-ruler bonus)',
-    min: 0.25, max: 30, step: 0.25,
-    get: (cfg) => cfg.bonuses?.coincidence?.markTheta, fallback: C.bonuses.coincidence.markTheta,
-    set: (cfg, x) => { cfg.bonuses.coincidence.markTheta = x; },
     requires: (v) => (agreementOn(v) && v.agreementKind === 'strong') || rulerOn(v),
   }),
+  {
+    id: 'inkWholeFigure',
+    label: 'Judge ink across the whole figure',
+    help: 'On: once the figure as a whole has real lines, every segment counts as ink, however short, so small values are not docked. Off: each segment is judged alone, so short bars count less.',
+    section: 'advanced',
+    group: AGREE,
+    kind: { type: 'toggle' },
+    configPath: 'bonuses.coincidence.inkScope',
+    requires: (v) => (agreementOn(v) && v.agreementKind === 'strong') || rulerOn(v),
+    read: (cfg) => (cfg.bonuses?.coincidence?.inkScope ?? C.bonuses.coincidence.inkScope) === 'figure',
+    write: (cfg, value) => {
+      cfg.bonuses.coincidence.inkScope = value ? 'figure' : 'item';
+    },
+  },
 
   // ── ADVANCED: visible-ruler details ──
   numberOption({

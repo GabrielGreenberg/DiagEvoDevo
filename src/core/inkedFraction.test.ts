@@ -25,7 +25,7 @@ import { config, N_ITEMS, type Config } from '../config';
 import { cloneFigure, seedToFigure, segBase, type Figure } from './figure';
 import { scoreExact, scoreValue, type Breakdown } from './score';
 import { carriers, carrierFor } from './measurements/registry';
-import { MeasurementPathsExact, MeasurementPathsValue } from './measurements/paths';
+import { MeasurementPathsExact, MeasurementPathsValue, inkGateOf } from './measurements/paths';
 import { frameFromConfig, pageFromConfig } from './frame';
 import {
   goldenBarChart,
@@ -35,6 +35,7 @@ import {
   valueScale,
   dotCollapseChart,
   floatingGoldenBarChart,
+  gradedObjective,
 } from './fixtures';
 import { relabelSegment } from '../optim/moves';
 import { mulberry32, uniform, type Rng } from './rng';
@@ -76,7 +77,7 @@ function fracOf(f: Figure, id: string, cfg: Config = config): number | null {
     m,
     cfg.bonuses.inkedFraction.inkWidth,
     cfg.bonuses.inkedFraction.samples,
-    cfg.bonuses.coincidence.thetaInk,
+    inkGateOf(cfg),
     cfg.eps.length,
     cfg.eps.absSmooth,
   );
@@ -144,13 +145,16 @@ describe('inked fraction (g): weight 0 removes the term bit-exactly (the coincid
 
 describe('inked fraction (h): long-range reach toward the axis (the missing guidance)', () => {
   it('grounded golden earns the gate-ceiling fraction; tall bars ≈ 1; the bonus is never negative', () => {
-    // pins: scratch/repin_look.ts §2. The k = 0.1 golden's shortest bars sit BELOW θ_ink = 5,
-    // so the fraction's ceiling is the mean ink gate (≈ 0.773) plus neighbor-ink tails — the
-    // tip-plumb reads 0.7916, and the k = 1 tall golden (every bar ≥ 10 pu) reads 0.98.
-    expect(fracOf(golden, UPPER_Y)).toBe(0.7915644192084506);
-    expect(fracOf(golden, LENGTH)).toBe(0.7915642964227232); // its own ink: same ceiling
+    // pins: scratch/repin_look.ts §2, RE-PINNED 2026-12-15 (figure-wide ink gate). Bar by bar,
+    // the k = 0.1 golden's shortest bars sat BELOW θ_ink = 5 and capped the fraction at the mean
+    // ink gate (tip-plumb 0.7916; the k = 1 tall golden 0.9803). Judged across the figure, every
+    // bar's ink counts in full: both read 1 up to the ε feet. (gradedObjective reproduces the old.)
+    expect(fracOf(golden, UPPER_Y)).toBe(0.9999999923015274);
+    expect(fracOf(golden, LENGTH)).toBe(0.9999999922969963); // its own ink: same ceiling
+    expect(fracOf(golden, UPPER_Y, gradedObjective())).toBe(0.7915644192084506);
     const tall = goldenBarChart(data, { k: 1, spacing: 10, x0: 5 });
-    expect(fracOf(tall, UPPER_Y)).toBe(0.9803058701663732);
+    expect(fracOf(tall, UPPER_Y)).toBe(0.9999999995777743);
+    expect(fracOf(tall, UPPER_Y, gradedObjective())).toBe(0.9803058701663732);
     expect(fracOf(tall, UPPER_Y)!).toBeGreaterThan(0.95); // near 1: the self-demonstrating plumb
     for (const b of [0, 5, 10, 20, 40, 60]) {
       expect(inkTotalOf(goldenBarChart(data, { k: K, spacing: 10, x0: 5, baseline: b }))).toBeGreaterThanOrEqual(0);
@@ -209,7 +213,8 @@ describe('inked fraction (i): the gate kills degenerate ink; route ink earns par
     const fFloat = fracOf(floating, UPPER_Y)!;
     const fCross = fracOf(crossed, UPPER_Y)!;
     const fGround = fracOf(golden, UPPER_Y)!;
-    expect(fFloat).toBe(0.40796961523024117); // pinned (repin §2)
+    expect(fFloat).toBe(0.45192582073814186); // pinned 2026-12-15 (figure-wide gate; 0.40796961523024117 bar by bar)
+    expect(fracOf(floating, UPPER_Y, gradedObjective())).toBe(0.40796961523024117);
     expect(fCross).toBeGreaterThan(fFloat + 0.01);
     expect(fCross).toBeLessThan(fGround - 0.01);
   });
@@ -291,8 +296,8 @@ describe('inked fraction (j): relabeling any subset leaves every Breakdown leaf 
       for (const id of [UPPER_Y, LENGTH, 'frame.midpoint.projPerp']) {
         const m = carrierFor(id, carriers(config)).measurement;
         const ik = config.bonuses.inkedFraction;
-        const a = pv.inkedFraction(m, ik.inkWidth, ik.samples, config.bonuses.coincidence.thetaInk, config.eps.length, config.eps.absSmooth)!;
-        const b = px.inkedFraction(m, ik.inkWidth, ik.samples, config.bonuses.coincidence.thetaInk, config.eps.length, config.eps.absSmooth)!;
+        const a = pv.inkedFraction(m, ik.inkWidth, ik.samples, inkGateOf(config), config.eps.length, config.eps.absSmooth)!;
+        const b = px.inkedFraction(m, ik.inkWidth, ik.samples, inkGateOf(config), config.eps.length, config.eps.absSmooth)!;
         expect(a.data, id).toBeCloseTo(b, 12);
       }
     }

@@ -246,7 +246,7 @@ const BORROW: Record<string, string> = {
   agreeFaithfulGate: 'agreement',
   agreeInkTol: 'agreementKind',
   minInkLength: 'agreementKind',
-  visibleMarkLength: 'agreementKind',
+  inkWholeFigure: 'agreementKind',
   rulerInkWidth: 'visibleRuler',
   rulerFaithfulGate: 'visibleRuler',
   constantBaseline: 'meaninglessVariation',

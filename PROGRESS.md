@@ -13,27 +13,26 @@ CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the buil
 ### ✅ WORKBENCH step 14: the agreement bonus stops docking short bars (2026-12-15)
 After step 13, swapped-bar systems led bars by +0.03, entirely through the agreement bonus: its
 per-item ink gate ‖disp‖²/(‖disp‖²+θ_ink²), θ_ink = 5, docked a bar chart's SHORT bars (small
-values) while swapped bars' lengths are evenly spaced order levels. A single 1-unit pass/fail gate
-fixed that but re-opened the near-collapse trick (dots with 3-unit whisker ticks: agreement 0.011 →
-0.198, total 1.67 vs the page golden's 1.73) — caught by strongCoincidence's NEAR-collapse test.
-- The principled split (`pathCache.gateFor`, `paths.isExtent`, config `bonuses.coincidence.markTheta`
-  = 1 / `markSharpness` = 4): two POINT readings, or two EXTENTS, of one segment differ by at most
-  its length, so shortness fakes their agreement — they keep the θ_ink = 5 gate. A MIXED pair (point
-  vs extent: upper y ≡ length) is not bounded by the length (a short floating bar fails it), so it
-  needs only a visible mark. The inked-fraction bonus uses the mark gate too. Scoring option
-  "Shortest mark that counts as ink" (the old "Shortest segment…" now names the same-kind gate).
-- Off-switch: `fixtures.gradedObjective` (salience k = 1, markTheta = thetaInk, k = 1) is the
-  pre-threshold objective; the pin files run on it and still reproduce their pins bit for bit.
-  inkMark.test.ts: classification, the whisker trick stays dead (0.011), tiny grounded bars keep
-  ≈ full mixed-pair ink, floating bars cannot buy upper y ≡ length, dots stay exactly 0.
-- Re-derived: golden sales-triple overlaps (mixed pairs vs the mark ceiling 0.958), mid-anchor pun
-  overlap (0.09 → 0.235 on its short bars; relation coincidence 0.1214 → 0.1219), ink pull profile,
-  L-BFGS ‖∇‖∞ bound (n0/3), mid-anchor margin (+0.048).
-- Rebuilt bundle (943 systems). Default: Bar chart #1 (1.788), tied (≈) with the database's own bar
-  charts (1.787, 1.785) and the swapped-bar systems (1.785). With the last two penalties at 2 the #1
-  system is a vertical bar chart in 28/36 variants — the DATABASE's own (grounded, order on x by
-  near distance); the built-in is usually #2, 0.03–0.04 behind, through the meaningless-variation
-  penalty (0.270 vs 0.228 at strength 2: a layout effect, within the user's stated exception).
+values) while swapped bars' lengths are evenly spaced order levels. User: "It seems weird to
+penalize shortness … a data set with a bunch of low values would lead to a low score?"
+- Tried and dropped: a single 1-unit gate (re-opened the whisker-dot trick: 0.011 → 0.198) and a
+  point/extent split (worked, but still docked short bars in same-kind pairs).
+- Shipped (config `bonuses.coincidence.inkScope` = 'figure', `inkSharpness` = 4, `eps.inkWeight`;
+  `paths.inkGateOf` / `inkWeights`; CONCEPT "Ink is judged across the whole figure"): the figure
+  gate G = ρ⁴/(1+ρ⁴), ρ = mean‖disp‖²/θ_ink², and the ink-WEIGHTED overlap G·Σ ov_i·w_i/(Σ w_i+ε),
+  w_i the item's graded extent. Short bars weigh little as evidence but never lower the score.
+  The inked fraction uses G. Scoring option "Judge ink across the whole figure" (advanced).
+- Off-switch: `fixtures.gradedObjective` (salience k = 1, inkScope 'item', inkSharpness 1) is the
+  pre-threshold objective; the pin files run on it and reproduce their pins bit for bit.
+  inkMark.test.ts: a low-value data set earns the same agreement as an even one (0.233 vs 0.238;
+  0.018 bar by bar), the shortest bar counts in full, whisker dots ≈ 0 (0.0003), long ticks added
+  to open the gate stay ≥ 0.28 below the golden, floating bars cannot buy upper y ≡ length, dots
+  exactly 0.
+- Re-derived: golden sales triple ≈ 1 (was the 0.773 mean gate), inked-fraction pins (0.792 → 1),
+  spoke |run| chord 0.22 → 0.29, mid-anchor relation coincidence (its honest |rise| ≡ length is
+  paid in full: 0.446 vs golden 0.585), L-BFGS bound at 600 iterations (n0/11.7), mid-anchor
+  margin +0.025.
+- REBUILD_RESULTS_PLACEHOLDER
 
 ### ✅ WORKBENCH step 13: visibility as a pass/fail threshold; ± and near-ties (2026-12-13)
 User: the database's generated bar chart (#7) and the built-in one (#1) should score the same — "a

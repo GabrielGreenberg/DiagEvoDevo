@@ -1,22 +1,25 @@
-// src/core/inkMark.test.ts — the visible-mark ink gate (2026-12-15).
+// src/core/inkMark.test.ts — the figure-wide ink gate (2026-12-15).
 //
-// The agreement bonus pays a pair of readings that give the same numbers along the same drawn
-// ink, item by item, weighted by an ink gate. Two kinds of pair need different gates:
-//   • two POINT readings (top y vs bottom y, left x vs right x) or two EXTENTS (length vs |rise|)
-//     of one segment differ by at most its length, so a short segment makes them agree for free —
-//     they keep the σ-scale θ_ink gate (the whisker-dot collapse stays dead);
-//   • a MIXED pair, a point reading vs an extent (upper y ≡ length), is not bounded by the length —
-//     a short floating bar fails it — so it needs only a VISIBLE MARK (markTheta, markSharpness).
-// These tests try to break: the classification, the whisker trick, short bars' full credit, the
-// floating-bar refusal, the exact-zero dot collapse, and the off-switch.
+// The agreement bonus pays a pair of readings that give the same numbers along the same drawn ink,
+// and the inked-fraction bonus pays a measurement path the figure draws. Both weight item i by an
+// ink gate, so that a figure of points (whose readings all coincide for free) earns nothing.
+// Judged bar by bar, that gate docked a bar chart for its SMALL VALUES: short bars counted as
+// little ink. Judged across the whole figure (config bonuses.coincidence.inkScope = 'figure'),
+// every item gets G = ρᵏ/(1+ρᵏ), ρ = mean_i‖disp_i‖²/θ_ink² — once the figure as a whole lays
+// down real lines, every segment counts in full, however short.
+//
+// These tests try to break it: short bars among tall ones, a data set of mostly low values, the
+// whisker-dot trick (every segment short), whisker dots with a long tick added to buy the gate,
+// the floating-bar refusal, the exact-zero dot collapse, the Value/Exact twins and the off-switch.
 
 import { describe, it, expect } from 'vitest';
 import { config, N_ITEMS, type Config } from '../config';
 import { scoreExact } from './score';
 import { PathCacheExact } from './pathCache';
 import { frameFromConfig, pageFromConfig } from './frame';
-import { carriers, carrierFor, allCarriers } from './measurements/registry';
-import { isExtent, markGateOf } from './measurements/paths';
+import { carriers, carrierFor } from './measurements/registry';
+import { inkGateOf, MeasurementPathsExact } from './measurements/paths';
+import { labelFor, type DataSet } from './data';
 import { wellSeparatedData, valueScale, dotCollapseChart, gradedObjective, goldenBarChart } from './fixtures';
 import type { Figure } from './figure';
 
@@ -27,74 +30,121 @@ const RISE = 'page.displacement.projPerp';
 const UPPER_Y = 'frame.hi.projPerp';
 const LOWER_Y = 'frame.lo.projPerp';
 const MID_Y = 'frame.midpoint.projPerp';
+const ITEM: Config = { ...config, bonuses: { ...config.bonuses, coincidence: { ...config.bonuses.coincidence, inkScope: 'item' } } };
+
 const build = (fill: (i: number) => [number, number, number, number]): Figure => {
   const f = new Float64Array(N_ITEMS * 4);
   for (let i = 0; i < N_ITEMS; i++) f.set(fill(i), 4 * i);
   return f;
 };
+const gateOf = (f: Figure, cfg: Config = config): Float64Array =>
+  new MeasurementPathsExact(f, frameFromConfig(cfg), pageFromConfig(cfg)).inkGate(inkGateOf(cfg));
 const ov = (f: Figure, a: string, b: string, cfg: Config = config): number => {
   const all = carriers(cfg);
   return new PathCacheExact(f, frameFromConfig(cfg), pageFromConfig(cfg), cfg).overlap(carrierFor(a, all), carrierFor(b, all))!;
 };
-const coin = (f: Figure, cfg: Config = config): number => scoreExact(f, data, cfg).bonuses.coincidence;
-
-describe('visible-mark ink gate: which pairs it covers', () => {
-  it('extents are exactly the displacement readings; every other linear reading is a point reading', () => {
-    for (const c of allCarriers(config)) {
-      if (c.unitClass !== 'length') continue;
-      expect(isExtent(c.measurement), c.id).toBe(c.measurement.part === 'displacement');
-    }
-    expect(isExtent(carrierFor(LENGTH, allCarriers(config)).measurement)).toBe(true);
-    expect(isExtent(carrierFor(UPPER_Y, allCarriers(config)).measurement)).toBe(false);
+const coin = (f: Figure, d: DataSet = data, cfg: Config = config): number => scoreExact(f, d, cfg).bonuses.coincidence;
+const dataOf = (values: number[]): DataSet => ({
+  labels: Array.from({ length: N_ITEMS }, (_, i) => labelFor(i)),
+  values: Float64Array.from(values),
+  seed: -1,
+});
+/** Whisker dots: a short vertical tick of height h at each data point. */
+const whiskers = (h: number, long: number[] = [], longH = 40): Figure =>
+  build((i) => {
+    const x = 5 + 10 * i;
+    const y = K * data.values[i]!;
+    return [x, y, x, y + (long.includes(i) ? longH : h)];
   });
-  it('defaults: a 1-unit mark at the half point, sharp (k = 4); θ_ink keeps the σ-scale 5', () => {
-    expect(markGateOf(config)).toEqual({ theta: 1, k: 4 });
-    expect(config.bonuses.coincidence.thetaInk).toBe(5);
+
+describe('figure-wide ink gate: shape', () => {
+  it('defaults: θ_ink 5, pass/fail (k = 4), judged across the figure; old configs get the defaults', () => {
+    expect(inkGateOf(config)).toEqual({ theta: 5, k: 4, scope: 'figure' });
     const old = { ...config, bonuses: { ...config.bonuses, coincidence: { ...config.bonuses.coincidence } } } as Config;
-    delete (old.bonuses.coincidence as Partial<Config['bonuses']['coincidence']>).markTheta;
-    expect(markGateOf(old).theta).toBe(1); // a config without the field gets the default
+    const c = old.bonuses.coincidence as Partial<Config['bonuses']['coincidence']>;
+    delete c.inkScope;
+    delete c.inkSharpness;
+    expect(inkGateOf(old)).toEqual({ theta: 5, k: 4, scope: 'figure' });
+  });
+
+  it('every item gets the SAME gate, equal to ρ⁴/(1+ρ⁴) of the mean squared extent', () => {
+    const f = goldenBarChart(data, { k: K });
+    const g = gateOf(f);
+    let m = 0;
+    for (let i = 0; i < N_ITEMS; i++) m += (K * data.values[i]!) ** 2;
+    const rho = m / N_ITEMS / 25;
+    for (let i = 0; i < N_ITEMS; i++) expect(g[i]).toBe(g[0]);
+    expect(g[0]).toBeCloseTo(rho ** 4 / (1 + rho ** 4), 14);
+  });
+
+  it('scope "item" with k = 1 is the pre-2026-12-15 gate ‖d‖²/(‖d‖²+θ²), bit for bit', () => {
+    const f = goldenBarChart(data, { k: K });
+    const g = gateOf(f, gradedObjective());
+    for (let i = 0; i < N_ITEMS; i++) {
+      const d2 = (K * data.values[i]!) ** 2;
+      expect(g[i]).toBe(d2 / (d2 + 25));
+    }
   });
 });
 
-describe('visible-mark ink gate: short bars count, shortness tricks do not', () => {
-  it('a grounded bar chart of tiny bars (2–3 units) keeps upper y ≡ length at ≈ full ink', () => {
-    const tiny = build((i) => [5 + 8 * i, 0, 5 + 8 * i, 2 + (i % 4) * 0.3]);
-    expect(ov(tiny, UPPER_Y, LENGTH)).toBeGreaterThan(0.95);
-    // the graded σ-scale gate docked them to a fraction
-    expect(ov(tiny, UPPER_Y, LENGTH, gradedObjective())).toBeLessThan(0.3);
-    // …while the point-vs-point and extent-vs-extent pairs on the same tiny bars stay gated
-    expect(ov(tiny, RISE, LENGTH)).toBeLessThan(0.3);
+describe('figure-wide ink gate: small values are not docked', () => {
+  it('the shortest bar (≈ 1 unit) counts in full beside the tall ones; bar by bar it barely counted', () => {
+    const f = goldenBarChart(data, { k: K }); // value 10 → 1 unit
+    expect(gateOf(f)[11]).toBeGreaterThan(0.999);
+    expect(gateOf(f, ITEM)[11]).toBeLessThan(0.01);
+    expect(gateOf(f, gradedObjective())[11]).toBeLessThan(0.05);
   });
 
-  it('the whisker trick stays dead: 3-unit ticks on dots earn ≈ no agreement (top ≡ bottom ≡ middle)', () => {
-    const whisker = build((i) => {
-      const x = 5 + 10 * i;
-      const y = K * data.values[i]!;
-      return [x, y, x, y + 3];
-    });
-    expect(ov(whisker, LOWER_Y, UPPER_Y)).toBeLessThan(0.3);
-    expect(ov(whisker, MID_Y, UPPER_Y)).toBeLessThan(0.3);
-    expect(coin(whisker)).toBeLessThan(0.02); // measured 0.0112 (0.198 if every pair used the mark gate)
+  it('a data set of mostly LOW values earns the same agreement as an evenly spread one', () => {
+    // eleven small values and one large: bar by bar, most of the bars would count as dots
+    const low = dataOf([4, 3, 5, 2, 6, 3, 4, 2, 5, 3, 100, 4]);
+    const even = dataOf([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 25, 45]);
+    const chart = (d: DataSet): Figure => goldenBarChart(d, { k: valueScale(d) });
+    const cLow = coin(chart(low), low);
+    const cEven = coin(chart(even), even);
+    expect(Math.abs(cLow - cEven)).toBeLessThan(0.02); // measured 0.233 vs 0.238
+    // bar by bar, the low data set lost most of it (measured 0.018: total 1.633 vs 1.847)
+    expect(coin(chart(low), low, ITEM)).toBeLessThan(cLow - 0.1);
+    // upper y ≡ length counts every bar
+    expect(ov(chart(low), UPPER_Y, LENGTH)).toBeGreaterThan(0.95);
+  });
+});
+
+describe('figure-wide ink gate: shortness tricks stay dead', () => {
+  it('whisker dots (every tick 3 units) earn ≈ no agreement: top ≡ bottom ≡ middle is free there', () => {
+    const w = whiskers(3);
+    expect(gateOf(w)[0]).toBeLessThan(0.02);
+    expect(ov(w, LOWER_Y, UPPER_Y)).toBeLessThan(0.02);
+    expect(ov(w, MID_Y, UPPER_Y)).toBeLessThan(0.02);
+    expect(coin(w)).toBeLessThan(0.005); // measured 0.0003
   });
 
-  it('a floating bar chart cannot buy upper y ≡ length with the mark gate: the numbers disagree', () => {
+  it('buying the gate with long ticks does not pay: whisker dots + long ticks stay far below the bars', () => {
+    const golden = scoreExact(goldenBarChart(data, { k: K }), data).total;
+    for (const long of [[0], [0, 6], [0, 3, 6, 9]]) {
+      const t = scoreExact(whiskers(3, long), data).total;
+      // measured: golden 1.825; one long tick 1.548, two 1.489, four 1.442 (none 1.476)
+      expect(t, `long ticks at ${long}`).toBeLessThan(golden - 0.2);
+    }
+  });
+
+  it('a floating bar chart cannot buy upper y ≡ length: the numbers disagree', () => {
     const floating = goldenBarChart(data, { k: K, spacing: 10, x0: 5, baseline: 40 });
     const b = scoreExact(floating, data);
     expect(b.bonuses.pairs.some((p) => (p.a === UPPER_Y && p.b === LENGTH) || (p.a === LENGTH && p.b === UPPER_Y))).toBe(false);
   });
 
-  it('a dot collapse is still EXACTLY zero under both gates (‖disp‖ = 0 ⇒ g = 0)', () => {
+  it('a dot collapse is EXACTLY zero (every ‖disp‖ = 0 ⇒ G = 0), under both scopes', () => {
     const dots = dotCollapseChart(data);
-    expect(ov(dots, UPPER_Y, LENGTH)).toBe(0);
-    expect(ov(dots, LOWER_Y, UPPER_Y)).toBe(0);
-    expect(coin(dots)).toBe(0);
+    for (const cfg of [config, ITEM]) {
+      for (let i = 0; i < N_ITEMS; i++) expect(gateOf(dots, cfg)[i]).toBe(0);
+      expect(ov(dots, UPPER_Y, LENGTH, cfg)).toBe(0);
+      expect(coin(dots, data, cfg)).toBe(0);
+    }
   });
 
-  it('off-switch: markTheta = θ_ink, markSharpness = 1 is the single-gate objective, bit for bit', () => {
-    const f = goldenBarChart(data, { k: K });
-    const single: Config = { ...config, bonuses: { ...config.bonuses, coincidence: { ...config.bonuses.coincidence, markTheta: 5, markSharpness: 1 } } };
-    const g = gradedObjective();
-    // the graded objective differs from `single` only by the visibility sharpness
-    expect(scoreExact(f, data, { ...single, salience: { ...single.salience, sharpness: 1 } }).total).toBe(scoreExact(f, data, g).total);
+  it('the honest |rise| ≡ length pair of tiny bars is not penalized by their shortness either', () => {
+    const tiny = build((i) => (i === 0 ? [5, 0, 5, 100] : [5 + 8 * i, 0, 5 + 8 * i, 2 + (i % 4) * 0.3]));
+    expect(ov(tiny, RISE, LENGTH)).toBeGreaterThan(0.95);
   });
 });
