@@ -10,6 +10,31 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 14: the agreement bonus stops docking short bars (2026-12-15)
+After step 13, swapped-bar systems led bars by +0.03, entirely through the agreement bonus: its
+per-item ink gate ‖disp‖²/(‖disp‖²+θ_ink²), θ_ink = 5, docked a bar chart's SHORT bars (small
+values) while swapped bars' lengths are evenly spaced order levels. A single 1-unit pass/fail gate
+fixed that but re-opened the near-collapse trick (dots with 3-unit whisker ticks: agreement 0.011 →
+0.198, total 1.67 vs the page golden's 1.73) — caught by strongCoincidence's NEAR-collapse test.
+- The principled split (`pathCache.gateFor`, `paths.isExtent`, config `bonuses.coincidence.markTheta`
+  = 1 / `markSharpness` = 4): two POINT readings, or two EXTENTS, of one segment differ by at most
+  its length, so shortness fakes their agreement — they keep the θ_ink = 5 gate. A MIXED pair (point
+  vs extent: upper y ≡ length) is not bounded by the length (a short floating bar fails it), so it
+  needs only a visible mark. The inked-fraction bonus uses the mark gate too. Scoring option
+  "Shortest mark that counts as ink" (the old "Shortest segment…" now names the same-kind gate).
+- Off-switch: `fixtures.gradedObjective` (salience k = 1, markTheta = thetaInk, k = 1) is the
+  pre-threshold objective; the pin files run on it and still reproduce their pins bit for bit.
+  inkMark.test.ts: classification, the whisker trick stays dead (0.011), tiny grounded bars keep
+  ≈ full mixed-pair ink, floating bars cannot buy upper y ≡ length, dots stay exactly 0.
+- Re-derived: golden sales-triple overlaps (mixed pairs vs the mark ceiling 0.958), mid-anchor pun
+  overlap (0.09 → 0.235 on its short bars; relation coincidence 0.1214 → 0.1219), ink pull profile,
+  L-BFGS ‖∇‖∞ bound (n0/3), mid-anchor margin (+0.048).
+- Rebuilt bundle (943 systems). Default: Bar chart #1 (1.788), tied (≈) with the database's own bar
+  charts (1.787, 1.785) and the swapped-bar systems (1.785). With the last two penalties at 2 the #1
+  system is a vertical bar chart in 28/36 variants — the DATABASE's own (grounded, order on x by
+  near distance); the built-in is usually #2, 0.03–0.04 behind, through the meaningless-variation
+  penalty (0.270 vs 0.228 at strength 2: a layout effect, within the user's stated exception).
+
 ### ✅ WORKBENCH step 13: visibility as a pass/fail threshold; ± and near-ties (2026-12-13)
 User: the database's generated bar chart (#7) and the built-in one (#1) should score the same — "a
 red flag the score isn't designed correctly". Cause: the graded salience gate V/(V+θ²) kept paying for

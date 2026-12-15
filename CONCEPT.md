@@ -593,6 +593,21 @@ strongOverlap(m₁,m₂) = mean_i( ov_i · g_i )
 pair(m₁,m₂) = eq(c₁,c₂) · strongOverlap(m₁,m₂) · q₁ᵖ · q₂ᵖ                 (strong mode)
 ```
 
+**Which ink gate a pair uses** (2026-12-15; config `bonuses.coincidence.markTheta`,
+`markSharpness`). Shortness can fake an agreement only between readings the segment's
+length bounds: two *point* readings (projections or distances of points of one segment —
+top y vs bottom y, left x vs right x) or two *extents* (length vs |rise|) differ by at most
+‖disp_i‖, so on a segment shorter than σ_eq they agree for free. Those pairs keep g_i above,
+at θ_ink = 5 (the σ-scale). A **mixed** pair — a point reading vs an extent, `upper y ≡
+length` — is not so bounded (a short *floating* bar fails it), so it needs only a visible
+mark: g_i = ρᵏ/(1+ρᵏ), ρ = ‖disp_i‖²/markTheta², markTheta = 1, k = 4 — the same pass/fail
+stance as the salience gate (§6). The inked-fraction bonus (§ below: is the measurement
+path drawn?) uses the mark gate too. Why: with one σ-scale gate, a bar chart's short bars —
+its small values — lost agreement credit for drawing small numbers small, and swapped bars
+(lengths = evenly spaced order levels) beat bars on that alone (+0.06). Under the split the
+whisker trick (dots with 3-unit ticks: top ≡ bottom ≡ middle) still earns ≈ 0 (0.011); a
+single 1-unit gate for every pair would have paid it 0.20.
+
 **Strong = weak × alignment × ink.** The ink gate is the collapse killer: a segment shrunk
 to a point has every point-reading path trivially coincident, and g = 0 refuses all of it —
 identity must be witnessed by visible extent. What it fixes, executed (2026-07-03, under
