@@ -21,7 +21,7 @@ import type { Figure } from '../figure';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { carriers, type Carrier } from '../measurements/registry';
 import type { RungName } from '../fidelity/rungs';
-import { scoreExact, type Breakdown, type CarrierScore } from '../score';
+import { scoreExact, sharpnessOf, type Breakdown, type CarrierScore } from '../score';
 import { orderVector } from '../data';
 import type { ConstantReading, Correspondence, ReadingScale, RelationKey } from './system';
 import { sigmaEqFor } from '../bonuses/coincidence';
@@ -149,9 +149,19 @@ function groupIdentities(
   return groups;
 }
 
+/** The visibility-gate sharpness roles are read at (config systems.readSharpness; default 1). */
+export const readSharpness = (cfg: Config): number => cfg.systems.readSharpness ?? 1;
+/** cfg with the score's gate set to the reading sharpness. */
+export const readCfg = (cfg: Config): Config => ({ ...cfg, salience: { ...cfg.salience, sharpness: readSharpness(cfg) } });
+
 export function extractParts(figure: Figure, data: DataSet, cfg: Config): ExtractedParts {
   const t = cfg.systems;
   const breakdown = scoreExact(figure, data, cfg);
+  // Roles are READ on the graded visibility gate (config systems.readSharpness), not the score's
+  // pass/fail one: carryQ / quietSalience are calibrated there, and a saturated gate lets readings
+  // that agree with the data only by accident on this one dataset (a fan's horizontal run, a bar's
+  // midpoint distance) cross carryQ and enter the system as false correspondences.
+  const read = readSharpness(cfg) === sharpnessOf(cfg) ? breakdown : scoreExact(figure, data, readCfg(cfg));
   const all = carriers(cfg);
   const byId = new Map(all.map((c) => [c.id, c]));
   const frame = frameFromConfig(cfg);
@@ -159,11 +169,11 @@ export function extractParts(figure: Figure, data: DataSet, cfg: Config): Extrac
   const vec = new Map(all.map((c) => [c.id, c.measurement.extract(figure, frame, page)]));
 
   const salience = new Map<string, number>();
-  for (const rel of breakdown.relations) for (const m of rel.carriers) salience.set(m.id, m.salience);
+  for (const rel of read.relations) for (const m of rel.carriers) salience.set(m.id, m.salience);
 
   const carrying = new Set<string>();
   const correspondences: Correspondence[] = [];
-  for (const rel of breakdown.relations) {
+  for (const rel of read.relations) {
     // already sorted by q, best first. A relation's LEAD reading counts as carrying down to leadQ:
     // zeroing out readings that contribute only slightly must never zero out the encoding itself
     // (a jittered dot plot's height ↔ value can sit below carryQ while still being what carries).

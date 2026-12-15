@@ -74,12 +74,15 @@ describe('gallery: claims and diagnosis', () => {
   });
 
   it('a tuning diagnosis is exact: its weights make the claim hold', () => {
+    // Run on the GRADED visibility gate (salience.sharpness = 1), where the centered-bars claim
+    // still fails and needs tuning; under the default threshold every tuning case already holds.
+    const cfg = { ...config, salience: { ...config.salience, sharpness: 1 } };
     let tuned = 0;
     for (const e of entries as GalleryEntry[]) {
-      const v = evaluateEntry(e, config, bounds);
+      const v = evaluateEntry({ ...e, status: 'known-violation' }, cfg, bounds);
       if (v.diagnosis.kind !== 'tuning') continue;
       tuned++;
-      const again = evaluateEntry(e, withLinearWeights(config, v.diagnosis.weights));
+      const again = evaluateEntry(e, withLinearWeights(cfg, v.diagnosis.weights));
       // margin 0 learning: the claim holds at the boundary, up to the solver's slack
       expect(again.holds || Math.abs(again.gap) < 1e-4).toBe(true);
     }

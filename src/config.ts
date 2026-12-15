@@ -312,6 +312,13 @@ export const config = {
     // bearing simply carries no weight, smoothly. Angle-carrier salience additionally scales by
     // the mean visibility (all-invisible ⇒ s → 0), the collapse-killer semantics of θ_ink.
     thetaBearing: 5,
+    // SHARPNESS k of the gate, s = ρᵏ/(1+ρᵏ), ρ = Var/θ² (2026-12-13, Gabriel chose "make
+    // visibility a pass/fail threshold"). θ stays the just-legible point (s = ½), but a larger k
+    // saturates: once a reading is clearly visible it counts fully, so how much page a layout
+    // happens to use (bars drawn to 95 vs 80) no longer changes the score. k = 1 is the original
+    // graded gate V/(V+θ²), which kept rewarding spread far past legibility. Measured on the
+    // database: the built-in vs generated bar chart gap is 0.074 at k = 1, 0.035 at 2, 0.003 at 4.
+    sharpness: 4,
   },
 
   // ── Angle readings live on a circle (2026-12-13, core/fidelity/circular.ts) ──
@@ -677,6 +684,11 @@ export const config = {
     leadQ: 0.3, // …and a relation's BEST reading carries down to this (the encoding is never zeroed with the noise)
     strengthF: 0.9, // a ladder rung counts as passed when its fidelity f ≥ this
     quietSalience: 0.1, // a non-carrying reading is CONSTANT when its salience ≤ this (else free)
+    // The visibility-gate sharpness the roles above are READ at (extract.ts). 1 = the graded gate
+    // V/(V+θ²) that carryQ and quietSalience were calibrated on; the SCORE's gate is
+    // salience.sharpness. Kept apart (2026-12-13) because a saturated gate let accidental,
+    // one-dataset agreements (a fan's horizontal run) cross carryQ as false correspondences.
+    readSharpness: 1,
     // Identity grouping tolerance (RMS difference) — reuses the agreement bonus's "same number"
     // tolerances (bonuses.coincidence.sigmaEqLen / sigmaEqAngle) so the two notions of
     // "returns the same numbers" can never drift apart.

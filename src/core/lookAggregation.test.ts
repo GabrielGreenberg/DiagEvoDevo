@@ -22,7 +22,13 @@
 import { describe, it, expect } from 'vitest';
 import { val, type Value } from './autograd/engine';
 import { gradcheckBuild } from './autograd/gradcheck';
-import { config, type Config } from '../config';
+import { config as shipped, type Config } from '../config';
+
+// 2026-12-13 (visibility threshold): this file certifies the LOOK machinery against pins taken on
+// the graded visibility gate, so it runs the whole objective at salience.sharpness = 1 — that k = 1
+// reproduces these pins bit for bit is itself the threshold's off-switch proof. The gate's own
+// shape, and what the default k changes (salienceGate.test.ts), are tested there.
+const config: Config = { ...shipped, salience: { ...shipped.salience, sharpness: 1 } };
 import { cloneFigure, seedToFigure, type Figure } from './figure';
 import { scoreExact, scoreValue, carriersFor, type Breakdown } from './score';
 import { gradScore } from './gradient';
@@ -206,14 +212,14 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
 
   it('exact-path totals Object.is the pre-build pins (default cfg AND explicit-default knobs)', () => {
     for (const [name, f, exact] of PRE_BUILD) {
-      expect(Object.is(scoreExact(f, data).total, exact), `${name} default`).toBe(true);
+      expect(Object.is(scoreExact(f, data, config).total, exact), `${name} default`).toBe(true);
       expect(Object.is(scoreExact(f, data, EXPLICIT_DEFAULTS).total, exact), `${name} explicit`).toBe(true);
     }
   });
 
   it('Value-path totals Object.is the pre-build pins; tape node count EQUALS the pre-build count', () => {
     for (const [name, f, , value] of PRE_BUILD) {
-      const sv = scoreValue(leavesOf(f), data);
+      const sv = scoreValue(leavesOf(f), data, config);
       expect(Object.is(sv.total.data, value), `${name} value total`).toBe(true);
       expect(countNodes(sv.total), `${name} nodes`).toBe(nodesFor(f));
       const svE = scoreValue(leavesOf(f), data, EXPLICIT_DEFAULTS);
@@ -226,12 +232,12 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
   it('gradScore: elementwise Object.is between default cfg and explicit-default knobs; pageGolden grads reproduce the pre-build vector', { timeout: 60000 }, () => {
     // Pre-build 48-leaf gradient of pageGolden(+1) — scratch/repin_look.ts §1 (commit 6b8149a).
     const PRE_GRAD = [-0.0001248725786009404, -0.00015705124467510736, -0.00015178458804166196, 0.00004397039764778665, 0.000039339500486858876, -0.0019934054548541302, 0.000040884000808510916, 0.0018228365552460707, 0.000029220997592051577, -0.0003759546912458792, -0.0000359403198532868, 0.0008976021502364782, 0.000013764779833288913, -0.000373196626786765, 0.000011052864077862676, 0.00040977429223917775, 0.0000048458746267706515, -0.0001799620316330664, -0.000026298956139110904, 0.0005276111527417746, 0.00006532428158150413, -0.0009479237556001958, 0.00006697680225786371, 0.0006400350765942699, 0.00009130078043151624, -0.0004978142688571307, 0.000006367019964678662, 0.0012016036054331486, 0.00002804781002720548, -0.00010275211280718117, 3.373252329931726e-7, 0.00035942593612961634, 0.00004206519860731191, -0.00008937760357674789, 0.00003959561248949477, 0.00025508137091212154, -0.0000033885327041715478, -0.0009677715769839287, -0.00002747213770978773, 0.0009847193234776982, 0.000014345892500020502, -0.0003222613716045548, 0.00002208616139300209, 0.0006334224310021295, 0.00014647564673676426, -0.000037794747923507494, 0.00014622111313274038, -0.006444298282043008];
-    const gp = gradScore(pageGoldenBarChart(data, config, 1), data).grad;
+    const gp = gradScore(pageGoldenBarChart(data, config, 1), data, config).grad;
     for (let i = 0; i < 48; i++) {
       expect(Object.is(gp[i], PRE_GRAD[i]), `pageGolden pre-build grad leaf ${i}`).toBe(true);
     }
     for (const [name, f] of PRE_BUILD) {
-      const g1 = gradScore(f, data).grad;
+      const g1 = gradScore(f, data, config).grad;
       const g2 = gradScore(f, data, EXPLICIT_DEFAULTS).grad;
       for (let i = 0; i < 48; i++) {
         expect(Object.is(g1[i], g2[i]), `${name} grad leaf ${i}`).toBe(true);
@@ -242,7 +248,7 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
   it('Breakdown leaf walk: zero diffs between default cfg and explicit-default knobs, and NO look-mode leaves at defaults', () => {
     const fails: string[] = [];
     for (const [name, f] of PRE_BUILD) {
-      const base = breakdownLeaves(scoreExact(f, data));
+      const base = breakdownLeaves(scoreExact(f, data, config));
       fails.push(...diffLeaves(name, base, breakdownLeaves(scoreExact(f, data, EXPLICIT_DEFAULTS))));
       // structural absence: the certified Breakdown shape carries no look-mode leaves
       expect(base.some(([p]) => p.includes('lookWeight') || p.includes('effectiveLooks') || p.startsWith('bonus.ink')), name).toBe(false);
@@ -257,7 +263,7 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
     // THIS is why bit-equality is claimed ONLY for the structural 'carriers' branch: the looks
     // formula composes from wmean (the eqGaussN house rule — shared guard by construction), and
     // the guard is a different function from lseMean's plain /n even at identity weights.
-    const bC = scoreExact(dotCollapse, data);
+    const bC = scoreExact(dotCollapse, data, config);
     const bL = scoreExact(dotCollapse, data, LOOKS);
     for (const key of ['sales', 'order'] as const) {
       const d = Math.abs(relOf(bL, key).aggregated - relOf(bC, key).aggregated);
@@ -292,7 +298,7 @@ describe('look aggregation §6.2: residue bounds — the collapse recovers the d
     // context: the FULL-relation collapse (0.0492) is smaller than the triple's saving because
     // collapsing the LOW-q verticality cluster raises the mean-form aggregate — both effects are
     // the intended semantics; the double-count itself is gone (the isolated number above).
-    const flatAgg = relOf(scoreExact(pageGoldenBarChart(data, config, 1), data), 'sales').aggregated;
+    const flatAgg = relOf(scoreExact(pageGoldenBarChart(data, config, 1), data, config), 'sales').aggregated;
     expect(flatAgg).toBe(0.7250402079275642); // = the probe's flatAggregate, bit-for-bit
   });
 
@@ -391,8 +397,8 @@ describe('look aggregation §6.4: redundancy is never punished', () => {
     expect(dupL.total).toBeGreaterThan(ctlL.total);
     expect(dupL.total - ctlL.total).toBeGreaterThan(0.17);
     expect(relOf(dupL, 'order').aggregated).toBeGreaterThan(relOf(ctlL, 'order').aggregated);
-    const dupC = scoreExact(xyOrderBars(), data);
-    const ctlC = scoreExact(xyOrderBarsControl(), data);
+    const dupC = scoreExact(xyOrderBars(), data, config);
+    const ctlC = scoreExact(xyOrderBarsControl(), data, config);
     expect(dupC.total).toBeGreaterThan(ctlC.total);
   });
 
@@ -420,7 +426,7 @@ describe('look aggregation §6.4: redundancy is never punished', () => {
 describe('look aggregation §6.5: the calibration table', () => {
   // pins recomputed by scratch/repin_look.ts §2 (never guessed)
   const bGoldenL = scoreExact(golden, data, LOOKS);
-  const bGoldenC = scoreExact(golden, data);
+  const bGoldenC = scoreExact(golden, data, config);
   const bFloatL = scoreExact(floating, data, LOOKS);
   const bDotL = scoreExact(dotCollapse, data, LOOKS);
   const bMidL = scoreExact(midAnchor, data, LOOKS);
@@ -440,7 +446,7 @@ describe('look aggregation §6.5: the calibration table', () => {
     expect(cSum).toBeLessThan(1.15);
     // the equality earns ONCE, via the fusion term — which the unit toggle must not move:
     for (const [name, f] of [['golden', golden], ['floating', floating], ['midAnchor', midAnchor], ['spoke', spoke]] as [string, Figure][]) {
-      const cC = scoreExact(f, data).bonuses.coincidence;
+      const cC = scoreExact(f, data, config).bonuses.coincidence;
       const cL = scoreExact(f, data, LOOKS).bonuses.coincidence;
       expect(Object.is(cC, cL), `${name} coincidence bit-equal across unit`).toBe(true);
     }
@@ -543,7 +549,7 @@ describe('look aggregation: gradcheck and tape budget', () => {
     // measured 2026-07-20 (scratch/repin_look.ts §2): strong 65965 → looks 66191, ×1.0034 — the
     // overlaps were ALREADY on the strong tape (one per unordered pair per eval, shared cache);
     // looks adds only the c_i arithmetic and the weighted aggregate.
-    const nStrong = countNodes(scoreValue(leavesOf(golden), data).total);
+    const nStrong = countNodes(scoreValue(leavesOf(golden), data, config).total);
     const nLooks = countNodes(scoreValue(leavesOf(golden), data, LOOKS).total);
     console.log(`[look aggregation] tape nodes: strong=${nStrong} looks=${nLooks} (×${(nLooks / nStrong).toFixed(4)})`);
     expect(nLooks).toBeGreaterThan(nStrong); // the weights ARE on the tape (differentiable pull)

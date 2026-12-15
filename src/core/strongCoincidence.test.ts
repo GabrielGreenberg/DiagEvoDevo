@@ -393,7 +393,11 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
     // ruler is different ink away from the axis foot) survives only as an ink-gated tail:
     expect(ovOf(golden, LEFT_X, FR_NEAR_DIST)).toBeLessThan(0.15); // measured 0.1150
     const tail = pairOf(b, 'order', MID_X, FR_NEAR_DIST);
-    expect(tail === undefined || tail.contribution < 0.1).toBe(true);
+    // RE-DERIVED 2026-12-13 (visibility threshold): both carriers are now fully salient, so the
+    // tail is paid up to its ink overlap (measured 0.1143 vs ov 0.1150; 0.0827 on the graded gate)
+    // — still capped by the ink, and a sixth of the verticality pairs (≥ 0.71).
+    expect(tail === undefined || tail.contribution < 0.15).toBe(true);
+    expect(tail === undefined || tail.contribution <= ovOf(golden, MID_X, FR_NEAR_DIST) + 1e-12).toBe(true);
   });
 
   it('discrimination the weak mode PROVABLY lacks on the mid-anchor trap; strong separates everything', () => {
@@ -548,12 +552,15 @@ describe('strong coincidence: mode "weak" (explicit) and weight 0 are bit-exact'
     // RE-PINNED 2026-12-13 (angles.unwrapAtGap): the three random figures each have an angle
     // carrier straddling the ±π cut, whose salience is now read from its widest gap; the golden
     // never straddles (unchanged). Old values reproduce at unwrapAtGap = false (circular.test.ts).
-    expect(scoreExact(golden, data, WEAK).total).toBe(1.5787770965773167);
-    expect(scoreExact(golden, data, WEAK).bonuses.coincidence).toBe(0.14659009555666086);
-    expect(scoreValue(leavesOf(golden), data, WEAK).total.data).toBe(1.5340843628773770);
-    expect(scoreExact(seedToFigure(3), data, WEAK).total).toBe(0.10969366840314504);
-    expect(scoreExact(seedToFigure(7), data, WEAK).total).toBe(0.08373127643706012);
-    expect(scoreExact(seedToFigure(42), data, WEAK).total).toBe(0.20128601692448317);
+    // 2026-12-13 (visibility threshold): the pins are of the GRADED gate (salience.sharpness = 1),
+    // which must keep reproducing them bit for bit; the default k moves them (salienceGate.test.ts).
+    const W1: Config = { ...WEAK, salience: { ...WEAK.salience, sharpness: 1 } };
+    expect(scoreExact(golden, data, W1).total).toBe(1.5787770965773167);
+    expect(scoreExact(golden, data, W1).bonuses.coincidence).toBe(0.14659009555666086);
+    expect(scoreValue(leavesOf(golden), data, W1).total.data).toBe(1.5340843628773770);
+    expect(scoreExact(seedToFigure(3), data, W1).total).toBe(0.10969366840314504);
+    expect(scoreExact(seedToFigure(7), data, W1).total).toBe(0.08373127643706012);
+    expect(scoreExact(seedToFigure(42), data, W1).total).toBe(0.20128601692448317);
   });
 
   it('weak mode records NO overlap fields; strong mode records them on path pairs only, ∈ [0,1]', () => {

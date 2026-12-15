@@ -2,7 +2,7 @@
  {
   "id": "gallery-mxb2rk00-z0tr0",
   "name": "Bars spread across the page",
-  "note": "The same bar chart as the reference, but spread across the whole page width instead of squeezed between the origin and the right edge. A reader would order and compare them just as easily, yet it scores higher: the visibility gate seems to reward spread for its own sake. (Proposed by Claude, 2026-12-04.)",
+  "note": "The same bar chart as the reference, but spread across the whole page width instead of squeezed between the origin and the right edge. A reader would order and compare them just as easily, yet it scores higher: the visibility gate seems to reward spread for its own sake. (Proposed by Claude, 2026-12-04.) Update 2026-12-13: with visibility as a pass/fail threshold the spread no longer pays, and the claim now fails the other way: the spread bars score about 0.09 LOWER, because bars on both sides of the origin lose the distance-from-origin readings that also carry order in the reference.",
   "figure": [
    -92,
    0,
@@ -62,7 +62,7 @@
  {
   "id": "gallery-mxb2rk01-xxiji",
   "name": "Centered horizontal bars",
-  "note": "Found by the enumeration: horizontal bars centered on a common vertical line, so each value is read as a length with no shared baseline. Comparing lengths without a common baseline is harder than comparing positions on one scale, so bars should win; under Default this figure outscores them. (Proposed by Claude, 2026-12-05.)",
+  "note": "Found by the enumeration: horizontal bars centered on a common vertical line, so each value is read as a length with no shared baseline. Comparing lengths without a common baseline is harder than comparing positions on one scale, so bars should win; under Default this figure outscores them. (Proposed by Claude, 2026-12-05.) Holds since visibility became a pass/fail threshold (2026-12-13): bars now win by about 0.03.",
   "figure": [
    -14.4679,
    0.0577,
@@ -116,7 +116,7 @@
   "dataSeed": 1,
   "claim": "below",
   "reference": "bars",
-  "status": "known-violation",
+  "status": "holds",
   "createdAt": 1796515200001
  },
  {

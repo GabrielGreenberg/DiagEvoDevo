@@ -1414,14 +1414,18 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     (mine.querySelector('.galremove') as HTMLButtonElement).click();
     expect(root.querySelectorAll('.galcard').length).toBe(repoCards);
     expect(JSON.parse(localStorage.getItem('diagram-evolver:gallery')!)).toHaveLength(0);
-    // re-judged under another setup: the fan holds under Default and fails under Neutral
-    const fails = (): number => root.querySelectorAll('.galcard.galbad').length;
+    // re-judged under another setup: the fan holds under Default and fails under Neutral (and,
+    // since the visibility threshold, the spread bars fail under Default and hold under Neutral)
+    const fails = (): string[] => [...root.querySelectorAll<HTMLElement>('.galcard.galbad')].map((c) => c.dataset.id!).sort();
+    const fan = REPO_GALLERY.find((e) => e.name.startsWith('Fan'))!.id;
     const before = fails();
+    expect(before).not.toContain(fan);
     tabBtn(root, 'sandbox').click();
     q<HTMLButtonElement>(root, '[data-preset="neutral"]').click();
     tabBtn(root, 'gallery').click();
     expect(root.querySelectorAll('.galcard').length).toBe(repoCards);
-    expect(fails()).toBe(before + 1);
+    expect(fails()).toContain(fan);
+    expect(fails()).not.toEqual(before);
     root.remove();
   });
 });

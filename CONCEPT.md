@@ -360,6 +360,23 @@ stamp routes those knobs, and it also gates the coincidence pair domain (§7): a
 half-turn radians and bearing radians are not the same number in the same units, so
 eq-pairs require equal angle kind.
 
+**The gate is a threshold, not a reward for spread** (2026-12-13; config
+`salience.sharpness` = k, default 4):
+
+```
+s(c) = ρᵏ / (1 + ρᵏ),   ρ = Var(c) / θ²        (k = 1 is the original Var/(Var+θ²))
+```
+
+θ keeps its meaning — the just-legible spread, where s = ½ — but a larger k saturates: a
+reading three θ above the threshold counts > 0.999, one three θ below < 10⁻³. The graded k = 1
+gate kept paying for spread far past legibility (still −10% at 3θ), so how much page a layout
+happened to use (bars drawn to 95 vs 80 units) changed a system's score — the built-in and the
+database's generated bar chart differed by 0.074 for exactly that reason (0.003 at k = 4).
+Gabriel: layout constants must not affect the score; visibility is pass/fail. The system READER
+(`systems/extract.ts`) still reads roles on the graded gate (`systems.readSharpness` = 1): its
+carryQ / quietSalience thresholds are calibrated there, and a saturated gate let one-dataset
+accidental agreements (a fan's horizontal run) enter a system as false correspondences.
+
 **An angle's spread is read on its circle** (2026-12-13; `fidelity/circular.ts`, config
 `angles.unwrapAtGap`). atan2 reports angles in (−π, π], but the circle has no cut, and the
 axial tilt of a *vertical* mark is π — exactly on it. So Var(c) for an angle carrier is taken

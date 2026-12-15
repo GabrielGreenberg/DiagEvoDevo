@@ -379,6 +379,16 @@ export const SCORING_OPTIONS: readonly ScoringOption[] = [
       cfg.salience.thetaAngleAxial = x * (C.salience.thetaAngleAxial / C.salience.thetaAngle);
     },
   }),
+  numberOption({
+    id: 'visibilitySharpness',
+    label: 'How sharp the visibility cut is',
+    help: 'At the threshold above a reading counts half. Higher: a reading counts fully once clearly visible, so how much of the page a layout uses stops mattering. 1 keeps rewarding extra spread far past visibility.',
+    group: VISIBILITY,
+    configPath: 'salience.sharpness',
+    min: 1, max: 8, step: 1,
+    get: (cfg) => cfg.salience?.sharpness, fallback: C.salience.sharpness,
+    set: (cfg, x) => { cfg.salience.sharpness = x; },
+  }),
 
   // ── ADVANCED: combining readings ──
   numberOption({
