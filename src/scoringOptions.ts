@@ -468,7 +468,7 @@ export const SCORING_OPTIONS: readonly ScoringOption[] = [
   numberOption({
     id: 'minInkLength',
     label: 'Shortest segment that counts as ink',
-    help: 'Segments shorter than about this many page units count as dots, not lines, for the ink-based bonuses.',
+    help: 'Segments shorter than about this many page units count as dots, not lines, for the ink-based bonuses. With "judge ink across the whole figure" on, it is the typical segment that must be this long, not each one.',
     group: AGREE,
     configPath: 'bonuses.coincidence.thetaInk (shared with the visible-ruler bonus)',
     min: 0.5, max: 30, step: 0.5,
@@ -476,6 +476,20 @@ export const SCORING_OPTIONS: readonly ScoringOption[] = [
     set: (cfg, x) => { cfg.bonuses.coincidence.thetaInk = x; },
     requires: (v) => (agreementOn(v) && v.agreementKind === 'strong') || rulerOn(v),
   }),
+  {
+    id: 'inkWholeFigure',
+    label: 'Judge ink across the whole figure',
+    help: 'On: once the figure as a whole has real lines, every segment counts as ink, however short, so small values are not docked. Off: each segment is judged alone, so short bars count less.',
+    section: 'advanced',
+    group: AGREE,
+    kind: { type: 'toggle' },
+    configPath: 'bonuses.coincidence.inkScope',
+    requires: (v) => (agreementOn(v) && v.agreementKind === 'strong') || rulerOn(v),
+    read: (cfg) => (cfg.bonuses?.coincidence?.inkScope ?? C.bonuses.coincidence.inkScope) === 'figure',
+    write: (cfg, value) => {
+      cfg.bonuses.coincidence.inkScope = value ? 'figure' : 'item';
+    },
+  },
 
   // ── ADVANCED: visible-ruler details ──
   numberOption({

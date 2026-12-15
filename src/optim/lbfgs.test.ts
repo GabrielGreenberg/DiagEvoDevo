@@ -78,7 +78,7 @@ describe('lbfgsMaximize (real objective)', () => {
     const g0 = grad(start);
     let n0 = 0;
     for (const v of g0) n0 = Math.max(n0, Math.abs(v));
-    const r = lbfgsMaximize(smooth, grad, start, { maxIter: 300, gradTol: config.diagnose.gradTol });
+    const r = lbfgsMaximize(smooth, grad, start, { maxIter: 600, gradTol: config.diagnose.gradTol });
     expect(r.score).toBeGreaterThan(smooth(start));
     // RE-DERIVED 2026-07-17 (sorted census, scratch/probe_optim_repin.ts §A): this quench now
     // line-search-terminates after 21 iterations at ‖∇‖∞ = 0.0019892457203049027 = n0/6.00,
@@ -90,7 +90,12 @@ describe('lbfgsMaximize (real objective)', () => {
     // tilt used to straddle the ±π cut; with its salience read on the circle the plateau is gone
     // and the quench keeps climbing to the budget (300 iterations: score gain 0.085 vs 0.036
     // before, ‖∇‖∞ = n0/4.81). At unwrapAtGap = false it still stops at iteration 21, n0/6.00.
+    // RE-DERIVED 2026-12-15 (figure-wide ink gate): the saturated golden's shortest bars now
+    // carry full agreement/inked-fraction gradient, so the quench climbs longer (gain 0.101 at 300
+    // iterations, 0.108 at 600) and the 300-iteration ‖∇‖∞ is a mid-climb snapshot (≈ n0/2–3).
+    // At 600 iterations it is n0/11.7 (n0/7.3 judged bar by bar). The claim — several-fold
+    // closer to stationarity — is pinned there.
     expect(r.score - smooth(start)).toBeGreaterThan(0.06);
-    expect(r.gradNormInf).toBeLessThan(n0 / 4);
-  }, 120_000);
+    expect(r.gradNormInf).toBeLessThan(n0 / 5);
+  }, 240_000);
 });

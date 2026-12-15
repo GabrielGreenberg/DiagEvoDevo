@@ -593,6 +593,28 @@ strongOverlap(m₁,m₂) = mean_i( ov_i · g_i )
 pair(m₁,m₂) = eq(c₁,c₂) · strongOverlap(m₁,m₂) · q₁ᵖ · q₂ᵖ                 (strong mode)
 ```
 
+**Ink is judged across the whole figure** (2026-12-15; config `bonuses.coincidence.inkScope`
+= `'figure'`, `inkSharpness` = 4). The per-segment gate above docked a bar chart for its
+*small values*: its short bars counted as little ink, so a data set with many low values
+earned less agreement (measured: 0.032 vs 0.241 on eleven low values and one high) and swapped
+bars (lengths = evenly spaced order levels) beat bars on that alone (+0.06). Shortness is
+not a defect; it only makes a segment weak *evidence*. So the two jobs are separated:
+
+```
+G   = ρᵏ/(1+ρᵏ),   ρ = mean_i ‖disp_i‖² / θ_ink²        (does the figure lay down ink at all?)
+w_i = ‖disp_i‖² / (‖disp_i‖² + θ_ink²)                  (how much can item i's ink show?)
+strongOverlap(m₁,m₂) = G · Σ_i ov_i·w_i / (Σ_i w_i + ε)  (the paths agree where there is ink)
+```
+
+A short bar weighs little in the ink-weighted mean, so it can neither lower the overlap (a
+bar chart is not docked for small values) nor raise it (two paths on a short segment
+coincide for free — the mid-anchor pun `mid y ≡ length` stays path-killed on the long bars).
+A figure of dots or near-dots (whisker ticks, every segment shorter than θ_ink) has G ≈ 0:
+the whisker trick earns 0.0003, and a dot collapse exactly 0. Adding a few long ticks to
+open G does not pay (the long ticks break the readings' agreement; totals stay ≥ 0.28 below
+the golden). The inked-fraction bonus uses G as its ink presence. `inkScope = 'item'` with
+`inkSharpness = 1` is the earlier gate, bit for bit (`fixtures.gradedObjective`).
+
 **Strong = weak × alignment × ink.** The ink gate is the collapse killer: a segment shrunk
 to a point has every point-reading path trivially coincident, and g = 0 refuses all of it —
 identity must be witnessed by visible extent. What it fixes, executed (2026-07-03, under

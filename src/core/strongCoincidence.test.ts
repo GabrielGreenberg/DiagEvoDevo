@@ -26,6 +26,7 @@
 //     full-score gradcheck hold in strong mode; the tape report bounds the cost.
 
 import { describe, it, expect } from 'vitest';
+import { PathCacheExact } from './pathCache';
 import { val, backward, type Value } from './autograd/engine';
 import { gradcheckBuild } from './autograd/gradcheck';
 import { config, type Config, N_ITEMS } from '../config';
@@ -38,7 +39,7 @@ import {
   MeasurementPathsExact,
   pathOverlap,
   pathOverlapN,
-  strongOverlapN,
+  inkGateOf,
   type PathN,
 } from './measurements/paths';
 import { frameFromConfig, pageFromConfig } from './frame';
@@ -51,6 +52,7 @@ import {
   midAnchorTrap,
   spokeChart,
   floatingGoldenBarChart,
+  gradedObjective,
 } from './fixtures';
 import { mulberry32, uniform } from './rng';
 
@@ -99,19 +101,14 @@ const pairOf = (b: Breakdown, key: string, id1: string, id2: string) =>
 
 /** The recorded strong overlap of two carriers on a figure, composed from the exported pieces. */
 function ovOf(f: Figure, id1: string, id2: string, cfg: Config = STRONG): number {
-  const paths = new MeasurementPathsExact(f, frameFromConfig(cfg), pageFromConfig(cfg));
+  // through the scorer's own path cache, so the pair gets the gate the score gives it
   const all = carriers(cfg);
-  const pa = paths.pathsFor(carrierFor(id1, all).measurement)!;
-  const pb = paths.pathsFor(carrierFor(id2, all).measurement)!;
-  const gate = paths.inkGate(cfg.bonuses.coincidence.thetaInk);
-  return strongOverlapN(pa, pb, gate, cfg.bonuses.coincidence.sigmaPath, cfg.eps.absSmooth);
+  return new PathCacheExact(f, frameFromConfig(cfg), pageFromConfig(cfg), cfg).overlap(carrierFor(id1, all), carrierFor(id2, all))!;
 }
 
 /** Mean ink gate of a figure (the ov ceiling of exactly-coincident paths). */
 function meanGateOf(f: Figure, cfg: Config = STRONG): number {
-  const gate = new MeasurementPathsExact(f, frameFromConfig(cfg), pageFromConfig(cfg)).inkGate(
-    cfg.bonuses.coincidence.thetaInk,
-  );
+  const gate = new MeasurementPathsExact(f, frameFromConfig(cfg), pageFromConfig(cfg)).inkGate(inkGateOf(cfg));
   let m = 0;
   for (let i = 0; i < N_ITEMS; i++) m += gate[i]! / N_ITEMS;
   return m;
@@ -225,9 +222,12 @@ describe('strong coincidence: measurement paths (paths.ts) match the design tabl
       }
     }
     // and the ink gate twins agree
-    const gv = pv.inkGate(config.bonuses.coincidence.thetaInk);
-    const ge = pe.inkGate(config.bonuses.coincidence.thetaInk);
-    for (let i = 0; i < N_ITEMS; i++) expect(gv[i]!.data).toBeCloseTo(ge[i]!, 12);
+    for (const scope of ['figure', 'item'] as const) {
+      const spec = { ...inkGateOf(config), scope };
+      const gv = pv.inkGate(spec);
+      const ge = pe.inkGate(spec);
+      for (let i = 0; i < N_ITEMS; i++) expect(gv[i]!.data).toBeCloseTo(ge[i]!, 12);
+    }
   });
 });
 
@@ -292,13 +292,17 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
     // endpoint, costing < 1e-3 of overlap on the shortest bars. Measured (probe §3):
     // meanGate 0.77290708902771110; upper-y≡length 0.77282106470645118;
     // upper-y≡|rise| 0.77236616312695672; |rise|≡length 0.77265404761128675.
+    // 2026-12-15 (figure-wide ink gate): the golden as a whole is far above θ_ink, so EVERY bar —
+    // the shortest included — counts in full (meanGate ≈ 1, was 0.773 bar by bar).
     const meanGate = meanGateOf(golden);
+    expect(meanGate).toBeGreaterThan(0.99);
     for (const [a, b] of [
       [UPPER_Y, LENGTH],
       [UPPER_Y, RISE],
       [RISE, LENGTH],
     ] as const) {
-      expect(Math.abs(ovOf(golden, a, b) - meanGate), `${a}~${b}`).toBeLessThan(1e-3);
+      // (3e-3: the shortest bars, where the ε feet cost most, now count in full)
+      expect(Math.abs(ovOf(golden, a, b) - meanGate), `${a}~${b}`).toBeLessThan(3e-3);
       expect(ovOf(golden, a, b)).toBeGreaterThan(0.75);
     }
     // bars taller than θ_ink push the gate to 1: pairwise strong ≈ 1 (k = 1 ⇒ min height 10;
@@ -325,8 +329,10 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
 
   it('DOT-PLOT COLLAPSE: the ink gate zeroes EVERY pair exactly — the strong bonus is EXACTLY 0', () => {
     const paths = new MeasurementPathsExact(dotCollapse, frameFromConfig(config), pageFromConfig(config));
-    const gate = paths.inkGate(config.bonuses.coincidence.thetaInk);
-    for (let i = 0; i < N_ITEMS; i++) expect(gate[i]).toBe(0); // ‖disp‖² = 0 ⇒ g = 0 EXACTLY
+    for (const scope of ['figure', 'item'] as const) {
+      const gate = paths.inkGate({ ...inkGateOf(config), scope });
+      for (let i = 0; i < N_ITEMS; i++) expect(gate[i]).toBe(0); // ‖disp‖² = 0 ⇒ g = 0 EXACTLY
+    }
     expect(ovOf(dotCollapse, LEFT_X, RIGHT_X)).toBe(0);
     expect(ovOf(dotCollapse, MID_Y, UPPER_Y)).toBe(0);
     const bs = scoreExact(dotCollapse, data, STRONG);
@@ -345,13 +351,18 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
   });
 
   it('MID-ANCHOR TRAP: (mid-y, length) is path-killed; the legitimate (|rise|, length) persists', () => {
-    expect(ovOf(midAnchor, MID_Y, LENGTH)).toBeLessThan(0.1); // measured 0.0915 ≈ exp(−L²/4σ²) per item
+    // RE-DERIVED 2026-12-15: mid y vs length is a MIXED pair (point vs extent), now gated by the
+    // visible-mark gate, so the trap's SHORT bars — whose paths sit within σ_path anyway — count
+    // in full: ov 0.0915 → 0.235. Still path-killed on every bar taller than σ_path, and the
+    // relation's coincidence barely moves (0.1214 → 0.1219: the honest |rise| ≡ length dominates).
+    expect(ovOf(midAnchor, MID_Y, LENGTH)).toBeLessThan(0.3);
+    expect(ovOf(midAnchor, MID_Y, LENGTH)).toBeLessThan(ovOf(midAnchor, RISE, LENGTH) / 3);
     expect(ovOf(midAnchor, RISE, LENGTH)).toBeGreaterThan(0.75);
     const b = scoreExact(midAnchor, data, STRONG);
     const trapPair = pairOf(b, 'sales', MID_Y, LENGTH);
     const risePair = pairOf(b, 'sales', RISE, LENGTH);
     expect(risePair!.contribution).toBeGreaterThan(0.5);
-    expect(trapPair === undefined || trapPair.contribution < 0.1).toBe(true);
+    expect(trapPair === undefined || trapPair.contribution < risePair!.contribution / 3).toBe(true);
     // the recorded overlap is EXACTLY the exported composition (single source of truth)
     if (trapPair !== undefined) {
       expect(trapPair.overlap).toBeCloseTo(ovOf(midAnchor, MID_Y, LENGTH), 12);
@@ -361,7 +372,10 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
   it('SPOKE PLOT: origin-ward segments make (fr·far dist, length) honest coincident ink', () => {
     // fr·end dist → fr·far dist (sorted census): the tip IS the far endpoint of an origin needle
     expect(ovOf(spoke, FR_FAR_DIST, LENGTH)).toBeGreaterThan(0.75); // measured 0.7728
-    expect(ovOf(spoke, RUN, LENGTH)).toBeLessThan(0.25); // the |run| chord is NOT the radial ink (0.2222)
+    // the |run| chord is NOT the radial ink: 0.2222 bar by bar; 0.2875 ink-weighted (2026-12-15 —
+    // the near-horizontal LONG spokes, where the chord does lie along the needle, now weigh fully)
+    expect(ovOf(spoke, RUN, LENGTH)).toBeLessThan(0.3);
+    expect(ovOf(spoke, RUN, LENGTH)).toBeLessThan(ovOf(spoke, FR_FAR_DIST, LENGTH) / 3);
     const b = scoreExact(spoke, data, STRONG);
     const p = pairOf(b, 'sales', FR_FAR_DIST, LENGTH);
     expect(p).toBeDefined();
@@ -376,9 +390,11 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
     // soft-selected feet of left x, right x AND mid x all blend to the midpoint — the three rulers
     // are IDENTICAL ink (per-item ov exactly 1; ov = mean gate, measured 0.77290708902771110 = the
     // ceiling bit-for-bit). Verticality, once gated away as different ink, is now the honest axis.
+    // 2026-12-15 (figure-wide gate): the ink-weighted mean Σ ov_i·G·w_i/(Σ w_i + ε) of per-item
+    // ov exactly 1 is G up to the ε guard (1e-12 / Σ w ≈ 1e-13), no longer bit for bit.
     const meanGate = meanGateOf(golden);
-    expect(ovOf(golden, LEFT_X, RIGHT_X)).toBe(meanGate);
-    expect(ovOf(golden, LEFT_X, MID_X)).toBe(meanGate);
+    expect(ovOf(golden, LEFT_X, RIGHT_X)).toBeCloseTo(meanGate, 12);
+    expect(ovOf(golden, LEFT_X, MID_X)).toBeCloseTo(meanGate, 12);
     const b = scoreExact(golden, data, STRONG);
     for (const [x, y] of [
       [LEFT_X, MID_X],
@@ -415,7 +431,11 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
     const sG = coinOf(scoreExact(golden, data, STRONG), 'sales');
     const sM = coinOf(scoreExact(midAnchor, data, STRONG), 'sales');
     const sD = coinOf(scoreExact(dotCollapse, data, STRONG), 'sales');
-    expect(sG).toBeGreaterThan(1.5 * sM); // golden's grounded stack beats the trap's lone |rise|≡length
+    // golden's grounded stack beats the trap's lone |rise|≡length. RE-DERIVED 2026-12-15 (figure-
+    // wide ink gate): the trap's honest pair is no longer docked for its short bars, so it is paid
+    // nearly in full (0.965) — measured golden 0.585 vs trap 0.446 (was 0.1854 vs 0.0946). The pun
+    // itself stays path-killed (MID-ANCHOR TRAP above).
+    expect(sG).toBeGreaterThan(sM + 0.1);
     expect(sD).toBe(0); // a full collapse earns bit-zero (ink gate)
     expect(sM).toBeGreaterThan(0.05); // …while real ink keeps earning
     // and the strong TOTALS rank the legible figure first
@@ -554,7 +574,7 @@ describe('strong coincidence: mode "weak" (explicit) and weight 0 are bit-exact'
     // never straddles (unchanged). Old values reproduce at unwrapAtGap = false (circular.test.ts).
     // 2026-12-13 (visibility threshold): the pins are of the GRADED gate (salience.sharpness = 1),
     // which must keep reproducing them bit for bit; the default k moves them (salienceGate.test.ts).
-    const W1: Config = { ...WEAK, salience: { ...WEAK.salience, sharpness: 1 } };
+    const W1: Config = gradedObjective(WEAK);
     expect(scoreExact(golden, data, W1).total).toBe(1.5787770965773167);
     expect(scoreExact(golden, data, W1).bonuses.coincidence).toBe(0.14659009555666086);
     expect(scoreValue(leavesOf(golden), data, W1).total.data).toBe(1.5340843628773770);

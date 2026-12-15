@@ -159,7 +159,10 @@ describe('the floating fold under the sorted census (real objective, re-derived 
     expect(nFlipped).toBeGreaterThan(0); // the fold really has down-bars (7 measured)
     // (a) the move changes the smooth objective immediately (real ink, not a relabel):
     //     measured 1.05083 → 0.93834 pre-quench
-    expect(Math.abs(smooth(flipped) - smooth(fold))).toBeGreaterThan(0.05);
+    //     RE-DERIVED 2026-12-15 (figure-wide ink gate): |Δ| = 0.0221 — the fold's short bars no
+    //     longer lose agreement credit, in either orientation, so the two figures sit closer; the
+    //     claim pinned is Δ ≠ 0 (relabelSegment's is exactly 0), at a margin far above float noise.
+    expect(Math.abs(smooth(flipped) - smooth(fold))).toBeGreaterThan(0.01);
     // (b) the gap SURVIVES a short L-BFGS quench (measured 1.05083 vs 0.93834 post-quench).
     //     What this pins is the real-ink contrast with relabelSegment — whose Δ is 0 before AND
     //     after any quench — NOT basin separation: at every tested budget the quench is
@@ -172,6 +175,6 @@ describe('the floating fold under the sorted census (real objective, re-derived 
     const budget = { maxIter: 40 };
     const stay = lbfgsMaximize(smooth, grad, fold, budget);
     const moved = lbfgsMaximize(smooth, grad, flipped, budget);
-    expect(Math.abs(moved.score - stay.score)).toBeGreaterThan(0.05);
+    expect(Math.abs(moved.score - stay.score)).toBeGreaterThan(0.01);
   }, 120_000);
 });

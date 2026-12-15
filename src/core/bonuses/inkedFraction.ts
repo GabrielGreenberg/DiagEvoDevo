@@ -9,6 +9,7 @@
 // The Value path skips an empty relation's add; the exact path pushes an entry for EVERY relation
 // (lseMeanN([]) = 0) — the coincidence pairScores.length asymmetry, kept verbatim.
 
+import { inkGateOf } from '../measurements/paths';
 import type { Value } from '../autograd/engine';
 import { val, add, mul, pow } from '../autograd/engine';
 import { lseMean, lseMeanN } from '../fidelity/ladder';
@@ -21,13 +22,13 @@ export const inkedFraction: Bonus = {
   value(ctx: BonusContextValue, weight: number): Value {
     const { cfg, cells } = ctx;
     const ik = cfg.bonuses.inkedFraction;
-    const thetaInk = cfg.bonuses.coincidence.thetaInk; // the SAME gate as the strong bonus
+    const gate = inkGateOf(cfg); // the SAME gate as the strong bonus
     const pp = ctx.paths.ensure();
     let inkSum: Value = val(0);
     for (const { rel, cands } of ctx.perRel) {
       const contribs: Value[] = [];
       for (const car of cands) {
-        const F = pp.inkedFraction(car.measurement, ik.inkWidth, ik.samples, thetaInk, cfg.eps.length, cfg.eps.absSmooth);
+        const F = pp.inkedFraction(car.measurement, ik.inkWidth, ik.samples, gate, cfg.eps.length, cfg.eps.absSmooth);
         if (F === null) continue;
         const q = cells.get(car.id)!.q.get(rel.key)!;
         contribs.push(mul(F, pow(q, ik.gateP)));
@@ -40,7 +41,7 @@ export const inkedFraction: Bonus = {
   exact(ctx: BonusContextExact, weight: number, bd: BonusBreakdown): number {
     const { cfg, cells } = ctx;
     const ik = cfg.bonuses.inkedFraction;
-    const thetaInk = cfg.bonuses.coincidence.thetaInk;
+    const gate = inkGateOf(cfg);
     const pp = ctx.paths.ensure();
     const inkBd: InkedFractionBreakdown = { total: 0, relations: [], carriers: [] };
     let inkSum = 0;
@@ -48,7 +49,7 @@ export const inkedFraction: Bonus = {
       const contribs: number[] = [];
       const rows: { id: string; fraction: number; contribution: number }[] = [];
       for (const car of cands) {
-        const F = pp.inkedFraction(car.measurement, ik.inkWidth, ik.samples, thetaInk, cfg.eps.length, cfg.eps.absSmooth);
+        const F = pp.inkedFraction(car.measurement, ik.inkWidth, ik.samples, gate, cfg.eps.length, cfg.eps.absSmooth);
         if (F === null) continue;
         const q = cells.get(car.id)!.q.get(rel.key)!;
         const contribution = F * Math.pow(q, ik.gateP);

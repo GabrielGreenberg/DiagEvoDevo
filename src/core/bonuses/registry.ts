@@ -71,7 +71,7 @@ export interface CoincidencePair {
   bLabel: string;
   eq: number; // equality kernel ∈ [0,1] (1 = same number in the same page units, per item)
   contribution: number; // pairScore — this pair's entry in the relation's pair-LSE
-  /** STRONG mode only: the ink-path factor strongOverlap = mean_i(ov_i·g_i) ∈ [0,1] that entered
+  /** STRONG mode only: the ink-path factor strongOverlap ∈ [0,1] (paths.ts) that entered
    *  contribution. Absent in weak mode and on no-linear-path (angle-class) pairs, whose strong
    *  contribution is the weak formula (measurements/paths.ts header). */
   overlap?: number;

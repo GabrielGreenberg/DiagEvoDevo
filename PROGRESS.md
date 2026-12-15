@@ -10,6 +10,38 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 14: the agreement bonus stops docking short bars (2026-12-15)
+After step 13, swapped-bar systems led bars by +0.03, entirely through the agreement bonus: its
+per-item ink gate ‖disp‖²/(‖disp‖²+θ_ink²), θ_ink = 5, docked a bar chart's SHORT bars (small
+values) while swapped bars' lengths are evenly spaced order levels. User: "It seems weird to
+penalize shortness … a data set with a bunch of low values would lead to a low score?"
+- Tried and dropped: a single 1-unit gate (re-opened the whisker-dot trick: 0.011 → 0.198) and a
+  point/extent split (worked, but still docked short bars in same-kind pairs).
+- Shipped (config `bonuses.coincidence.inkScope` = 'figure', `inkSharpness` = 4, `eps.inkWeight`;
+  `paths.inkGateOf` / `inkWeights`; CONCEPT "Ink is judged across the whole figure"): the figure
+  gate G = ρ⁴/(1+ρ⁴), ρ = mean‖disp‖²/θ_ink², and the ink-WEIGHTED overlap G·Σ ov_i·w_i/(Σ w_i+ε),
+  w_i the item's graded extent. Short bars weigh little as evidence but never lower the score.
+  The inked fraction uses G. Scoring option "Judge ink across the whole figure" (advanced).
+- Off-switch: `fixtures.gradedObjective` (salience k = 1, inkScope 'item', inkSharpness 1) is the
+  pre-threshold objective; the pin files run on it and reproduce their pins bit for bit.
+  inkMark.test.ts: a low-value data set earns the same agreement as an even one (0.241 vs 0.238;
+  0.032 bar by bar; totals 1.874 vs 1.882), the shortest bar counts in full, whisker dots ≈ 0 (0.0003), long ticks added
+  to open the gate stay ≥ 0.28 below the golden, floating bars cannot buy upper y ≡ length, dots
+  exactly 0.
+- Re-derived: golden sales triple ≈ 1 (was the 0.773 mean gate), inked-fraction pins (0.792 → 1),
+  spoke |run| chord 0.22 → 0.29, mid-anchor relation coincidence (its honest |rise| ≡ length is
+  paid in full: 0.446 vs golden 0.585), L-BFGS bound at 600 iterations (n0/11.7), mid-anchor
+  margin +0.025.
+- Rebuilt bundle (942 systems + built-ins, 10 datasets). Default: the four bar charts lead — the
+  database's grounded vertical bars 1.850, two horizontal bar charts 1.848, the built-in Bar chart
+  1.843 (#4, 0.007 behind: layout); swapped bars fell to #5 (1.791, 0.06 behind). With the last two
+  penalties at 2 the #1 system is the database's vertical bar chart in 34/36 variants (the other 2:
+  a 45° figure, with uneven baselines off); the built-in is #2 wherever uneven baselines is on,
+  0.016–0.049 behind elsewhere (meaningless variation from its layout — the user's stated exception).
+- Side effect, not fixed: idealize-solver redraws of floating / mid-anchored bars lose 0.06–0.08 to
+  their recipes (residual tilt breaks the verticality cluster on long bars; test bound −0.1). The
+  database draws exactly (construct) and is unaffected.
+
 ### ✅ WORKBENCH step 13: visibility as a pass/fail threshold; ± and near-ties (2026-12-13)
 User: the database's generated bar chart (#7) and the built-in one (#1) should score the same — "a
 red flag the score isn't designed correctly". Cause: the graded salience gate V/(V+θ²) kept paying for

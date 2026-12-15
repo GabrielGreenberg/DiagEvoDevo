@@ -62,7 +62,7 @@
 // (d², shared with the gate), and each carrier's full 12-path array. Score-side, the per-PAIR
 // overlap is cached across relations (like eq). None of this is built in weak mode.
 
-import { Value, val, add, sub, mul, div, exp, neg, sqrt } from '../autograd/engine';
+import { Value, val, add, sub, mul, div, exp, neg, sqrt, pow } from '../autograd/engine';
 import { mean, sum, sabs, sabsN, smoothAbsSq, smoothAbsSqN } from '../autograd/ops';
 import { smoothMin, smoothMinN } from '../fidelity/ladder';
 import { N_ITEMS, config } from '../../config';
@@ -71,6 +71,28 @@ import { segBase, SEG } from '../figure';
 import type { Page, PositedFrame } from '../frame';
 import { unit, perp } from '../frame';
 import type { Measurement, Part, Reading } from './types';
+import type { Config } from '../../config';
+
+/** The INK GATE (config bonuses.coincidence.thetaInk / inkSharpness / inkScope): how much of item
+ *  i's agreement and drawn-ruler credit counts, given how much ink the figure lays down.
+ *    scope 'item'   — g_i = ρ_iᵏ/(1+ρ_iᵏ), ρ_i = ‖disp_i‖²/θ_ink²: each segment judged alone
+ *                     (k = 1 is the pre-2026-12-15 gate ‖disp_i‖²/(‖disp_i‖²+θ_ink²) bit for bit);
+ *    scope 'figure' — g_i = G = ρᵏ/(1+ρᵏ), ρ = mean_i‖disp_i‖²/θ_ink², the SAME for every item:
+ *                     the figure is judged as a whole, so a short bar among tall ones (a small
+ *                     value) counts fully, while a figure of dots or near-dots (mean extent below
+ *                     θ_ink) earns nothing. G = 0 exactly when every segment is a point.
+ *  A config written before the fields existed gets the defaults, never NaN. */
+export interface InkGateSpec {
+  theta: number;
+  k: number;
+  scope: 'item' | 'figure';
+}
+export const inkGateOf = (cfg: Config): InkGateSpec => ({
+  theta: cfg.bonuses.coincidence.thetaInk,
+  k: cfg.bonuses.coincidence.inkSharpness ?? config.bonuses.coincidence.inkSharpness,
+  scope: cfg.bonuses.coincidence.inkScope ?? config.bonuses.coincidence.inkScope,
+});
+const gateKey = (g: InkGateSpec): string => `${g.scope}|${g.theta}|${g.k}`;
 
 /** Internal point selector — STORAGE vocabulary for path construction. 'start'/'end' feed only
  *  exchange-safe constructions: the unordered length path, the commutative midpoint, and the
@@ -138,17 +160,27 @@ export function pathOverlapN(p1: PathN, p2: PathN, sigmaPath: number, absEps: nu
   return Math.exp(-smoothMinN(dpp, dx, absEps) / (2 * sigmaPath * sigmaPath));
 }
 
-/** strongOverlap(m₁,m₂) = mean_i( ov_i · g_i ): per-item ink alignment, gated per item by the
- *  segment's visible extent. `gate` is the shared inkGate vector (one per eval, all pairs). */
+/** strongOverlap(m₁,m₂): per-item ink alignment ov_i, gated by the shared inkGate vector g (one
+ *  per eval, all pairs).
+ *    weights null (scope 'item'):  mean_i( ov_i · g_i ) — each segment gated by its own extent;
+ *    weights w (scope 'figure'):   Σ_i ov_i·g_i·w_i / (Σ_i w_i + ε) — g_i = G the figure's gate,
+ *      w_i the item's EVIDENCE weight (its own graded extent): the paths' agreement is judged where
+ *      there is ink to judge it. A short segment shows little either way, so it weighs little; it
+ *      never LOWERS the overlap (a bar chart is not docked for small values), and it cannot RAISE
+ *      it either (two paths on a short segment coincide for free — the mid-anchor pun). */
 export function strongOverlap(
   a: readonly PathV[],
   b: readonly PathV[],
   gate: readonly Value[],
   sigmaPath: number,
   absEps: number,
+  weights: readonly Value[] | null = null,
+  weightEps = 0,
 ): Value {
   const terms = a.map((pa, i) => mul(pathOverlap(pa, b[i]!, sigmaPath, absEps), gate[i]!));
-  return mean(terms);
+  if (weights === null) return mean(terms);
+  // the INK-WEIGHTED mean (scope 'figure'): Σ_i ov_i·G·w_i / (Σ_i w_i + ε)
+  return div(sum(terms.map((t, i) => mul(t, weights[i]!))), add(sum([...weights]), val(weightEps)));
 }
 
 /** Exact twin of strongOverlap. */
@@ -158,10 +190,22 @@ export function strongOverlapN(
   gate: ArrayLike<number>,
   sigmaPath: number,
   absEps: number,
+  weights: ArrayLike<number> | null = null,
+  weightEps = 0,
 ): number {
+  if (weights === null) {
+    let s = 0;
+    for (let i = 0; i < a.length; i++) s += pathOverlapN(a[i]!, b[i]!, sigmaPath, absEps) * gate[i]!;
+    return a.length > 0 ? s / a.length : 0;
+  }
   let s = 0;
-  for (let i = 0; i < a.length; i++) s += pathOverlapN(a[i]!, b[i]!, sigmaPath, absEps) * gate[i]!;
-  return a.length > 0 ? s / a.length : 0;
+  let w = 0;
+  for (let i = 0; i < a.length; i++) {
+    const t = pathOverlapN(a[i]!, b[i]!, sigmaPath, absEps) * gate[i]!;
+    s = i === 0 ? t * weights[i]! : s + t * weights[i]!; // the Value sum's left-fold order
+    w = i === 0 ? weights[i]! : w + weights[i]!;
+  }
+  return a.length > 0 ? s / (w + weightEps) : 0;
 }
 
 // ── constant-folding helpers (keep the strong tape lean under axis-aligned geometry) ──
@@ -214,7 +258,7 @@ export class MeasurementPathsValue {
   private sels = new Map<string, Pt2V[]>(); // soft-selected blend points per `${part}|${reading}`
   private disps: Pt2V[] | null = null; // end − start components (shared with the ink gate)
   private dispSq: Value[] | null = null; // ‖disp‖² per item
-  private gates = new Map<number, Value[]>(); // ink gate per θ_ink
+  private gates = new Map<string, Value[]>(); // ink gate per spec (gateKey)
   private byId = new Map<string, readonly PathV[] | null>(); // full per-carrier path arrays
   private inkHalves: Pt2V[] | null = null; // h_j = disp_j/2 (the ink segments' half-differences)
   private inkHSq = new Map<number, Value[]>(); // ‖h_j‖² + ε per τ-guard ε (shared across carriers)
@@ -357,14 +401,32 @@ export class MeasurementPathsValue {
     return this.dispSq;
   }
 
-  /** The ink gate g_i = ‖disp_i‖²/(‖disp_i‖² + θ_ink²), shared across every pair of the eval. */
-  inkGate(thetaInk: number): Value[] {
-    let g = this.gates.get(thetaInk);
+  /** The ink gate (InkGateSpec), shared across every pair of the eval and the inked fraction. */
+  inkGate(spec: InkGateSpec): Value[] {
+    const key = gateKey(spec);
+    let g = this.gates.get(key);
     if (g === undefined) {
-      g = this.dispSqOf().map((d2) => div(d2, add(d2, val(thetaInk * thetaInk))));
-      this.gates.set(thetaInk, g);
+      const of = (d2: Value): Value => {
+        // a fresh θ² leaf per call: scope 'item', k = 1 keeps the pre-2026-12-15 tape node for node
+        if (spec.k === 1) return div(d2, add(d2, val(spec.theta * spec.theta)));
+        const rk = pow(div(d2, val(spec.theta * spec.theta)), spec.k);
+        return div(rk, add(val(1), rk));
+      };
+      if (spec.scope === 'item') g = this.dispSqOf().map(of);
+      else {
+        const G = of(mean(this.dispSqOf()));
+        g = this.dispSqOf().map(() => G);
+      }
+      this.gates.set(key, g);
     }
     return g;
+  }
+
+  /** The per-item EVIDENCE weights of the ink-weighted overlap (scope 'figure'):
+   *  w_i = ‖disp_i‖²/(‖disp_i‖² + θ_ink²) — how much item i's ink can show (null for 'item'). */
+  inkWeights(spec: InkGateSpec): Value[] | null {
+    if (spec.scope === 'item') return null;
+    return this.inkGate({ theta: spec.theta, k: 1, scope: 'item' });
   }
 
   /** The 12 measurement paths of a reading, or null when it has no linear ink-path (header). */
@@ -408,7 +470,7 @@ export class MeasurementPathsValue {
    *
    *   F = (1/(12·S)) Σ_items Σ_samples [ 1 − Π_{j=0..11} (1 − g_j·prox_j(p)) ]        ∈ [0,1]
    *   prox_j(p) = w²/(w² + d²_j(p)),  d²_j = smooth squared distance from p to ink segment j,
-   *   g_j = the shared inkGate(θ_ink) (the strong bonus's cached vector — one gate per eval).
+   *   g_j = the shared inkGate (InkGateSpec; the strong bonus's cached vector — one gate per eval).
    *
    * EXCHANGE BIT-EXACTNESS (two independent swaps, both must vanish — proven by the
    * inkedFraction.test.ts battery):
@@ -434,7 +496,7 @@ export class MeasurementPathsValue {
     m: Measurement,
     inkWidth: number,
     samples: number,
-    thetaInk: number,
+    gateSpec: InkGateSpec,
     tauEps: number,
     clampEpsSq: number,
   ): Value | null {
@@ -445,7 +507,7 @@ export class MeasurementPathsValue {
       this.inkFracs.set(m.id, null);
       return null;
     }
-    const gate = this.inkGate(thetaInk);
+    const gate = this.inkGate(gateSpec);
     const mids = this.pointsOf('midpoint');
     const halves = this.inkHalvesOf();
     const hSq = this.inkHSqOf(tauEps);
@@ -542,7 +604,7 @@ export class MeasurementPathsExact {
   private readonly pu: readonly [number, number];
   private readonly pw: readonly [number, number];
   private byId = new Map<string, readonly PathN[] | null>();
-  private gates = new Map<number, Float64Array>();
+  private gates = new Map<string, Float64Array>();
   private inkFracs = new Map<string, number | null>(); // inkedFraction per carrier (per-eval, one cfg)
 
   constructor(figure: Figure, frame: PositedFrame, page: Page) {
@@ -586,20 +648,38 @@ export class MeasurementPathsExact {
     ];
   }
 
-  inkGate(thetaInk: number): Float64Array {
-    let g = this.gates.get(thetaInk);
+  inkGate(spec: InkGateSpec): Float64Array {
+    const key = gateKey(spec);
+    let g = this.gates.get(key);
     if (g === undefined) {
-      g = new Float64Array(N_ITEMS);
+      const t2 = spec.theta * spec.theta;
+      const of = (d2: number): number => {
+        if (spec.k === 1) return d2 / (d2 + t2);
+        const rk = Math.pow(d2 / t2, spec.k);
+        return rk / (1 + rk);
+      };
+      const d2s = new Float64Array(N_ITEMS);
       for (let i = 0; i < N_ITEMS; i++) {
         const b = segBase(i);
         const dx = this.figure[b + SEG.EX]! - this.figure[b + SEG.SX]!;
         const dy = this.figure[b + SEG.EY]! - this.figure[b + SEG.SY]!;
-        const d2 = dx * dx + dy * dy;
-        g[i] = d2 / (d2 + thetaInk * thetaInk);
+        d2s[i] = dx * dx + dy * dy;
       }
-      this.gates.set(thetaInk, g);
+      g = new Float64Array(N_ITEMS);
+      if (spec.scope === 'item') for (let i = 0; i < N_ITEMS; i++) g[i] = of(d2s[i]!);
+      else {
+        let tot = 0;
+        for (let i = 0; i < N_ITEMS; i++) tot += d2s[i]!; // the Value mean's left-fold order
+        g.fill(of(tot / N_ITEMS));
+      }
+      this.gates.set(key, g);
     }
     return g;
+  }
+
+  inkWeights(spec: InkGateSpec): Float64Array | null {
+    if (spec.scope === 'item') return null;
+    return this.inkGate({ theta: spec.theta, k: 1, scope: 'item' });
   }
 
   pathsFor(m: Measurement): readonly PathN[] | null {
@@ -617,7 +697,7 @@ export class MeasurementPathsExact {
     m: Measurement,
     inkWidth: number,
     samples: number,
-    thetaInk: number,
+    gateSpec: InkGateSpec,
     tauEps: number,
     clampEpsSq: number,
   ): number | null {
@@ -628,7 +708,7 @@ export class MeasurementPathsExact {
       this.inkFracs.set(m.id, null);
       return null;
     }
-    const gate = this.inkGate(thetaInk);
+    const gate = this.inkGate(gateSpec);
     const mx = new Float64Array(N_ITEMS);
     const my = new Float64Array(N_ITEMS);
     const hx = new Float64Array(N_ITEMS);

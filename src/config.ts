@@ -216,7 +216,8 @@ export const config = {
       //              by degeneration — a segment shrunk until start ≡ mid ≡ end for free): the
       //              dot-plot and mid-anchor traps in the weight comment above.
       //   'strong' — same-INK-PATH equality: pairScore = eq · strongOverlap · q1^p · q2^p, where
-      //              strongOverlap = mean_i( ov_i · g_i ) requires each item's two MEASUREMENT
+      //              strongOverlap = mean_i( ov_i · g_i ) (ink-weighted under inkScope 'figure'
+      //              — CONCEPT §7 'Ink is judged across the whole figure') requires each item's two MEASUREMENT
       //              PATHS (the ruler each reading procedure lays on the page — see
       //              measurements/paths.ts) to coincide as ink (ov_i, σ_path below) AND the item's
       //              segment to have visible extent (g_i, θ_ink below). Everything else — the pair
@@ -240,9 +241,21 @@ export const config = {
       // on item i counts only in proportion to that segment's visible extent. THE collapse killer
       // (CONCEPT §7 caveat ii): a segment shrunk to a point has every point-reading path
       // trivially coincident, and g_i = 0 refuses it all; a bar taller than ~θ_ink keeps g ≈ 1.
-      // Scaled like the reader-resolution θ_len (salience) but deliberately at the sharper
-      // σ-scale: ink smaller than the equality tolerance itself proves nothing.
+      // Deliberately at the σ-scale: ink smaller than the equality tolerance proves nothing.
+      // Since 2026-12-15 judged over the WHOLE figure by default (inkScope below).
       thetaInk: 5,
+      // INK SCOPE (2026-12-15): 'figure' gives every item the same gate G = ρᵏ/(1+ρᵏ),
+      // ρ = mean_i‖disp_i‖² / θ_ink² — the figure as a whole must lay down ink at the σ-scale, and
+      // then every item counts fully, however short. A bar chart is not docked for its small
+      // values (Gabriel: "a data set with a bunch of low values would lead to a low score?"),
+      // while a figure of dots or whisker-dots (every segment shorter than θ_ink) still earns
+      // nothing — G = 0 exactly when every segment is a point. 'item' judges each segment alone,
+      // g_i = ρ_iᵏ/(1+ρ_iᵏ), ρ_i = ‖disp_i‖²/θ_ink² ('item' with inkSharpness 1 is the
+      // pre-2026-12-15 gate, bit for bit). Shared by the strong bonus and the inked fraction.
+      inkScope: 'figure' as 'item' | 'figure',
+      // k of the ink gate: 4 makes it pass/fail around θ_ink (the salience.sharpness stance);
+      // 1 is the graded form.
+      inkSharpness: 4,
     },
     // ── Inked-fraction (SELF-DEMONSTRATION) bonus (look-based scoring L2, 2026-07-20 memo §3.4) ──
     // A reading whose measurement path is fully INKED demonstrates its own measurement: the
@@ -250,8 +263,8 @@ export const config = {
     // a floating bar's plumb crosses empty page; a spoke from the origin inks its own radial
     // ruler. Per relation R, over R's candidate carriers m that HAVE a measurement path:
     //   F_m       = mean over path samples p of [ 1 − Π_j (1 − g_j·prox_j(p)) ]   ∈ [0,1]
-    //               (g_j the coincidence ink gate ‖disp_j‖²/(‖disp_j‖²+θ_ink²) — SHARED with the
-    //               strong bonus, same cached vector; prox_j = w²/(w²+d²_j), d_j the smooth
+    //               (g_j the ink gate, coincidence.thetaInk / inkScope / inkSharpness — the
+    //               same cached vector as the strong bonus; prox_j = w²/(w²+d²_j), d_j the smooth
     //               point-to-ink-segment distance — measurements/paths.ts inkedFraction)
     //   relInk(R) = mean-form LSE over [ F_m · q_m^gateP ]  (same aggregation.beta)
     //   bonus     = weight · Σ_R relInk(R)
@@ -284,8 +297,7 @@ export const config = {
       // finite τ = 0, closest point = the midpoint); the smooth clamp of τ to [−1,1] uses the
       // sabs-based odd form (|τ+1|−|τ−1|)/2 smoothed by eps.absSmooth (the |·| house guard; odd
       // ANALYTICALLY — bitwise-odd except at signed zero / denormal underflow, with zero score
-      // consequence: see the paths.ts inkedFraction doc block for the measured corners). The
-      // ink gate reuses coincidence.thetaInk (the SAME cached gate vector as the strong bonus).
+      // consequence: see the paths.ts inkedFraction doc block for the measured corners).
     },
   },
 
@@ -422,6 +434,9 @@ export const config = {
     // Tolerance for the STRUCTURAL geometry tests in the carrier dedup (frame ∥ page? origin at 0?).
     // These are exact identities of the configured geometry, so the tolerance is machine-scale.
     geom: 1e-12,
+    // Guard on the ink-weighted overlap's denominator Σ_i w_i + ε (bonuses.coincidence.inkScope
+    // 'figure'): a figure of points (every w_i = 0) gives 0/ε = 0 EXACTLY, never NaN.
+    inkWeight: 1e-12,
   },
 
   // ── Penalty weights (CONCEPT §8) ──────────────────────────────────────────
