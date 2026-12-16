@@ -10,6 +10,35 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 16: the flopped bar chart; one row per system (2026-12-16)
+User: "I'm still not seeing the flopped version--- bar lengths (along the X axis)= ordinal rank, bar
+starting height (along the Y axis) = value", and "a bunch of reduplications, e.g. of a bar graph,
+where one starts at X=0, one starts at x=1".
+- The flopped chart (left x still at 0, length = label order, height = values read as near
+  distance / upper y) was in the step-15 bundle but drawn with its order lengths from 45 (bars
+  52.5…135, off the page). Three causes, each fixed where it arises:
+  1. canonicalize: the spec's own free drawing fell left of the axis, so the at-axis exact drawing
+     was its banned mirror. Now its reflection (|·|) is tried as a start too, and a screen that lands
+     outside the figure space (by more than systems.enumerate.screenSpaceTol = 1) tries the next
+     start instead of being polished and banned.
+  2. betterRepresentative: among exact drawings of one system key, order starting on the axis now
+     beats a higher score elsewhere (the start-45 spec had scored higher).
+  3. idealize construct: near distance is blind to sign, so on 2 of 10 datasets the per-segment
+     construction landed the bars at y = −value (system banned). A segment that holds but leaves the
+     figure space is no longer accepted while another start remains; it stays the fallback. Drawings
+     already inside are unchanged bit for bit. define.realizeInSpace also re-solves from the
+     reflected drawing when a solver drawing leaves the space.
+  Result: outOfSpace specs 535 → 35; bundle 471 systems (was 440); the flopped chart ranks #304 of
+  480 under Default (0.895). Against db bars (1.850): agreement bonus 0.05 vs 1.15, sales 0.52 vs
+  0.81, order 0.49 vs 0.87, item visibility V = 0.66 (bars at nearly equal heights cover each other).
+- Duplicates: the built-in Bar chart, Dot plot and Spokes ARE bundle systems (same system key read
+  off their drawing of the reference dataset); the built-in recipe draws the first bar on the axis,
+  the canonical drawing one order step off it. database.bundleTwins finds them; the Database tab
+  ranks each once, under the canonical drawing, named and tagged as the built-in ("Bar chart ranks
+  #…" points at it).
+- Tests: the enumeration shard test now takes ≈ 240 s alone (timeout 420 s); bundle tests check
+  "on the axis" to the solver's exact tolerance rather than to 1e-6.
+
 ### ✅ WORKBENCH step 15: no negative coordinates; a reader must find each item (2026-12-16)
 User: "we're getting a lot of noisy variation from allowing negative x/y values … i propose we just
 don't allow negative x,y values", and a collapsed figure (every segment on one horizontal line, the

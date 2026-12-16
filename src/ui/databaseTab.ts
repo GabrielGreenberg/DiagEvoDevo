@@ -19,7 +19,7 @@ import type { Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
 import { allCarriers } from '../core/measurements/registry';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
-import { bundleDefinitions, databaseCfg, drawsInFigureSpace, databaseSeeds, isDatabaseBundle, type DatabaseBundle } from '../core/systems/database';
+import { bundleDefinitions, bundleTwins, databaseCfg, drawsInFigureSpace, databaseSeeds, isDatabaseBundle, type DatabaseBundle } from '../core/systems/database';
 import { LINEAR_KEYS, emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow, type ScoreDbData } from '../core/systems/scoreDb';
 import { learnWeights, marginRows, summarize, weightRanges, type SweepSummary } from '../core/systems/sweep';
 import type { RepSystem } from '../core/systems/system';
@@ -101,6 +101,11 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   let bundled: RepSystem[] = [];
   let bundledDefs = new Map<string, SystemDefinition>();
   let bundledDb: ScoreDbData = emptyDb();
+  /** Built-in id → the bundle system it is (bundleTwins); the built-in itself is not ranked. */
+  let twinOf = new Map<string, string>();
+  /** The row standing for a built-in: its bundle twin, or itself. */
+  const rowOf = (builtinId: string): string => twinOf.get(builtinId) ?? builtinId;
+  const isBuiltin = (id: string): boolean => BUILTIN_SYSTEMS.some((s) => s.id === id) || [...twinOf.values()].includes(id);
   const mine = loadScoreDb();
   void (deps.loadBundle ?? (() => import('../core/systems/database.json').then((m: { default: unknown }) => m.default)))()
     .then((b) => {
@@ -109,6 +114,14 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         const defs = bundleDefinitions(b, databaseCfg(deps.getCfg()));
         bundledDefs = new Map(defs.map((d) => [d.id, d]));
         bundled = defs.map(systemFromDefinition);
+        // a built-in that IS a bundle system (same system key) is ranked once, under the bundle's
+        // canonical drawing and the built-in's name (database.ts bundleTwins)
+        twinOf = bundleTwins(BUILTIN_SYSTEMS, b, bundled, databaseCfg(deps.getCfg()));
+        for (const [bi, id] of twinOf) {
+          const k = bundled.findIndex((s) => s.id === id);
+          const named = BUILTIN_SYSTEMS.find((s) => s.id === bi)!;
+          if (k >= 0) bundled[k] = { ...bundled[k]!, name: named.name }; // its note keeps the spec in words
+        }
         bundledDb = unpack(b.scores);
         bundleState = 'ready';
       } else bundleState = 'none';
@@ -154,7 +167,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     return ok;
   };
   const systems = (): RepSystem[] => {
-    const out: RepSystem[] = BUILTIN_SYSTEMS.filter(allowed);
+    const out: RepSystem[] = BUILTIN_SYSTEMS.filter((s) => !twinOf.has(s.id) && allowed(s));
     const seen = new Set(BUILTIN_SYSTEMS.map((s) => s.id));
     for (const s of deps.library.all())
       if (!seen.has(s.id)) {
@@ -204,7 +217,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     if (all) return sys;
     const byDefault = ranking().def;
     const lib = new Set(deps.library.all().map((s) => s.id));
-    const mustHave = (s: RepSystem): boolean => BUILTIN_SYSTEMS.includes(s) || lib.has(s.id);
+    const mustHave = (s: RepSystem): boolean => isBuiltin(s.id) || lib.has(s.id);
     const best = sys
       .filter((s) => !mustHave(s) && byDefault.has(s.id))
       .sort((a, b) => byDefault.get(a.id)! - byDefault.get(b.id)!)
@@ -300,7 +313,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
       ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.`;
     scoreAllBtn.hidden = scored >= total || filling?.all === true;
     if (!scoreAllBtn.hidden) scoreAllBtn.textContent = `Score all ${total.toLocaleString()} under this setup (about ${Math.max(1, Math.round((missing(db(), cfg, sys, seeds()).length * cfg.systems.database.secondsPerCell) / 60))} min)`;
-    const barsAt = rows.findIndex((r) => r.systemId === 'bars');
+    const barsAt = rows.findIndex((r) => r.systemId === rowOf('bars'));
     barsLine.textContent = barsAt >= 0 ? `Bar chart ranks #${barsAt + 1} of ${rows.length.toLocaleString()}.` : '';
     const needle = filter.value.trim().toLowerCase();
     const hay = (r: RankRow): string => `${r.name} ${byId.get(r.systemId)?.note ?? ''}`.toLowerCase();
@@ -312,9 +325,9 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
       .map(({ r, i }) => {
         const d = def.get(r.systemId);
         const move = d === undefined ? '' : d === i + 1 ? `${d}` : `${d} <span class="${d > i + 1 ? 'pos' : 'neg'}">${d > i + 1 ? '▲' : '▼'}</span>`;
-        const builtin = BUILTIN_SYSTEMS.some((s) => s.id === r.systemId);
+        const builtin = isBuiltin(r.systemId);
         const add = builtin || lib.has(r.systemId) ? '' : `<button class="dbadd" data-id="${esc(r.systemId)}" title="Add to the Systems tab library">Add</button>`;
-        return `<tr data-id="${esc(r.systemId)}"${r.systemId === 'bars' ? ' class="sysbaseline"' : ''}><td class="num">${i > 0 && rows[i - 1]!.tiesNext ? '<span class="muted" title="Not reliably different from the system above on these datasets (95% interval of their paired difference includes 0)">≈</span>' : ''}${i + 1}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
+        return `<tr data-id="${esc(r.systemId)}"${r.systemId === rowOf('bars') ? ' class="sysbaseline"' : ''}><td class="num">${i > 0 && rows[i - 1]!.tiesNext ? '<span class="muted" title="Not reliably different from the system above on these datasets (95% interval of their paired difference includes 0)">≈</span>' : ''}${i + 1}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
       })
       .join('');
     const frame = frameFromConfig(cfg);
@@ -341,7 +354,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
             return x ? `<td class="num" title="mean ${x.mean.toFixed(3)}">${x.j + 1}</td>` : '<td class="num muted">…</td>';
           })
           .join('');
-        return `<tr${r.systemId === 'bars' ? ' class="sysbaseline"' : ''}><td>${esc(r.name)}</td>${cells}</tr>`;
+        return `<tr${r.systemId === rowOf('bars') ? ' class="sysbaseline"' : ''}><td>${esc(r.name)}</td>${cells}</tr>`;
       })
       .join('');
     renderLearnTargets(page.map(({ r }) => r));
@@ -413,7 +426,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   q<HTMLElement>('.syslearnmargin').textContent = String(deps.getCfg().systems.sweep.margin);
   let learned: { values: ScoringValues; targetName: string } | null = null;
   function renderLearnTargets(rows: readonly RankRow[]): void {
-    const keep = learnTarget.value || 'bars';
+    const keep = learnTarget.value || rowOf('bars');
     const opts = [...rows];
     if (!opts.some((r) => r.systemId === keep)) {
       const extra = ranking().rows.find((r) => r.systemId === keep);

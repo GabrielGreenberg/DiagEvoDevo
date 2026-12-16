@@ -291,6 +291,9 @@ export function canonicalize(
       for (const st of starts) {
         const res = idealize(parts, data, cfg, st.fig, { freeze: false, exact: false });
         if (hardWorst(res) > S.polishFrom) continue;
+        // a screen that lands clearly outside the figure space would be banned once polished: try
+        // the next start (the reflected one) instead
+        if (!inFigureSpace(res.figure, { ...cfg, figureSpace: { ...cfg.figureSpace, tol: cfg.systems.enumerate.screenSpaceTol } })) continue;
         near.push({ spec: s, fig: res.figure, seed: st.seed, total: extractParts(res.figure, data, cfg).breakdown.total });
         break;
       }
@@ -308,7 +311,13 @@ export function canonicalize(
     }
     return null;
   };
+  // the spec's own free drawing, and — when the figure space bans negative coordinates and that
+  // drawing has some — its reflection into the allowed quadrant (every coordinate made |·|). The
+  // solver finishes near where it starts, so a free drawing that fell left of the axis (bars from
+  // −order to 0) would otherwise only ever reach the banned mirror image, and the system would be
+  // drawn at some other start level (the flopped bar chart drawn from 45, 2026-12-16).
   const own = [{ fig: figure, seed: -1 }];
+  if (cfg.figureSpace?.nonNegative && !inFigureSpace(figure, cfg)) own.push({ fig: figure.map(Math.abs), seed: -1 });
   const generic = cfg.systems.enumerate.templates.map((t) => ({ fig: randomFigure(t, cfg), seed: t }));
   return attempt(own, atAxis) ?? attempt(own, startOptions) ?? attempt(generic, atAxis) ?? attempt(generic, startOptions);
 }
@@ -353,13 +362,24 @@ export interface FoundSystem {
   loose?: number;
 }
 
+/** Do the drawing's order readings start on the axis (every canonical order start at 0)? The
+ *  canonical convention (canonicalize): order starts on the axis wherever it can. */
+const startsOnAxis = (spec: Spec | undefined): boolean => (spec?.canonical?.start ?? []).every((v) => v === 0);
+
 /** Whether found system `a` should represent its key over `b`: a drawing that holds every constant
- *  exactly beats one that does not (expressive adequacy first), then the higher score. */
-export function betterRepresentative(a: Pick<FoundSystem, 'loose' | 'total'>, b: Pick<FoundSystem, 'loose' | 'total'>, cfg: Config): boolean {
+ *  exactly beats one that does not (expressive adequacy first); then one whose order starts on the
+ *  axis beats one that starts elsewhere — the convention canonicalize keeps within a spec, kept
+ *  across the specs of one system too (two specs of the flopped bar chart: one draws its order
+ *  lengths from the axis, one from 45, and the longer bars scored higher, 2026-12-16); then the
+ *  higher score. */
+export function betterRepresentative(a: Pick<FoundSystem, 'loose' | 'total'> & { spec?: Spec }, b: Pick<FoundSystem, 'loose' | 'total'> & { spec?: Spec }, cfg: Config): boolean {
   const tol = cfg.systems.solver.exactTol;
   const ea = (a.loose ?? Infinity) <= tol;
   const eb = (b.loose ?? Infinity) <= tol;
-  return ea !== eb ? ea : a.total > b.total;
+  if (ea !== eb) return ea;
+  const aa = startsOnAxis(a.spec);
+  const ab = startsOnAxis(b.spec);
+  return aa !== ab ? aa : a.total > b.total;
 }
 
 export interface EnumerationReport {
@@ -421,7 +441,7 @@ export function* enumerateSteps(
         if (!prev) found.set(key, { key, label: systemLabel(ex, cfg), spec: cs, template, figure: Array.from(figure), total: t, specs: 1, loose });
         else {
           prev.specs++;
-          if (betterRepresentative({ loose, total: t }, prev, cfg))
+          if (betterRepresentative({ loose, total: t, spec: cs }, prev, cfg))
             Object.assign(prev, { spec: cs, template, figure: Array.from(figure), total: t, label: systemLabel(ex, cfg), loose });
         }
       }

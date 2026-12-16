@@ -14,7 +14,8 @@ import { inFigureSpace, type Figure } from '../figure';
 import { SCORING_OPTIONS, applyScoringValues, defaultScoringValues, type OptionValue } from '../../scoringOptions';
 import { seedToDataSet } from '../data';
 import { BUILTIN_SYSTEMS } from './builtins';
-import { systemFromDefinition, type SystemDefinition } from './define';
+import { systemFromDefinition, systemKey, type SystemDefinition } from './define';
+import { extractParts } from './extract';
 import { foundDefinition, isFoundSystem, type EnumerationReport, type FoundSystem } from './enumerate';
 import { rawTermsFor, structuralSignature, type ScoreDbData } from './scoreDb';
 import type { RepSystem } from './system';
@@ -115,6 +116,27 @@ export function* scoreSystemsSteps(
  *  every dataset? A system that does not is banned from the database (scoreSystemsSteps). */
 export function drawsInFigureSpace(s: RepSystem, seeds: readonly number[], cfg: Config): boolean {
   return seeds.every((seed) => inFigureSpace(s.realize(seedToDataSet(seed, cfg), cfg), cfg));
+}
+
+/**
+ * The built-in (or library) systems that ARE a bundle system: the same system key — the same
+ * correspondences and held-still readings — read off the system's drawing of the bundle's reference
+ * dataset (as enumeration keys its systems). Such a system is one system drawn twice: the bundle
+ * holds its canonical drawing (order at evenly spaced levels starting one step off the axis,
+ * standard still levels), the built-in its hand-made recipe (the Bar chart's first bar ON the axis,
+ * its own spacing). The Database tab ranks each system once, under the canonical drawing.
+ * Returns other id → bundle system id.
+ */
+export function bundleTwins(others: readonly RepSystem[], b: Pick<DatabaseBundle, 'systems' | 'readings' | 'enumeration'>, bundled: readonly RepSystem[], cfg: Config): Map<string, string> {
+  const d = seedToDataSet(b.enumeration.dataSeed, cfg);
+  const idOfKey = new Map<string, string>();
+  b.systems.forEach((s, i) => { const id = bundled[i]?.id; if (id) idOfKey.set(s.key, id); });
+  const out = new Map<string, string>();
+  for (const s of others) {
+    const twin = idOfKey.get(systemKey(extractParts(s.realize(d, cfg), d, cfg)));
+    if (twin) out.set(s.id, twin);
+  }
+  return out;
 }
 
 /** Every system the Database tab ranks: the built-ins first, then the bundle's. */

@@ -17,7 +17,7 @@ import { inFigureSpace } from '../figure';
 import { allCarriers, carriers } from '../measurements/registry';
 import { SCORING_PRESETS, applyScoringValues } from '../../scoringOptions';
 import { BUILTIN_SYSTEMS } from './builtins';
-import { bundleSystems, databaseCfg, databaseSeeds, isDatabaseBundle, onDatabaseReadings, structuralSetups, type DatabaseBundle } from './database';
+import { bundleSystems, bundleTwins, databaseCfg, databaseSeeds, isDatabaseBundle, onDatabaseReadings, structuralSetups, type DatabaseBundle } from './database';
 import { enumerationPlan } from './enumerate';
 import { linearWeights, missing, rawTermsFor, recombine, structuralSignature } from './scoreDb';
 import { unpack } from '../../persistence/scoreDb';
@@ -63,6 +63,38 @@ describe('database: the bundle', () => {
     expect(new Set(b.systems.map((s) => s.key)).size).toBe(b.systems.length);
   });
 
+  it('a built-in that is a bundle system is found as its twin (one system, one row): the Bar chart is the canonical vertical bars', () => {
+    const cfg = databaseCfg(config);
+    const b = bundled as unknown as DatabaseBundle;
+    const sys = bundleSystems(b, cfg);
+    const twins = bundleTwins(BUILTIN_SYSTEMS, b, sys, cfg);
+    const bars = sys.find((s) => s.id === twins.get('bars'));
+    expect(bars?.note).toMatch(/length carries values/);
+    expect(bars?.note).toMatch(/carries label order/);
+    // a different system is no twin: mid-anchored bars hold no lower y still
+    expect(twins.has('mid-anchored-bars')).toBe(false);
+    // the twin's canonical drawing starts one order step off the axis; the built-in's on it
+    const d = seedToDataSet(b.enumeration.dataSeed, cfg);
+    expect(bars!.realize(d, cfg)[0]).toBeGreaterThan(1);
+    expect(BUILTIN_SYSTEMS.find((s) => s.id === 'bars')!.realize(d, cfg)[0]).toBeCloseTo(0, 6);
+  });
+
+  it('the flopped bar chart (bars along x from the axis, length = label order, height = values) is in, drawn from the axis', () => {
+    // its near-distance reading is blind to sign: the solver used to land some datasets' bars at
+    // y = −value (banned), and the representative started its order lengths at 45 (2026-12-16)
+    const key = 'order+frame.hi.projPar,order+page.displacement.magnitude,sales+frame.hi.projPerp,sales+frame.lo.magnitude|frame.lo.projPar,page.displacement.angle';
+    const k = b.systems.findIndex((s) => s.key === key);
+    expect(k).toBeGreaterThanOrEqual(0);
+    expect(b.systems[k]!.spec.canonical?.start.every((v) => v === 0)).toBe(true);
+    const cfg = databaseCfg(config);
+    const sys = bundleSystems(b, cfg)[k]!;
+    for (const seed of b.seeds) {
+      const f = sys.realize(seedToDataSet(seed, cfg), cfg);
+      expect(inFigureSpace(f, cfg)).toBe(true);
+      expect(Math.abs(Math.min(f[0]!, f[2]!))).toBeLessThan(cfg.figureSpace.tol); // the first bar starts on the axis (held still to solver.exactTol)
+    }
+  });
+
   it('every system has every dataset under every structural setup (nothing left to score)', () => {
     const db = unpack(b.scores);
     // a built-in whose drawing leaves the figure space (config figureSpace: no negative
@@ -106,8 +138,8 @@ describe('database: the bundle', () => {
     for (const seed of b.seeds.slice(0, 3)) {
       const f = def.realize(seedToDataSet(seed, cfg), cfg);
       for (let i = 0; i < 12; i++) {
-        expect(Math.abs(Math.min(f[4 * i + 1]!, f[4 * i + 3]!))).toBeLessThan(1e-6); // on the axis
-        expect(Math.abs(f[4 * i + 2]! - f[4 * i]!)).toBeLessThan(1e-6); // upright
+        expect(Math.abs(Math.min(f[4 * i + 1]!, f[4 * i + 3]!))).toBeLessThan(1e-4); // on the axis (held still to solver.exactTol)
+        expect(Math.abs(f[4 * i + 2]! - f[4 * i]!)).toBeLessThan(1e-5); // upright (the solver holds tilt to exactTol, not to float precision)
       }
     }
     // most systems hold every constant exactly; the rest have no rule that does

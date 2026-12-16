@@ -812,6 +812,9 @@ export const config = {
       orderFill: 0.9, // carried order: the levels span this fraction of the half-extent
       angleMargin: 0.05, // carried values on an angle (interval): keep this fraction of the range off the wrap
       templates: [1, 2], // generic random figures (seeds) the solver starts from; first that fits wins
+      // the cheap screen in canonicalize is not yet exact: a screened drawing counts as inside the
+      // figure space while no coordinate is below −screenSpaceTol (page units)
+      screenSpaceTol: 1,
       keep: 400, // distinct systems stored per run (the best on the reference dataset)
       secondsPerSpec: 0.11, // measured cost of one spec on one core (for the time estimate shown)
       // Which readings may carry values REVERSED (a bigger value → a smaller reading): 'none' (Gabriel

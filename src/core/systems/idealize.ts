@@ -23,7 +23,7 @@
 
 import type { Config } from '../../config';
 import type { DataSet } from '../data';
-import type { Figure } from '../figure';
+import { inFigureSpace, type Figure } from '../figure';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { allCarriers, type Carrier } from '../measurements/registry';
 import { anchorDir, readingScalar } from '../measurements/readings';
@@ -477,7 +477,14 @@ function construct(targets: Target[], cfg: Config, template: Figure, iters: numb
       it++;
       const w = worstSeg(i);
       if (!best || w < best.w) best = { seg: x.slice(4 * i, 4 * i + 4), w };
-      if (w <= (exact ? S.exactTol : S.polishFrom)) break;
+      // a segment that holds but leaves the figure space (config figureSpace: no negative
+      // coordinates) is not done: a sign-blind reading (a near distance, a length) holds on the
+      // mirror side too, and the next start may land on the allowed one (the flopped bar chart's
+      // bars at y = −value, 2026-12-16). It stays the fallback if no start lands inside
+      if (w <= (exact ? S.exactTol : S.polishFrom) && inFigureSpace(x.subarray(4 * i, 4 * i + 4), cfg)) {
+        best = { seg: x.slice(4 * i, 4 * i + 4), w };
+        break;
+      }
     }
     x.set(best!.seg, 4 * i);
     loss += best!.w * best!.w;
