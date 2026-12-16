@@ -331,6 +331,27 @@ export const config = {
     // graded gate V/(V+θ²), which kept rewarding spread far past legibility. Measured on the
     // database: the built-in vs generated bar chart gap is 0.074 at k = 1, 0.035 at 2, 0.003 at 4.
     sharpness: 4,
+    // ITEM VISIBILITY (2026-12-16, core/occlusion.ts): a reader must find each item's mark before
+    // reading anything off it. The spread threshold above judges each reading's numbers and so
+    // passes a COLLAPSED figure (every segment along one line, short ones buried inside long
+    // ones): its readings spread widely, yet most items cannot be seen. Per item, e_i = the
+    // fraction of its own ink not covered by another item's ink (cover = ½ at one stroke width,
+    // sharpened by k); the item is FOUND if at least half its ink is exposed, or at least
+    // exposedLength of it (both pass/fail, combined as either-or), and every carrier's salience is
+    // scaled by V = the mean over items of found. Marks a few stroke widths apart give V = 1 to float
+    // precision. on: false is the pre-2026-12-16 score, bit for bit.
+    occlusion: {
+      on: true,
+      strokeWidth: 2, // page units: the legibility.spreadFloorLen / inkedFraction.inkWidth scale
+      sharpness: 4,
+      // own-ink samples per item (endpoints included). 5 keeps the evolver's cost at about +40%
+      // per evaluation; e_i is resolved in fifths, plenty for a pass/fail at one half.
+      samples: 5,
+      // θ (page units) of the exposed-LENGTH test: an item is also found when at least about this
+      // much of its ink is uncovered, whatever the fraction (a fan's spokes share a covered hub).
+      // The θ_ink scale: ink shorter than the equality tolerance proves nothing.
+      exposedLength: 5,
+    },
   },
 
   // ── Angle readings live on a circle (2026-12-13, core/fidelity/circular.ts) ──
@@ -523,6 +544,21 @@ export const config = {
     maxSteps: 5000, // per-TRAJECTORY hard step cap; initial value of the live GUI control (session.setMaxSteps)
     maxTotalSteps: 200000, // GLOBAL session cap on step() calls — a safety net that force-finishes everything
     qualityThreshold: 0.9, // normalized score to count a converged run as "success" (bench)
+  },
+
+  // ── The figure space: where a system may put ink (2026-12-16) ─────────────
+  // Gabriel: "i propose we just don't allow negative x,y values." With the page centered on the
+  // frame origin, most systems had mirror-image twins (bars left/right of the axis, above/below
+  // it) that only add noisy variation to the database. nonNegative bans them: a system's drawing
+  // counts only if every endpoint has x, y ≥ −tol (tol absorbs the solver's exactness, far below
+  // anything a reader sees). The test data are strictly positive (dataInit, 10–1000), so nothing
+  // the data says needs a negative coordinate. Consumed where systems are DRAWN: the enumeration's
+  // canonical drawings (enumerate.ts canonicalize) and the database's per-dataset drawings
+  // (database.ts scoreSystemsSteps). The score itself and the evolver are unchanged: the page
+  // (pageBounds) stays centered, so mirrored figures still score as before when drawn by hand.
+  figureSpace: {
+    nonNegative: true,
+    tol: 1e-3, // page units
   },
 
   // ── Figure init (CONCEPT §2: random 48-vector from a seed) ───────────────

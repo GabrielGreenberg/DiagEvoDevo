@@ -19,7 +19,7 @@ import type { Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
 import { allCarriers } from '../core/measurements/registry';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
-import { bundleDefinitions, databaseCfg, databaseSeeds, isDatabaseBundle, type DatabaseBundle } from '../core/systems/database';
+import { bundleDefinitions, databaseCfg, drawsInFigureSpace, databaseSeeds, isDatabaseBundle, type DatabaseBundle } from '../core/systems/database';
 import { LINEAR_KEYS, emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow, type ScoreDbData } from '../core/systems/scoreDb';
 import { learnWeights, marginRows, summarize, weightRanges, type SweepSummary } from '../core/systems/sweep';
 import type { RepSystem } from '../core/systems/system';
@@ -142,13 +142,29 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   };
 
   // ── which systems, which setup, which datasets ──────────────────────────────────────────
+  // a built-in or library system that draws outside the figure space (config figureSpace: no
+  // negative coordinates — the bars hanging below the axis) is banned, as the bundle's own are
+  // (database.ts scoreSystemsSteps); checked once per system and setting
+  const inSpace = new Map<string, boolean>();
+  const allowed = (s: RepSystem): boolean => {
+    const cfg = cfgNow();
+    const key = `${s.id}|${JSON.stringify(cfg.figureSpace)}`;
+    let ok = inSpace.get(key);
+    if (ok === undefined) inSpace.set(key, (ok = drawsInFigureSpace(s, seeds(), cfg)));
+    return ok;
+  };
   const systems = (): RepSystem[] => {
-    const out: RepSystem[] = [...BUILTIN_SYSTEMS];
-    const seen = new Set(out.map((s) => s.id));
-    for (const s of [...deps.library.all(), ...bundled])
+    const out: RepSystem[] = BUILTIN_SYSTEMS.filter(allowed);
+    const seen = new Set(BUILTIN_SYSTEMS.map((s) => s.id));
+    for (const s of deps.library.all())
       if (!seen.has(s.id)) {
         seen.add(s.id);
-        out.push(s);
+        if (allowed(s)) out.push(s);
+      }
+    for (const s of bundled)
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        out.push(s); // the bundle holds only systems inside the figure space
       }
     return out;
   };
@@ -267,7 +283,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     if (bundleState === 'loading') info.textContent = 'Loading the database…';
     else if (!bundle) info.textContent = `No bundled database: run npm run database. Ranking the built-in systems and yours over the database readings (${names}).`;
     else
-      info.textContent = `${bundle.systems.length.toLocaleString()} complete systems over ${bundle.readings.length} readings (${bundle.readings.map(readingLabel).join(', ')}), from ${bundle.enumeration.specCount.toLocaleString()} candidates (${bundle.enumeration.feasible.toLocaleString()} could be drawn exactly${bundle.enumeration.uncanonical ? `, ${bundle.enumeration.uncanonical.toLocaleString()} of them not at the standard levels and left out` : ''}). Each is drawn canonically: order at evenly spaced positions, held-still readings at standard levels (on the axis; horizontal, 45° or vertical), the score choosing among them. Each is scored on ${bundle.seeds.length} datasets under every combination of the Scoring panel's switches (${unpackedSetups()} distinct setups; strengths re-rank instantly, other numbers are scored here).`;
+      info.textContent = `${bundle.systems.length.toLocaleString()} complete systems over ${bundle.readings.length} readings (${bundle.readings.map(readingLabel).join(', ')}), from ${bundle.enumeration.specCount.toLocaleString()} candidates (${bundle.enumeration.feasible.toLocaleString()} could be drawn exactly${bundle.enumeration.uncanonical ? `, ${bundle.enumeration.uncanonical.toLocaleString()} of them not at the standard levels and left out` : ''}${bundle.enumeration.outOfSpace ? `, ${bundle.enumeration.outOfSpace.toLocaleString()} of those only with negative coordinates, which are not allowed` : ''}). Each is drawn canonically: order at evenly spaced positions, held-still readings at standard levels (on the axis; horizontal, 45° or vertical), the score choosing among them. Each is scored on ${bundle.seeds.length} datasets under every combination of the Scoring panel's switches (${unpackedSetups()} distinct setups; strengths re-rank instantly, other numbers are scored here).`;
   }
 
   function renderRanking(): void {

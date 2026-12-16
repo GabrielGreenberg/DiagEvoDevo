@@ -50,6 +50,7 @@ import {
   xyOrderBars,
   xyOrderBarsControl,
   gradedObjective,
+  noOcclusion,
 } from './fixtures';
 import { mulberry32, uniform } from './rng';
 
@@ -193,6 +194,10 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
   // figures have an angle carrier straddling the ±π cut, so its salience is now read from the
   // widest gap; their old values are reproduced bit-exactly at unwrapAtGap = false
   // (circular.test.ts, off-switch). The bar charts and the spoke never straddle: unchanged.
+  // RE-SCOPED 2026-12-16 (item visibility, core/occlusion.ts): a new default term; these pins are
+  // the objective with it OFF (salience.occlusion.on = false reproduces them bit for bit).
+  const OFF = noOcclusion(config);
+  const OFF_EXPLICIT = noOcclusion(EXPLICIT_DEFAULTS);
   const PRE_BUILD: [string, Figure, number, number][] = [
     ['pageGolden(+1)', pageGoldenBarChart(data, config, 1), 1.4630419862420092, 1.4234073917629753],
     ['pageGolden(-1)', pageGoldenBarChart(data, config, -1), 1.4458896940620163, 1.4072441774758235],
@@ -213,17 +218,17 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
 
   it('exact-path totals Object.is the pre-build pins (default cfg AND explicit-default knobs)', () => {
     for (const [name, f, exact] of PRE_BUILD) {
-      expect(Object.is(scoreExact(f, data, config).total, exact), `${name} default`).toBe(true);
-      expect(Object.is(scoreExact(f, data, EXPLICIT_DEFAULTS).total, exact), `${name} explicit`).toBe(true);
+      expect(Object.is(scoreExact(f, data, OFF).total, exact), `${name} default`).toBe(true);
+      expect(Object.is(scoreExact(f, data, OFF_EXPLICIT).total, exact), `${name} explicit`).toBe(true);
     }
   });
 
   it('Value-path totals Object.is the pre-build pins; tape node count EQUALS the pre-build count', () => {
     for (const [name, f, , value] of PRE_BUILD) {
-      const sv = scoreValue(leavesOf(f), data, config);
+      const sv = scoreValue(leavesOf(f), data, OFF);
       expect(Object.is(sv.total.data, value), `${name} value total`).toBe(true);
       expect(countNodes(sv.total), `${name} nodes`).toBe(nodesFor(f));
-      const svE = scoreValue(leavesOf(f), data, EXPLICIT_DEFAULTS);
+      const svE = scoreValue(leavesOf(f), data, OFF_EXPLICIT);
       expect(Object.is(svE.total.data, value), `${name} explicit value total`).toBe(true);
       expect(countNodes(svE.total), `${name} explicit nodes`).toBe(nodesFor(f));
       expect(sv.inked, `${name} no inked field at defaults`).toBeUndefined();
@@ -233,13 +238,13 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
   it('gradScore: elementwise Object.is between default cfg and explicit-default knobs; pageGolden grads reproduce the pre-build vector', { timeout: 60000 }, () => {
     // Pre-build 48-leaf gradient of pageGolden(+1) — scratch/repin_look.ts §1 (commit 6b8149a).
     const PRE_GRAD = [-0.0001248725786009404, -0.00015705124467510736, -0.00015178458804166196, 0.00004397039764778665, 0.000039339500486858876, -0.0019934054548541302, 0.000040884000808510916, 0.0018228365552460707, 0.000029220997592051577, -0.0003759546912458792, -0.0000359403198532868, 0.0008976021502364782, 0.000013764779833288913, -0.000373196626786765, 0.000011052864077862676, 0.00040977429223917775, 0.0000048458746267706515, -0.0001799620316330664, -0.000026298956139110904, 0.0005276111527417746, 0.00006532428158150413, -0.0009479237556001958, 0.00006697680225786371, 0.0006400350765942699, 0.00009130078043151624, -0.0004978142688571307, 0.000006367019964678662, 0.0012016036054331486, 0.00002804781002720548, -0.00010275211280718117, 3.373252329931726e-7, 0.00035942593612961634, 0.00004206519860731191, -0.00008937760357674789, 0.00003959561248949477, 0.00025508137091212154, -0.0000033885327041715478, -0.0009677715769839287, -0.00002747213770978773, 0.0009847193234776982, 0.000014345892500020502, -0.0003222613716045548, 0.00002208616139300209, 0.0006334224310021295, 0.00014647564673676426, -0.000037794747923507494, 0.00014622111313274038, -0.006444298282043008];
-    const gp = gradScore(pageGoldenBarChart(data, config, 1), data, config).grad;
+    const gp = gradScore(pageGoldenBarChart(data, config, 1), data, OFF).grad;
     for (let i = 0; i < 48; i++) {
       expect(Object.is(gp[i], PRE_GRAD[i]), `pageGolden pre-build grad leaf ${i}`).toBe(true);
     }
     for (const [name, f] of PRE_BUILD) {
-      const g1 = gradScore(f, data, config).grad;
-      const g2 = gradScore(f, data, EXPLICIT_DEFAULTS).grad;
+      const g1 = gradScore(f, data, OFF).grad;
+      const g2 = gradScore(f, data, OFF_EXPLICIT).grad;
       for (let i = 0; i < 48; i++) {
         expect(Object.is(g1[i], g2[i]), `${name} grad leaf ${i}`).toBe(true);
       }
@@ -249,8 +254,8 @@ describe('look aggregation §6.1: default knobs reproduce the certified objectiv
   it('Breakdown leaf walk: zero diffs between default cfg and explicit-default knobs, and NO look-mode leaves at defaults', () => {
     const fails: string[] = [];
     for (const [name, f] of PRE_BUILD) {
-      const base = breakdownLeaves(scoreExact(f, data, config));
-      fails.push(...diffLeaves(name, base, breakdownLeaves(scoreExact(f, data, EXPLICIT_DEFAULTS))));
+      const base = breakdownLeaves(scoreExact(f, data, OFF));
+      fails.push(...diffLeaves(name, base, breakdownLeaves(scoreExact(f, data, OFF_EXPLICIT))));
       // structural absence: the certified Breakdown shape carries no look-mode leaves
       expect(base.some(([p]) => p.includes('lookWeight') || p.includes('effectiveLooks') || p.startsWith('bonus.ink')), name).toBe(false);
     }

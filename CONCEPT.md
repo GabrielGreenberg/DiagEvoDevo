@@ -377,6 +377,27 @@ Gabriel: layout constants must not affect the score; visibility is pass/fail. Th
 carryQ / quietSalience thresholds are calibrated there, and a saturated gate let one-dataset
 accidental agreements (a fan's horizontal run) enter a system as false correspondences.
 
+**A reader must find each item before reading it** (2026-12-16; `core/occlusion.ts`, config
+`salience.occlusion`). The gate above asks of each *reading* whether its numbers spread past the
+reader's resolution; it cannot see that the *marks* those numbers are read off may hide each other.
+A collapsed figure — every segment along one line, the short ones buried inside the long ones —
+passes it: its readings (left x, length, …) spread widely, yet most items are invisible. So every
+cell's salience is also scaled by the figure's **item visibility** V:
+
+```
+cover_j(p) = 1 / (1 + (d²_j(p)/w²)ᵏ)                    ink of item j covers point p (½ at w)
+e_i        = mean_{p on item i} Π_{j≠i} (1 − cover_j(p)) the fraction of i's ink left exposed
+found_i    = 1 − (1 − f(e_i))·(1 − g(e_i·L_i/θ))        exposed by half, OR by θ of length
+V          = mean_i found_i,      s(c) ← V · s(c)
+```
+
+f and g are the same pass/fail odds gate as above (f at e = ½; g at exposed length θ = 5, the
+θ_ink scale; w = 2, the reader's resolution, legibility.spreadFloorLen). Marks a few strokes apart
+give V = 1 to float precision; a short bar is never docked for being short, only for being
+covered; a fan's long spokes are found by their exposed outer stretch though their hub is shared,
+while spokes too short to leave the hub are lost in it. V is computed on the figure with each
+segment in a canonical orientation, so an endpoint swap leaves its value and gradient bit-identical.
+
 **An angle's spread is read on its circle** (2026-12-13; `fidelity/circular.ts`, config
 `angles.unwrapAtGap`). atan2 reports angles in (−π, π], but the circle has no cut, and the
 axial tilt of a *vertical* mark is π — exactly on it. So Var(c) for an angle carrier is taken

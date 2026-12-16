@@ -39,6 +39,15 @@ export function seedToFigure(seed: number, cfg = config): Figure {
   return f;
 }
 
+/** Is the figure inside the allowed figure space (config figureSpace: with nonNegative, every
+ *  coordinate ≥ −tol)? A config written before the field existed allows everything. */
+export function inFigureSpace(f: ArrayLike<number>, cfg = config): boolean {
+  const s = cfg.figureSpace;
+  if (!s?.nonNegative) return true;
+  for (let i = 0; i < f.length; i++) if (!(f[i]! >= -s.tol)) return false;
+  return true;
+}
+
 export function cloneFigure(f: Figure): Figure {
   return new Float64Array(f);
 }

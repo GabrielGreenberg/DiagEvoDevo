@@ -10,7 +10,7 @@ import type { Config } from '../../config';
 import { allCarriers } from '../measurements/registry';
 import { defaultSeeds } from './census';
 import type { DataSet } from '../data';
-import type { Figure } from '../figure';
+import { inFigureSpace, type Figure } from '../figure';
 import { SCORING_OPTIONS, applyScoringValues, defaultScoringValues, type OptionValue } from '../../scoringOptions';
 import { seedToDataSet } from '../data';
 import { BUILTIN_SYSTEMS } from './builtins';
@@ -50,7 +50,7 @@ export interface DatabaseBundle {
   /** The datasets every system is scored on. */
   seeds: number[];
   /** What the enumeration did: the reference dataset, specs in the plan, how many could be drawn. */
-  enumeration: { dataSeed: number; specCount: number; feasible: number; uncanonical: number };
+  enumeration: { dataSeed: number; specCount: number; feasible: number; uncanonical: number; outOfSpace?: number };
   systems: DatabaseSystem[];
   /** Raw terms per (structural setup, system id, seed), in the score database's packed form. */
   scores: unknown;
@@ -80,24 +80,41 @@ export function* scoreSystemsSteps(
   /** Drawings by `${systemId}|${seed}`: reused when present, added when drawn (a scalar sweep
    *  redraws nothing — a drawing does not depend on the scoring setup). */
   drawings: Map<string, Figure> = new Map(),
+  /** Collects the ids of systems left out because a drawing broke the figure space. */
+  banned?: string[],
 ): Generator<{ done: number; total: number }, void, void> {
   const data = new Map<number, DataSet>();
   const total = systems.length * seeds.length;
   let done = 0;
-  for (const s of systems)
-    for (const seed of seeds) {
+  for (const s of systems) {
+    // draw on every dataset first: a system any of whose drawings leaves the figure space (config
+    // figureSpace — negative coordinates) is banned and gets no scores at all
+    const figs = seeds.map((seed) => {
       let d = data.get(seed);
       if (!d) data.set(seed, (d = seedToDataSet(seed, drawCfg)));
       const key = `${s.id}|${seed}`;
       let fig = drawings.get(key);
       if (!fig) drawings.set(key, (fig = s.realize(d, drawCfg)));
-      for (const cfg of setups) {
-        const sig = structuralSignature(cfg);
-        const t = (db.setups[sig] ??= { signature: sig, createdAt: 0, entries: {} });
-        (t.entries[s.id] ??= {})[seed] = rawTermsFor(fig, d, cfg);
-      }
+      return { seed, d, fig };
+    });
+    const allowed = figs.every((x) => inFigureSpace(x.fig, drawCfg));
+    if (!allowed) banned?.push(s.id);
+    for (const { seed, d, fig } of figs) {
+      if (allowed)
+        for (const cfg of setups) {
+          const sig = structuralSignature(cfg);
+          const t = (db.setups[sig] ??= { signature: sig, createdAt: 0, entries: {} });
+          (t.entries[s.id] ??= {})[seed] = rawTermsFor(fig, d, cfg);
+        }
       yield { done: ++done, total };
     }
+  }
+}
+
+/** Does the system draw inside the figure space (config figureSpace: no negative coordinates) on
+ *  every dataset? A system that does not is banned from the database (scoreSystemsSteps). */
+export function drawsInFigureSpace(s: RepSystem, seeds: readonly number[], cfg: Config): boolean {
+  return seeds.every((seed) => inFigureSpace(s.realize(seedToDataSet(seed, cfg), cfg), cfg));
 }
 
 /** Every system the Database tab ranks: the built-ins first, then the bundle's. */

@@ -10,6 +10,35 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 15: no negative coordinates; a reader must find each item (2026-12-16)
+User: "we're getting a lot of noisy variation from allowing negative x/y values … i propose we just
+don't allow negative x,y values", and a collapsed figure (every segment on one horizontal line, the
+short ones inside the long ones) that "should be caught by the threshold".
+- Diagnosis: the threshold judges each READING's spread; a collapsed figure's readings all spread
+  widely, so it passes. Not caused by dropping the rescale: under k = 1 (PR #9 bundle) collapsed
+  systems already sat ≈ 0.20 below bars; before this step the worst (#17, 1.700) sat 0.15 below.
+- Item visibility (core/occlusion.ts, config salience.occlusion, CONCEPT "A reader must find each
+  item"): per item, the exposed fraction e_i of its own ink (cover ½ at one stroke width w = 2,
+  k = 4); found if half exposed OR ≥ 5 units exposed (pass/fail, either-or); every salience × V =
+  mean found. V = 1 to float precision for bars, floating bars, dots, short bars. One Value node over
+  the 48 leaves, differentiated on the canonically oriented figure: exchange-bit-exact (value and
+  gradient). The system READER (extract.readCfg) reads roles with it OFF — reading through it made
+  partly hidden systems vanish from the enumeration instead of ranking low.
+- Figure space (config figureSpace.nonNegative, tol 1e-3; figure.inFigureSpace): enumeration
+  canonical drawings must be non-negative (535 of 1,055 uncanonical specs had exact drawings only
+  with negative coordinates — report field outOfSpace); the database bans any system whose drawing
+  on some dataset goes negative (72 enumerated systems; built-ins mirrored-bars and dial), and the
+  Database tab leaves banned built-ins/library systems out. The score, page and evolver are
+  unchanged. Test data are strictly positive (10–1000).
+- Off-switch: occlusion.on = false is the old objective bit for bit; fixtures.gradedObjective and
+  noOcclusion carry it; pin files and angle/solver tests on fans, dials and pile-ups run with it off.
+- Rebuilt bundle: 440 systems + 9 built-ins, 10 datasets. Default: db vertical bars 1.850, db
+  horizontal bars 1.848, built-in Bar chart #3 1.843; then mid-anchored bars 1.687. Swapped bars
+  fell #5 → #37 (1.551; bunched small values overlap). Collapsed systems now at the very bottom
+  (≤ 0.12). Penalties at 2: db vertical bars #1 in 36/36 variants, the built-in #2 or #3.
+- Known: spokes (quarter-turn fan, small values) V ≈ 0.39 — short spokes lost in the hub; the
+  hopSession contract tests time out at 30 s here, as on main.
+
 ### ✅ WORKBENCH step 14: the agreement bonus stops docking short bars (2026-12-15)
 After step 13, swapped-bar systems led bars by +0.03, entirely through the agreement bonus: its
 per-item ink gate ‖disp‖²/(‖disp‖²+θ_ink²), θ_ink = 5, docked a bar chart's SHORT bars (small

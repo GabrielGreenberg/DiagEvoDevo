@@ -13,6 +13,7 @@
 import { describe, it, expect } from 'vitest';
 import { config, type Config } from '../../config';
 import { seedToDataSet } from '../data';
+import { inFigureSpace } from '../figure';
 import { allCarriers, carriers } from '../measurements/registry';
 import { SCORING_PRESETS, applyScoringValues } from '../../scoringOptions';
 import { BUILTIN_SYSTEMS } from './builtins';
@@ -64,8 +65,18 @@ describe('database: the bundle', () => {
 
   it('every system has every dataset under every structural setup (nothing left to score)', () => {
     const db = unpack(b.scores);
-    const sys = [...BUILTIN_SYSTEMS, ...bundleSystems(b, cfg)];
-    for (const s of setups) expect(missing(db, s, sys, b.seeds)).toHaveLength(0);
+    // a built-in whose drawing leaves the figure space (config figureSpace: no negative
+    // coordinates) is banned: it has NO scores at all, never a partial set
+    const allowed = (s: (typeof BUILTIN_SYSTEMS)[number]): boolean => b.seeds.every((seed) => inFigureSpace(s.realize(seedToDataSet(seed, cfg), cfg), cfg));
+    const banned = BUILTIN_SYSTEMS.filter((s) => !allowed(s));
+    expect(banned.map((s) => s.id)).toContain('mirrored-bars'); // the bars hanging below the axis
+    const sys = [...BUILTIN_SYSTEMS.filter(allowed), ...bundleSystems(b, cfg)];
+    for (const s of setups) {
+      expect(missing(db, s, sys, b.seeds)).toHaveLength(0);
+      for (const x of banned) expect(db.setups[structuralSignature(s)]!.entries[x.id], x.id).toBeUndefined();
+    }
+    // and every bundled system's reference drawing is in the figure space
+    for (const x of b.systems) expect(inFigureSpace(x.figure, cfg), x.label).toBe(true);
   }, 60_000);
 
   it('stored cells recombine to the score of the system drawn afresh', () => {

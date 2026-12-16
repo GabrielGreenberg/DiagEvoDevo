@@ -27,7 +27,7 @@
 
 import { N_PARAMS, type Config } from '../../config';
 import { seedToDataSet, type DataSet } from '../data';
-import type { Figure } from '../figure';
+import { inFigureSpace, type Figure } from '../figure';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { carriers, type Carrier } from '../measurements/registry';
 import { randomFigure } from '../recipes';
@@ -262,13 +262,16 @@ function* product(options: readonly number[][]): Generator<number[]> {
  * within the agreement tolerance. Of those, the score on `data` picks the best.
  * Only if none holds may the order readings start at other standard levels too (two readings that
  * both start at 0 can clash: right x at 0 forces left x ≤ 0), and only then are the generic
- * templates tried. Null if nothing holds.
+ * templates tried. A drawing that holds exactly but leaves the figure space (config figureSpace:
+ * no negative coordinates) does not count; `why.outOfSpace` records that one did. Null if nothing
+ * holds.
  */
 export function canonicalize(
   spec: Spec,
   data: DataSet,
   cfg: Config,
   figure: Figure,
+  why: { outOfSpace?: boolean } = {},
 ): { result: SpecResult; parts: ReturnType<typeof extractParts> } | null {
   const byId = new Map(carriers(cfg).map((c) => [c.id, c]));
   const levelsOf = (role: Role) => spec.readings.flatMap((id, i) => (spec.roles[i] === role ? [standardLevels(byId.get(id)!, cfg)] : []));
@@ -297,6 +300,10 @@ export function canonicalize(
       const res = idealize(specParts(c.spec, data, cfg), data, cfg, c.fig, { freeze: false });
       const worst = hardWorst(res);
       if (worst > S.exactTol) continue; // expressive adequacy: exactly, not within σ_eq
+      if (!inFigureSpace(res.figure, cfg)) {
+        why.outOfSpace = true; // exact, but with negative coordinates: banned
+        continue;
+      }
       return { result: { spec: c.spec, feasible: true, worst, figure: res.figure, template: c.seed }, parts: extractParts(res.figure, data, cfg) };
     }
     return null;
@@ -366,6 +373,9 @@ export interface EnumerationReport {
   feasible: number;
   /** Drawable specs with no canonical drawing (no standard levels hold): left out. */
   uncanonical: number;
+  /** Of those, specs that had an exact drawing only outside the figure space (config figureSpace:
+   *  negative coordinates). Absent in reports from before 2026-12-16. */
+  outOfSpace?: number;
   systems: FoundSystem[];
 }
 
@@ -387,6 +397,7 @@ export function* enumerateSteps(
   let done = 0;
   let feasible = 0;
   let uncanonical = 0;
+  let outOfSpace = 0;
   for (const spec of specs(plan)) {
     if (++i % of !== shard) continue;
     if (done >= total) break;
@@ -394,8 +405,12 @@ export function* enumerateSteps(
     done++;
     if (r.feasible) {
       feasible++;
-      const c = canonicalize(spec, data, cfg, r.figure);
-      if (!c) uncanonical++;
+      const why: { outOfSpace?: boolean } = {};
+      const c = canonicalize(spec, data, cfg, r.figure, why);
+      if (!c) {
+        uncanonical++;
+        if (why.outOfSpace) outOfSpace++;
+      }
       else {
         const { spec: cs, figure, template } = c.result;
         const ex = c.parts;
@@ -420,6 +435,7 @@ export function* enumerateSteps(
     specsTried: done,
     feasible,
     uncanonical,
+    outOfSpace,
     systems: [...found.values()].sort((a, b) => b.total - a.total),
   };
 }
@@ -449,6 +465,7 @@ export function mergeReports(reports: readonly EnumerationReport[], cfg: Config)
     specsTried: reports.reduce((a, r) => a + r.specsTried, 0),
     feasible: reports.reduce((a, r) => a + r.feasible, 0),
     uncanonical: reports.reduce((a, r) => a + (r.uncanonical ?? 0), 0),
+    outOfSpace: reports.reduce((a, r) => a + (r.outOfSpace ?? 0), 0),
     systems: [...found.values()].sort((a, b) => b.total - a.total),
   };
 }

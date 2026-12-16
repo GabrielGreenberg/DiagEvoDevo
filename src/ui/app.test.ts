@@ -19,7 +19,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { startApp } from './app';
 import { config, type Config } from '../config';
-import type { DatabaseBundle } from '../core/systems/database';
+import { databaseCfg, drawsInFigureSpace, type DatabaseBundle } from '../core/systems/database';
 import bundledDb from '../core/systems/database.json';
 import { loadUserSystems } from '../persistence/systems';
 import { seedToDataSet } from '../core/data';
@@ -1414,8 +1414,10 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     (mine.querySelector('.galremove') as HTMLButtonElement).click();
     expect(root.querySelectorAll('.galcard').length).toBe(repoCards);
     expect(JSON.parse(localStorage.getItem('diagram-evolver:gallery')!)).toHaveLength(0);
-    // re-judged under another setup: the fan holds under Default and fails under Neutral (and,
-    // since the visibility threshold, the spread bars fail under Default and hold under Neutral)
+    // re-judged under another setup: the spread bars fail under Default and hold under Neutral
+    // (since the visibility threshold). The fan used to fail under Neutral too; since item
+    // visibility (2026-12-16) its sheaf — every segment converging on one point — hides too much
+    // of itself, and bars beat it under both.
     const fails = (): string[] => [...root.querySelectorAll<HTMLElement>('.galcard.galbad')].map((c) => c.dataset.id!).sort();
     const fan = REPO_GALLERY.find((e) => e.name.startsWith('Fan'))!.id;
     const before = fails();
@@ -1424,7 +1426,7 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     q<HTMLButtonElement>(root, '[data-preset="neutral"]').click();
     tabBtn(root, 'gallery').click();
     expect(root.querySelectorAll('.galcard').length).toBe(repoCards);
-    expect(fails()).toContain(fan);
+    expect(fails()).not.toContain(fan);
     expect(fails()).not.toEqual(before);
     root.remove();
   });
@@ -1698,7 +1700,12 @@ const dbOpen = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-ta
 const dbInfo = (root: HTMLElement): string => q<HTMLElement>(root, '#databasetab .sysrankinfo').textContent!;
 const dbNames = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(3)')].map((t) => t.textContent!);
 const dbMeans = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(4)')].map((t) => t.textContent!);
-const dbTotal = (): number => BUILTIN_SYSTEMS.length + (bundledDb as unknown as DatabaseBundle).systems.length;
+/** Built-ins the Database tab ranks: those drawing inside the figure space (no negative coordinates). */
+const dbBuiltins = (): number => {
+  const cfg = databaseCfg(config);
+  return BUILTIN_SYSTEMS.filter((s) => drawsInFigureSpace(s, (bundledDb as unknown as DatabaseBundle).seeds, cfg)).length;
+};
+const dbTotal = (): number => dbBuiltins() + (bundledDb as unknown as DatabaseBundle).systems.length;
 const dbFull = (n: number): RegExp => new RegExp(`^${n.toLocaleString()} of ${n.toLocaleString()} systems scored on all ${config.systems.database.datasets} datasets`);
 const dbSetNum = (root: HTMLElement, id: string, x: number): void => {
   const input = q<HTMLInputElement>(root, `#scoringpanel .scnum[data-opt="${id}"]`);
@@ -1820,7 +1827,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
       dbOpen(root);
       await dbReady(root);
       dbSetNum(root, 'bestDominance', 4); // a number, not a switch: not in the bundle
-      const want = new RegExp(`^${(BUILTIN_SYSTEMS.length + 2).toLocaleString()} of ${dbTotal().toLocaleString()} systems scored on all`);
+      const want = new RegExp(`^${(dbBuiltins() + 2).toLocaleString()} of ${dbTotal().toLocaleString()} systems scored on all`);
       await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(`${want.source}.* under this scoring setup\\. The database holds ${((bundledDb as unknown as { scores: { tables: unknown[] } }).scores.tables.length + 1)} scoring setups`)), { timeout: 60000, interval: 100 });
       expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(false);
       root.remove();

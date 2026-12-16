@@ -42,14 +42,20 @@ if (argv.includes('--merge')) {
   const files = argv.slice(argv.indexOf('--merge') + 1).filter((f, i, a) => !f.startsWith('--') && a[i - 1] !== '--out' && a[i - 1] !== '--enum');
   const db: ScoreDbData = emptyDb();
   for (const f of files) importScoreDb(db, readFileSync(f, 'utf8'));
+  // systems the shards banned (a drawing left the figure space, config figureSpace) have no scores:
+  // leave them out of the bundle
+  const ids = bundleSystems({ systems: rep.systems, readings: rep.readings, enumeration: { dataSeed: rep.dataSeed, specCount: 0, feasible: 0, uncanonical: 0 } }, cfg).map((x) => x.id);
+  const scored = (id: string): boolean => Object.values(db.setups).some((t) => !!t.entries[id]);
+  const kept = rep.systems.filter((_, i) => scored(ids[i]!));
+  console.log(`${rep.systems.length - kept.length} systems left out: a drawing on some dataset left the figure space`);
   const bundle: DatabaseBundle = {
     version: 2,
     readings: rep.readings,
     seeds,
-    enumeration: { dataSeed: rep.dataSeed, specCount: rep.specCount, feasible: rep.feasible, uncanonical: rep.uncanonical ?? 0 },
+    enumeration: { dataSeed: rep.dataSeed, specCount: rep.specCount, feasible: rep.feasible, uncanonical: rep.uncanonical ?? 0, outOfSpace: rep.outOfSpace ?? 0 },
     // figures exactly as the shards drew from (the merged report's, already rounded to 1e-4): the app
     // redraws each system from this template, so it must be the one the scores were made from
-    systems: rep.systems.map(({ total: _t, ...s }) => s),
+    systems: kept.map(({ total: _t, ...s }) => s),
     scores: pack(db, 6),
     createdAt: Date.now(),
   };
@@ -66,7 +72,8 @@ if (argv.includes('--merge')) {
   const drawings = new Map<string, Float64Array>();
   const din = arg('drawings-in');
   if (din) for (const [k, v] of Object.entries(JSON.parse(readFileSync(din, 'utf8')) as Record<string, number[]>)) drawings.set(k, Float64Array.from(v));
-  const g = scoreSystemsSteps(db, mine, seeds, setups, cfg, drawings);
+  const banned: string[] = [];
+  const g = scoreSystemsSteps(db, mine, seeds, setups, cfg, drawings, banned);
   const t0 = Date.now();
   let r = g.next();
   while (!r.done) {
@@ -76,7 +83,7 @@ if (argv.includes('--merge')) {
     }
     r = g.next();
   }
-  console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)} s · ${banned.length} systems banned (a drawing left the figure space)${banned.length ? `: ${banned.filter((id) => !id.startsWith('enum-')).join(', ')}` : ''}`);
   if (out) writeFileSync(out, exportScoreDb(db));
   const dout = arg('drawings-out');
   if (dout) writeFileSync(dout, JSON.stringify(Object.fromEntries([...drawings].map(([k, f]) => [k, Array.from(f)]))));

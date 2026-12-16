@@ -45,6 +45,7 @@ import {
   dialChart,
   auditDegenerates,
   wellSeparatedData,
+  noOcclusion,
 } from './fixtures';
 import { gradcheckBuild } from './autograd/gradcheck';
 import { getMeasurement } from './measurements/registry';
@@ -531,7 +532,8 @@ describe('axial cut (f): θ_ax crossing ±π at tilt = π/2 is a BOUNDED localiz
   const after = mkFig(Math.PI / 2 + dlt);
 
   it('the fixture is adversarial: the tilt cell is salient and earning, and the straddle crosses the cut', () => {
-    const tilt = scoreExact(before, data)
+    // the needles share a hub: judge the angle cell with item visibility off (fixtures.ts)
+    const tilt = scoreExact(before, data, noOcclusion())
       .relations.find((r) => r.key === 'sales')!
       .carriers.find((c) => c.id === TILT)!;
     expect(tilt.salience).toBeGreaterThan(0.5); // measured 0.6934

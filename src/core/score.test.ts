@@ -24,6 +24,7 @@ import {
   auditDegenerates,
   valueScale,
   valueSortedBars,
+  noOcclusion,
 } from './fixtures';
 import { mulberry32, uniform } from './rng';
 
@@ -303,7 +304,9 @@ describe('score v2: salience gate (audit defect 3: resolution-free fidelity)', (
     expect(b.quality).toBeLessThan(scoreExact(golden, data).quality / 3); // and stays far below legible
   });
   it('growing the spread recovers the score monotonically (scale is NO LONGER a full symmetry)', () => {
-    const rewards = [0.001, 0.01, 0.1, 1].map((k) => scoreExact(scaled(k), data).reward);
+    // the SPREAD gate alone (item visibility off: at 0.001 and 0.01 the shrunken bars overlap, so
+    // it zeroes both outright — see the occlusion tests)
+    const rewards = [0.001, 0.01, 0.1, 1].map((k) => scoreExact(scaled(k), data, noOcclusion()).reward);
     for (let i = 1; i < rewards.length; i++) expect(rewards[i]!).toBeGreaterThan(rewards[i - 1]!);
   });
   it('ABOVE the reader resolution the score saturates (large figures score alike)', () => {
@@ -371,8 +374,9 @@ describe('score v2: data-ink penalty (spuriousness, ON by default at 0.25)', () 
       messy[b + 2] = cx + (len / 2) * Math.cos(th);
       messy[b + 3] = baseY + len * Math.sin(th);
     }
-    const g = scoreExact(golden, data, fixed);
-    const m = scoreExact(messy, data, fixed);
+    // the ink penalty under test; the pick-up sticks cross each other (item visibility off)
+    const g = scoreExact(golden, data, noOcclusion(fixed));
+    const m = scoreExact(messy, data, noOcclusion(fixed));
     const ink = (bd: typeof g): number => bd.penalties.find((p) => p.name === 'spuriousness')!.weighted;
     expect(m.reward).toBeCloseTo(g.reward, 9); // the two assigned carriers are IDENTICAL vectors
     expect(ink(m)).toBeGreaterThan(ink(g) + 0.02); // …charged (measured Δink = 0.084, Δtotal = 0.097)

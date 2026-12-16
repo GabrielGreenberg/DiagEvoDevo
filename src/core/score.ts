@@ -88,6 +88,7 @@ import {
   type AssignmentPolicy,
 } from './assignment';
 import { PathCacheValue, PathCacheExact } from './pathCache';
+import { itemVisibilityExact, itemVisibilityValue, occlusionOf } from './occlusion';
 import { unwrapAtGapN, unwrapAtGapV } from './fidelity/circular';
 import {
   BONUSES,
@@ -221,14 +222,17 @@ export function scoreValue(
   // salient meaningless variation (their q map stays empty ⇒ ink = salience·(1−0)). Relation LSEs
   // still run over the candidate subset only.
   const cells = new Map<string, CellStateValue>();
+  // item visibility (core/occlusion.ts): every reading is read off items the reader must first see
+  const V = itemVisibilityValue(leaves, cfg);
   for (const car of all) {
     const c = car.measurement.extractValue(leaves, frame, page);
     const w = car.measurement.visWeightsValue?.(leaves, cfg.salience.thetaBearing, frame);
+    const s = salienceValue(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w, onCircle(car, cfg), sharpnessOf(cfg));
     cells.set(car.id, {
       carrier: car,
       c,
       w,
-      salience: salienceValue(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w, onCircle(car, cfg), sharpnessOf(cfg)),
+      salience: V === null ? s : mul(V, s),
       q: new Map(),
     });
   }
@@ -359,6 +363,9 @@ export interface Breakdown {
   bonuses: BonusBreakdown; // the coincidence term, shown separately from reward/quality
   distinctCarriers: number; // ACTIVE deduped carrier count (14 under the v1 geometry, minus toggles)
   censusSize: number; // raw measurement census (24, sorted) — kept for the theory display
+  /** Item visibility (core/occlusion.ts): V scales every salience; per item, the exposed fraction
+   *  of its ink and its pass/fail visibility. All 1 when salience.occlusion is off. */
+  itemVisibility?: { V: number; exposed: number[]; visible: number[] };
 }
 
 interface CellStateExact {
@@ -383,14 +390,16 @@ export function scoreExact(
   // Full deduped carrier set M(cfg), mirroring scoreValue (fixed mode: unassigned carriers still
   // enter the data-ink mean with an empty q map).
   const cells = new Map<string, CellStateExact>();
+  const vis = itemVisibilityExact(figure, cfg);
   for (const car of all) {
     const c = car.measurement.extract(figure, frame, page);
     const w = car.measurement.visWeights?.(figure, cfg.salience.thetaBearing, frame);
+    const s = salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w, onCircle(car, cfg), sharpnessOf(cfg));
     cells.set(car.id, {
       carrier: car,
       c,
       w,
-      salience: salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), w, onCircle(car, cfg), sharpnessOf(cfg)),
+      salience: occlusionOf(cfg).on ? vis.V * s : s,
       q: new Map(),
     });
   }
@@ -500,6 +509,7 @@ export function scoreExact(
     bonuses,
     distinctCarriers: all.length,
     censusSize: REGISTRY.size,
+    itemVisibility: vis,
   };
 }
 
@@ -517,6 +527,7 @@ export function rewardOf(
 ): number {
   const all = carriers(cfg);
   let total = 0;
+  const V = occlusionOf(cfg).on ? itemVisibilityExact(figure, cfg).V : 1;
   for (const rel of dataRelations(data)) {
     const id = map.get(rel.key);
     if (id === undefined) continue;
@@ -524,7 +535,7 @@ export function rewardOf(
     const c = car.measurement.extract(figure, frame, page);
     const maxRung = maxRewardFor(rel.type, cfg) || 1;
     const re = rewardExact(c, rel.datavec, rel.type, cfg, car.unitClass, undefined, car.measurement.angleKind);
-    total += salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), undefined, onCircle(car, cfg), sharpnessOf(cfg)) * (re.total / maxRung);
+    total += V * salienceExact(c, thetaFor(car.unitClass, cfg, car.measurement.angleKind), undefined, onCircle(car, cfg), sharpnessOf(cfg)) * (re.total / maxRung);
   }
   return total;
 }
