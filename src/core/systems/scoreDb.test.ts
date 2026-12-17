@@ -15,7 +15,10 @@ import { seedToDataSet } from '../data';
 import { mulberry32 } from '../rng';
 import { scoreExact } from '../score';
 import { applyScoringValues, SCORING_PRESETS, completeValues } from '../../scoringOptions';
+import { termsOf, termsOfRaw } from '../terms';
 import { BUILTIN_SYSTEMS, getSystem } from './builtins';
+import { censusFromDb, runCensus } from './census';
+import { familyCfg } from './database';
 import {
   LINEAR_KEYS,
   emptyDb,
@@ -157,5 +160,74 @@ describe('rank: uncertainty of the mean and near-ties (Gabriel 2026-12-13: keep 
     const rows = rank(db, config, [sys('a'), sys('b')], seeds);
     expect(rows[0]!.systemId).toBe('a');
     expect(rows[0]!.tiesNext).toBe(true);
+  });
+});
+
+// The Systems tab reports from the score database (Gabriel 2026-12-17): its term gaps and ranking
+// must be the numbers a fresh census computes on the same setup, datasets and data family.
+describe('census from the database equals the live census (one footing for both tabs)', () => {
+  const systems = BUILTIN_SYSTEMS.filter((s) => ['bars', 'dot-plot', 'spokes'].includes(s.id));
+  const seeds = [1, 2, 3];
+
+  it('termsOfRaw equals termsOf key for key, under every preset and random weights (zeros included)', () => {
+    const rnd = mulberry32(7);
+    for (const preset of SCORING_PRESETS) {
+      const cfg0 = applyScoringValues(config, completeValues(preset.values));
+      for (let k = 0; k < 3; k++) {
+        const w = Object.fromEntries(LINEAR_KEYS.map((key) => [key, rnd() < 0.3 ? 0 : 3 * rnd()]));
+        const cfg = withLinearWeights(cfg0, w);
+        for (const s of systems) {
+          const d = seedToDataSet(2, cfg);
+          const fig = s.realize(d, cfg);
+          const fresh = new Map(termsOf(scoreExact(fig, d, cfg)).map((t) => [t.key, t.value]));
+          const stored = termsOfRaw(rawTermsFor(fig, d, cfg), linearWeights(cfg));
+          for (const t of stored) expect(t.value, `${preset.id} ${s.id} ${t.key}`).toBeCloseTo(fresh.get(t.key) ?? 0, 9);
+          // nothing fresh is missing from the stored terms
+          for (const [key, v] of fresh) if (Math.abs(v) > 1e-12) expect(stored.some((t) => t.key === key), key).toBe(true);
+        }
+      }
+    }
+  });
+
+  for (const family of ['logUniform', 'spaced'] as const) {
+    it(`censusFromDb matches runCensus on ranking and term gaps (${family} data)`, () => {
+      const cfg = familyCfg(config, family);
+      const db = emptyDb();
+      drain(fillSteps(db, cfg, systems, seeds));
+      const fromDb = censusFromDb(db, { systems, baselineId: 'bars', dataSeeds: seeds, cfg });
+      const live = runCensus({ systems, baselineId: 'bars', dataSeeds: seeds, cfg });
+      expect(fromDb.datasets).toBe(live.datasets);
+      expect(fromDb.ranking.map((r) => r.systemId)).toEqual(live.ranking.map((r) => r.systemId));
+      for (const r of fromDb.ranking) {
+        const l = live.ranking.find((x) => x.systemId === r.systemId)!;
+        expect(r.mean).toBeCloseTo(l.mean, 9);
+        expect(r.sd).toBeCloseTo(l.sd, 9);
+        expect(r.winRate).toBeCloseTo(l.winRate, 12);
+        expect(r.meanRank).toBeCloseTo(l.meanRank, 12);
+        expect(r.pm).toBeGreaterThan(0);
+      }
+      for (const sep of fromDb.separation) {
+        const l = live.separation.find((x) => x.rivalId === sep.rivalId)!;
+        expect(sep.totalGap).toBeCloseTo(l.totalGap, 9);
+        // every term gap agrees, and the gaps add up to the total gap
+        for (const t of l.terms) expect(sep.terms.find((x) => x.key === t.key)?.gap ?? 0, t.key).toBeCloseTo(t.gap, 9);
+        expect(sep.terms.reduce((a, t) => a + t.gap, 0)).toBeCloseTo(sep.totalGap, 9);
+      }
+    });
+  }
+
+  it('the data family matters: the live census reads datasets in the cfg family', () => {
+    const a = runCensus({ systems, baselineId: 'bars', dataSeeds: seeds, cfg: familyCfg(config, 'logUniform') });
+    const b = runCensus({ systems, baselineId: 'bars', dataSeeds: seeds, cfg: familyCfg(config, 'spaced') });
+    expect(a.ranking.map((r) => r.mean)).not.toEqual(b.ranking.map((r) => r.mean));
+  });
+
+  it('counts only datasets every system is scored on, and refuses when there are none', () => {
+    const db = emptyDb();
+    drain(fillSteps(db, config, systems, seeds));
+    drain(fillSteps(db, config, systems.slice(0, 1), [4, 5])); // only bars has these
+    expect(censusFromDb(db, { systems, baselineId: 'bars', dataSeeds: [...seeds, 4, 5], cfg: config }).datasets).toBe(3);
+    expect(() => censusFromDb(emptyDb(), { systems, baselineId: 'bars', dataSeeds: seeds, cfg: config })).toThrow(/no dataset/);
+    expect(() => censusFromDb(db, { systems, baselineId: 'nope', dataSeeds: seeds, cfg: config })).toThrow(/baseline/);
   });
 });

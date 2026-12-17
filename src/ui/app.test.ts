@@ -1469,32 +1469,84 @@ describe('app: the Systems tab (cards + census)', () => {
     root.remove();
   });
 
-  it('a reading switched off disappears from every card (cards follow the readings in use)', () => {
+  it('cards read the DATABASE readings, whatever readings the app has switched on (as the Database tab)', () => {
     const { root } = mount();
     open(root);
+    const before = q<HTMLElement>(root, '.syscard[data-id="bars"] .syslist').textContent;
     expect(q<HTMLElement>(root, '.syscard[data-id="bars"]').textContent).toMatch(/fr·near dist/);
-    // switch the reading off through the Readings strip (the same control the user uses)
+    // switch a database reading off through the Readings strip: the cards do not change
     q<HTMLButtonElement>(root, '[data-tab-btn="evolve"]').click();
-    const chip = q<HTMLButtonElement>(root, '#readingspanel [data-cid="frame.lo.magnitude"]');
-    chip.click();
+    q<HTMLButtonElement>(root, '#readingspanel [data-cid="frame.lo.magnitude"]').click();
     open(root);
-    for (const card of root.querySelectorAll<HTMLElement>('.syscard')) expect(card.textContent).not.toMatch(/fr·near dist/);
+    expect(q<HTMLElement>(root, '.syscard[data-id="bars"] .syslist').textContent).toBe(before);
+    expect(q<HTMLElement>(root, '.syscard[data-id="bars"]').textContent).toMatch(/fr·near dist/);
     root.remove();
   });
 
-  it('Compare across datasets produces a ranking whose win rates are percentages of the run', async () => {
+  it("a card's score IS its Database row (same mean, ±, bin), and the view is shared by both tabs", async () => {
+    localStorage.removeItem('diagram-evolver:scoredb');
+    const { root } = mount();
+    dbOpen(root);
+    await dbReady(root);
+    const barsRow = (): HTMLElement => q<HTMLElement>(root, `.dbtable tr[data-id="${dbTwins().get('bars') ?? 'bars'}"]`);
+    const cell = (n: number): string => barsRow().querySelector(`td:nth-child(${n})`)!.textContent!;
+    const dbLine = (): string => `score ${cell(4)} ${cell(5)} · bin ${cell(1)} of `;
+    const card = (): string => q<HTMLElement>(root, '.syscard[data-id="bars"] .systotal').textContent!;
+    const fromDb = dbLine();
+    open(root);
+    expect(card().startsWith(fromDb)).toBe(true);
+    // the view's controls are one object: change the data family here, the Database tab follows
+    const fam = q<HTMLSelectElement>(root, '#systemstab .dbfamily');
+    fam.value = 'spaced';
+    fam.dispatchEvent(new Event('change'));
+    expect(card().startsWith(fromDb)).toBe(false);
+    dbOpen(root);
+    expect(q<HTMLSelectElement>(root, '#databasetab .dbfamily').value).toBe('spaced');
+    const spaced = dbLine();
+    open(root);
+    expect(card().startsWith(spaced)).toBe(true);
+    // penalties at 2 switched off on the Database tab is off here too
+    dbOpen(root);
+    const pen = q<HTMLInputElement>(root, '#databasetab .dbview');
+    pen.checked = false;
+    pen.dispatchEvent(new Event('change'));
+    const unpen = dbLine();
+    expect(unpen).not.toBe(spaced);
+    open(root);
+    expect(q<HTMLInputElement>(root, '#systemstab .dbview').checked).toBe(false);
+    expect(card().startsWith(unpen)).toBe(true);
+    root.remove();
+  }, 60000);
+
+  it('Compare reports from the database: the cards\' means, win rates over its datasets, then the reading gaps', async () => {
+    localStorage.removeItem('diagram-evolver:scoredb');
     const { root } = mount();
     open(root);
-    q<HTMLInputElement>(root, '.sysn').value = '3';
+    // two systems keep the reading pass short
+    for (const box of root.querySelectorAll<HTMLInputElement>('.syspick')) {
+      box.checked = box.dataset.id === 'bars' || box.dataset.id === 'dot-plot';
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     q<HTMLButtonElement>(root, '.sysrun').click();
-    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysresult').textContent).toMatch(/Ranking/), { timeout: 10000 });
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysresult').textContent).toMatch(/Ranking/), { timeout: 30000, interval: 50 });
     const rows = [...root.querySelectorAll<HTMLElement>('.sysresult table')[0]!.querySelectorAll<HTMLElement>('tbody tr')];
-    expect(rows.length).toBe(BUILTIN_SYSTEMS.length);
+    expect(rows.length).toBe(2);
     const wins = rows.map((r) => Number(r.lastElementChild!.textContent!.replace('%', '')));
     expect(wins.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(99);
     expect(wins.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(101);
+    // the ranking's means and bins are the cards' scores
+    for (const r of rows) {
+      const name = r.querySelector('td:nth-child(2)')!.textContent!;
+      const card = [...root.querySelectorAll<HTMLElement>('.syscard')].find((c) => c.querySelector('b')!.textContent === name)!;
+      const line = card.querySelector('.systotal')!.textContent!;
+      expect(line).toContain(`score ${r.querySelector('td:nth-child(3)')!.textContent}`);
+      expect(line).toContain(`bin ${r.querySelector('td:nth-child(1)')!.textContent} of`);
+    }
+    expect(q<HTMLElement>(root, '.sysprogress').textContent).toMatch(new RegExp(`^${config.systems.database.datasets} datasets of the database`));
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysprogress').textContent).toMatch(/Bar chart\.$/), { timeout: 60000, interval: 100 });
+    expect(q<HTMLElement>(root, '.sysresult').textContent).not.toMatch(/reading…/);
     root.remove();
-  });
+  }, 90000);
 
   it('refuses a comparison whose baseline is unticked (no silent wrong report)', () => {
     const { root } = mount();
@@ -1657,20 +1709,45 @@ describe('app: systems from figures (read, idealize, relax, save)', () => {
     again.root.remove();
   });
 
-  it('a saved system joins the census: redrawn per dataset, ranked with the built-ins', async () => {
+  it('a saved system is judged as on the Database tab; a library system joins the comparison', async () => {
+    localStorage.removeItem('diagram-evolver:scoredb');
     const { root } = mount();
     tab(root, 'sandbox');
     loadStart(root, 'recipe:bars');
     q<HTMLInputElement>(root, '.sbxsysname').value = 'bars again';
     q<HTMLButtonElement>(root, '.sbxaddsys').click();
+    dbOpen(root);
+    await dbReady(root);
+    const id = loadUserSystems()[0]!.id;
+    // the solver's redraws of this one reach below the axis on some dataset: the Database tab
+    // leaves it out, and the Systems tab says so instead of scoring it its own way
     tab(root, 'systems');
-    q<HTMLInputElement>(root, '.sysn').value = '2';
+    const inDb = !/not ranked/.test(q<HTMLElement>(root, `.syscard[data-id="${id}"] .systotal`).textContent!);
+    expect(inDb).toBe(false);
+    const pick = (ids: string[]): void => {
+      for (const box of root.querySelectorAll<HTMLInputElement>('.syspick')) {
+        box.checked = ids.includes(box.dataset.id!);
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    pick(['bars', id]);
     q<HTMLButtonElement>(root, '.sysrun').click();
-    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysresult').textContent).toMatch(/Ranking/), { timeout: 30000 });
-    const names = [...root.querySelectorAll<HTMLElement>('.sysresult table')[0]!.querySelectorAll('tbody tr td:first-child')].map((td) => td.textContent);
-    expect(names).toContain('bars again');
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysprogress').textContent).toMatch(/Not ranked in the database.*bars again/));
+    expect(q<HTMLElement>(root, '.sysresult').textContent).toBe('');
+    // a bundled system added from the Database tab is compared at once, from its stored scores
+    dbOpen(root);
+    const add = q<HTMLButtonElement>(root, '.dbadd');
+    const added = add.dataset.id!;
+    add.click();
+    tab(root, 'systems');
+    pick(['bars', added]);
+    q<HTMLButtonElement>(root, '.sysrun').click();
+    await vi.waitFor(() => expect(q<HTMLElement>(root, '.sysresult').textContent).toMatch(/Ranking/), { timeout: 30000, interval: 50 });
+    const ids = [...root.querySelectorAll<HTMLElement>('.sysresult table')[0]!.querySelectorAll('tbody tr td:nth-child(2)')].map((td) => td.textContent);
+    expect(ids).toContain('Bar chart');
+    expect(ids.length).toBe(2);
     root.remove();
-  }, 60000);
+  }, 90000);
 
   it('Competition: winners carry a system label, group by system, add to Systems, and compare across datasets', async () => {
     const { root } = mount();
