@@ -42,6 +42,9 @@ CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the buil
   every 30 ms tick, so a new setup took many minutes. Now each ranking is memoized per setup's
   write count (filling a new setup leaves the Default bins alone) and redraws are throttled to
   `systems.database.fillRenderMs` (1 s). Test's 11 systems: ~35 s alone.
+- "Exact systems only" switch (Gabriel chose "a switch in the tab"; config systems.database.exactOnly,
+  default on): hides bundle systems whose representative drawing lets a held-still reading drift
+  (FoundSystem.loose > systems.solver.exactTol; 293 of 1,113). Built-ins' rows and yours always show.
 - `npm run check`: 8 failures as on main (lookAggregation grad pin, 6 hopSession timeouts,
   session division of labor), the rest green.
 

@@ -1733,7 +1733,14 @@ const dbTwins = (): Map<string, string> => {
   const b = bundledDb as unknown as DatabaseBundle;
   return bundleTwins(BUILTIN_SYSTEMS, b, bundleSystems(b, cfg), cfg);
 };
-const dbTotal = (): number => dbBuiltins() + (bundledDb as unknown as DatabaseBundle).systems.length;
+/** Bundle systems the default view hides: loose (a held-still reading drifts), not a built-in's row. */
+const dbLoose = (): number => {
+  const b = bundledDb as unknown as DatabaseBundle;
+  const ids = bundleSystems(b, databaseCfg(config)).map((s) => s.id);
+  const rows = new Set(dbTwins().values());
+  return b.systems.filter((x, i) => !((x.loose ?? Infinity) <= config.systems.solver.exactTol) && !rows.has(ids[i]!)).length;
+};
+const dbTotal = (): number => dbBuiltins() + (bundledDb as unknown as DatabaseBundle).systems.length - (config.systems.database.exactOnly ? dbLoose() : 0);
 const dbFull = (n: number): RegExp => new RegExp(`^${n.toLocaleString()} of ${n.toLocaleString()} systems scored on all ${config.systems.database.datasets} datasets`);
 const dbSetNum = (root: HTMLElement, id: string, x: number): void => {
   const input = q<HTMLInputElement>(root, `#scoringpanel .scnum[data-opt="${id}"]`);
@@ -1865,6 +1872,24 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     // Esc after closing does nothing harmful, and the Sandbox button still works as before
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(pop.hidden).toBe(true);
+    root.remove();
+  }, 60000);
+
+  it('exact systems only (default): loose systems are hidden and counted; unticking shows them', async () => {
+    const { root } = mount();
+    dbOpen(root);
+    await dbReady(root);
+    const box = q<HTMLInputElement>(root, '.dbexact');
+    expect(box.checked).toBe(true);
+    const loose = dbLoose();
+    expect(loose).toBeGreaterThan(0);
+    const total = (): number => Number(/ of ([\d,]+) systems/.exec(dbInfo(root))![1]!.replace(/,/g, ''));
+    expect(total()).toBe(dbTotal());
+    expect(dbInfo(root)).toContain(`${loose.toLocaleString()} loose systems hidden.`);
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    expect(total()).toBe(dbTotal() + loose);
+    expect(dbInfo(root)).not.toContain('loose systems hidden');
     root.remove();
   }, 60000);
 

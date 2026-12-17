@@ -57,7 +57,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
       <div class="sysintro muted">Every complete representational system over the database readings, each drawn by the solver and scored on the same datasets, ranked by its average score under the scoring options you have now. A complete system fixes four independent readings per segment: each is held still, carries label order, or carries the values. Change a weight and the ranking updates at once. The built-in systems and the ones in your library are ranked with them.</div>
       <div class="muted dbinfo"></div>
       <div class="sysctl"><label title="Which datasets the systems are scored on (the same seeds, two kinds of data)">data <select class="dbfamily"></select></label> <label title="The Database tab's default view: these two penalty strengths at 2, whatever the Scoring panel says. Untick to rank under the Scoring panel exactly."><input type="checkbox" class="dbview" checked> penalties at 2 (meaningless variation, ink on page)</label> <label title="Bins: the chance, per round, of wrongly calling any system worse than the bin's leader (Holm-corrected). Lower: fewer, wider bins; higher: more, finer bins.">bins α <input type="range" class="dbalpha" min="0" max="100" step="1"> <span class="dbalphav"></span></label></div>
-      <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <label title="One row per family: what the data controls in the drawings (length, position, angle; what is held still), whichever way the figure points and wherever its still parts sit. The row shows the family's best system; open it for the rest. x↔y twin: the same drawings with x and y swapped."><input type="checkbox" class="dbgroup" checked> group by family</label> <span class="muted dbbars"></span></div>
+      <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <label title="One row per family: what the data controls in the drawings (length, position, angle; what is held still), whichever way the figure points and wherever its still parts sit. The row shows the family's best system; open it for the rest. x↔y twin: the same drawings with x and y swapped."><input type="checkbox" class="dbgroup" checked> group by family</label> <label title="Show only systems whose drawings hold every reading exactly, the held-still ones included. A loose system's key says a reading is held still, but its best drawing lets it drift (e.g. a tilt said to be still that wanders a little), so its score is for a drawing its key does not describe. Built-ins and your systems are always shown."><input type="checkbox" class="dbexact"> exact systems only</label> <span class="muted dbbars"></span></div>
       <div class="syswide"><table class="sbxterms dbtable"><thead><tr><th title="Rank bin: the systems in one bin cannot be told apart from the bin's leader on these datasets (one-sided paired t-test, Holm-corrected at 5%); every system in the next bin is shown worse than this bin's leader.">bin</th><th></th><th>system</th><th>mean score</th><th title="95% interval of the mean over the datasets. ≈ before a rank: not reliably different from the system above.">± (95%)</th><th>wins</th><th title="bin under the Default scoring setup (in this view)">Default</th><th></th></tr></thead><tbody></tbody></table></div>
       <div class="sysctl"><button class="dbmore">Show more</button></div>
     </section>
@@ -94,6 +94,10 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   const alphaIn = q<HTMLInputElement>('.dbalpha');
   const alphaOut = q<HTMLElement>('.dbalphav');
   const groupBox = q<HTMLInputElement>('.dbgroup');
+  const exactBox = q<HTMLInputElement>('.dbexact');
+  exactBox.checked = deps.getCfg().systems.database.exactOnly;
+  /** Bundle systems whose still readings are not held exactly (FoundSystem.loose > systems.solver.exactTol). */
+  let looseIds = new Set<string>();
   /** Families opened in the grouped view (family keys). */
   const opened = new Set<string>();
   // α on a log slider, 0.001 … 0.2
@@ -150,8 +154,11 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         bundledDefs = new Map(defs.map((d) => [d.id, d]));
         bundled = defs.map(systemFromDefinition);
         famMemo.clear();
+        const tol = deps.getCfg().systems.solver.exactTol;
+        looseIds = new Set();
         b.systems.forEach((x, i) => {
           if (x.family && bundled[i]) famMemo.set(bundled[i]!.id, x.family);
+          if (bundled[i] && !((x.loose ?? Infinity) <= tol)) looseIds.add(bundled[i]!.id);
         });
         // a built-in that IS a bundle system (same system key) is ranked once, under the bundle's
         // canonical drawing and the built-in's name (database.ts bundleTwins)
@@ -220,9 +227,11 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         seen.add(s.id);
         if (allowed(s)) out.push(s);
       }
+    const builtinRows = new Set(twinOf.values()); // a built-in's own row is always shown
     for (const s of bundled)
       if (!seen.has(s.id)) {
         seen.add(s.id);
+        if (exactBox.checked && looseIds.has(s.id) && !builtinRows.has(s.id)) continue;
         out.push(s); // the bundle holds only systems inside the figure space
       }
     return out;
@@ -379,7 +388,8 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     rankInfo.textContent =
       `${scored.toLocaleString()} of ${total.toLocaleString()} systems scored on all ${seeds().length} datasets under this scoring setup` +
       (filling ? ', scoring more…' : '.') +
-      ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.`;
+      ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.` +
+      (exactBox.checked && looseIds.size ? ` ${looseIds.size.toLocaleString()} loose systems hidden.` : '');
     scoreAllBtn.hidden = scored >= total || filling?.all === true;
     if (!scoreAllBtn.hidden) scoreAllBtn.textContent = `Score all ${total.toLocaleString()} under this setup (about ${Math.max(1, Math.round((missing(db(), cfg, sys, seeds()).length * cfg.systems.database.secondsPerCell) / 60))} min)`;
     const barsAt = rows.findIndex((r) => r.systemId === rowOf('bars'));
@@ -478,6 +488,11 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     onView();
   });
   viewBox.addEventListener('change', onView);
+  exactBox.addEventListener('change', () => {
+    shown = deps.getCfg().systems.database.show;
+    rankMemo = null;
+    render();
+  });
   groupBox.addEventListener('change', () => {
     shown = deps.getCfg().systems.database.show;
     renderRanking();

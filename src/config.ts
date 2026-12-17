@@ -826,6 +826,10 @@ export const config = {
       // drawings on the first `familySeeds` datasets — a quantity counts as following the data only
       // if it does in every one of them (Gabriel 2026-12-17: sort the stylistic duplicates)
       familySeeds: 5,
+      // show only EXACT systems (every reading, the held-still ones included, holds to
+      // solver.exactTol in the representative drawing); loose ones are hidden. Gabriel 2026-12-17:
+      // "a switch in the tab", on by default
+      exactOnly: true,
       // a scoring setup the bundle was not scored under: score the built-ins, your systems and this
       // many of the best under Default in the background ("Score all" does the rest)
       fillTop: 100,
