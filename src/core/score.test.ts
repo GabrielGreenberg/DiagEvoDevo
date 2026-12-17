@@ -133,7 +133,8 @@ describe('score v2 (comprehensive): distinct-carrier matrix', () => {
 });
 
 describe('score v2: carrier toggles (cfg.carriers.disabled) — the census shrinks EVERYWHERE at once', () => {
-  const withOff = (disabled: string[], base: Config = config): Config => ({
+  // on top of the default list (the cross-selected ends start off), so the census stays 14
+  const withOff = (extra: string[], base: Config = config, disabled = [...base.carriers.disabled, ...extra]): Config => ({
     ...base,
     carriers: { disabled },
   });

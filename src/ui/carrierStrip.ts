@@ -34,7 +34,8 @@ export interface CarrierStripCallbacks {
 
 /** Display groups, in order — the sorted census's reader-facing CHANNELS, not the storage parts:
  *  x (left x · mid x · right x), y (lower y · mid y · upper y), dist (fr·near · fr·mid · fr·far),
- *  extent (|run| · |rise| · length), angles (tilt · fr·mid angle) = 3/3/3/3/2 across 14 chips. */
+ *  extent (|run| · |rise| · length), angles (tilt · fr·mid angle) = 3/3/3/3/2 across 14 chips; the
+ *  cross-selected ends (lower-end x · upper-end x; left-end y · right-end y) join x and y. */
 const GROUP_ORDER = ['x', 'y', 'dist', 'extent', 'angles'] as const;
 type GroupName = (typeof GROUP_ORDER)[number];
 
@@ -50,7 +51,9 @@ function groupOf(c: Carrier): GroupName {
 function rankOf(c: Carrier): number {
   const m = c.measurement;
   if (m.part === 'displacement') return { projPar: 0, projPerp: 1, magnitude: 2, angle: 0 }[m.reading];
-  return { lo: 0, midpoint: 1, hi: 2 }[m.part] + (c.unitClass === 'angle' ? 3 : 0);
+  // the cross-selected ends follow the sorted three: left x · mid x · right x · lower-end x · upper-end x
+  const at: Record<string, number> = { lo: 0, midpoint: 1, hi: 2, loPar: 3, hiPar: 4, loPerp: 3, hiPerp: 4 };
+  return at[m.part]! + (c.unitClass === 'angle' ? 5 : 0);
 }
 
 const esc = (s: string): string =>

@@ -10,24 +10,40 @@
 // Each system is drawn once per dataset and scored under every distinct structural setup the
 // Scoring panel's switches can reach (core/systems/database.ts structuralSetups — 6 today; every
 // other switch is a linear weight). The built-in systems are scored in shard 0.
+//   npm run database -- --families src/core/systems/database.json   (re)work out every bundled
+//                                                                     system's family in place
 //   --drawings-out FILE / --drawings-in FILE   save / reuse the drawings (a later scalar sweep then
 //                                             only scores; drawings never depend on the setup)
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { config } from '../src/config';
 import { BUILTIN_SYSTEMS } from '../src/core/systems/builtins';
-import { bundleSystems, databaseCfg, databaseSeeds, scoreSystemsSteps, structuralSetups, type DatabaseBundle } from '../src/core/systems/database';
+import { bundleSystems, databaseCfg, databaseSeeds, scoreSystemsSteps, structuralSetups, systemFamily, type DatabaseBundle } from '../src/core/systems/database';
 import type { EnumerationReport } from '../src/core/systems/enumerate';
 import { emptyDb, type ScoreDbData } from '../src/core/systems/scoreDb';
 import { exportScoreDb, importScoreDb, packColumns } from '../src/persistence/scoreDb';
 
-declare const process: { argv: string[]; stdout: { write(s: string): void } };
+declare const process: { argv: string[]; stdout: { write(s: string): void }; exit(code: number): never };
 
 const argv = process.argv.slice(2);
 const arg = (name: string): string | undefined => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 };
+// every bundled system's family (core/systems/families.ts), written into the bundle in place; the
+// merge below does the same for a new bundle
+const withFamilies = (b: Pick<DatabaseBundle, 'systems' | 'readings' | 'enumeration'>): void => {
+  const live = bundleSystems(b, databaseCfg(config));
+  b.systems.forEach((s, i) => (s.family = systemFamily(live[i]!, databaseCfg(config))));
+  console.log(`${new Set(b.systems.map((s) => s.family!.key)).size} families, ${new Set(b.systems.map((s) => s.family!.variant)).size} x/y-twin classes over ${b.systems.length} systems`);
+};
+const famFile = arg('families');
+if (famFile) {
+  const b = JSON.parse(readFileSync(famFile, 'utf8')) as DatabaseBundle;
+  withFamilies(b);
+  writeFileSync(famFile, JSON.stringify(b));
+  process.exit(0);
+}
 const enumFile = arg('enum');
 if (!enumFile) throw new Error('--enum <merged enumeration report> is required');
 const rep = JSON.parse(readFileSync(enumFile, 'utf8')) as EnumerationReport;
@@ -59,6 +75,7 @@ if (argv.includes('--merge')) {
     scores: packColumns(db),
     createdAt: Date.now(),
   };
+  withFamilies(bundle);
   if (out) writeFileSync(out, JSON.stringify(bundle));
   const cells = Object.values(db.setups).map((t) => Object.keys(t.entries).length);
   console.log(`${bundle.systems.length} systems · ${seeds.length} datasets · setups ${cells.join(' / ')} systems scored`);

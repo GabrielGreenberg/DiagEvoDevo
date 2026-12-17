@@ -1,8 +1,9 @@
 // src/core/measurements/registry.ts
 //
-// Builds the 2×4×4 = 32-cell SORTED-CENSUS measurement stock (CONCEPT §§3–5, 2026-07-16), drops
-// the 6 dead and 2 deferred cells, stamps the 24 live ones, and exposes them.
-// Census (verified by test): 15 ratio / 6 interval / 3 cyclic = 24.
+// Builds the 2×8×4 = 64-cell SORTED-CENSUS measurement stock (CONCEPT §§3–5, 2026-07-16; the four
+// cross-selected endpoint parts added 2026-12-17), drops the 6 dead and 2 deferred cells of the
+// original 32 and the 24 cross cells that are lo/hi again or deferred, stamps the 32 live ones.
+// Census (verified by test): 19 ratio / 10 interval / 3 cyclic = 32.
 //
 // The 6 DEAD cells are exactly page × {lo,hi,midpoint} × {magnitude,angle}: a point-class reading
 // on the bare page has no origin from which to read a magnitude or bearing. A displacement is
@@ -41,7 +42,7 @@ import type { Page, PositedFrame } from '../frame';
 import { pageFromConfig, frameFromConfig, unit } from '../frame';
 import { ScaleType, scaleLeq } from '../scale';
 import type { AngleKind, Anchor, Measurement, Part, Reading, UnitClass } from './types';
-import { ANCHORS, PARTS, READINGS } from './types';
+import { ANCHORS, PARTS, READINGS, crossReadingOf, isCrossPart } from './types';
 import { partVector, partVectorV, readingScalar, readingScalarV, anchorDir } from './readings';
 
 /**
@@ -49,6 +50,15 @@ import { partVector, partVectorV, readingScalar, readingScalarV, anchorDir } fro
  * The single source of truth for the census.
  */
 export function stampOf(anchor: Anchor, part: Part, reading: Reading): ScaleType | undefined {
+  // CROSS-SELECTED endpoints (types.ts CrossPart): only the projection the endpoint is NOT
+  // selected by is a new reading (left-end y, right-end y, lower-end x, upper-end x). Reading the
+  // selecting channel itself is lo/hi again (left end's x = left x), and the selected endpoint's
+  // distance/bearing are DEFERRED — an explicit census reduction, like frame.{lo,hi}.angle.
+  // Stamps as every point projection: interval on the page, ratio against the frame origin.
+  if (isCrossPart(part)) {
+    if (reading !== crossReadingOf(part)) return undefined;
+    return anchor === 'page' ? ScaleType.Interval : ScaleType.Ratio;
+  }
   // Page-anchored POINT-CLASS cell (lo/hi/midpoint): no origin ⇒ only projections are defined,
   // and they are INTERVAL (a position on an infinite page has no true zero). magnitude/angle of
   // a point-class cell on the bare page are undefined — the 6 DEAD cells.
@@ -98,6 +108,10 @@ export function labelOf(anchor: Anchor, part: Part, reading: Reading): string {
   if (part === 'midpoint') {
     const rd = { projPar: 'x', projPerp: 'y', magnitude: 'dist', angle: 'angle' }[reading];
     return `${prefix}mid ${rd}`;
+  }
+  if (isCrossPart(part)) {
+    const end = { loPar: 'left end', hiPar: 'right end', loPerp: 'lower end', hiPerp: 'upper end' }[part];
+    return `${prefix}${end} ${reading === 'projPar' ? 'x' : 'y'}`;
   }
   const name = {
     lo: { projPar: 'left x', projPerp: 'lower y', magnitude: 'near dist', angle: 'angle' },
@@ -168,7 +182,7 @@ function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: Sc
   };
 }
 
-/** All 24 live measurements keyed by id, built fresh. */
+/** All 32 live measurements keyed by id, built fresh. */
 export function buildRegistry(): ReadonlyMap<string, Measurement> {
   const map = new Map<string, Measurement>();
   for (const anchor of ANCHORS) {
@@ -187,9 +201,9 @@ export function buildRegistry(): ReadonlyMap<string, Measurement> {
 /** The default registry (config anchors). */
 export const REGISTRY: ReadonlyMap<string, Measurement> = buildRegistry();
 
-export const LIVE_COUNT = 24;
+export const LIVE_COUNT = 32;
 
-/** The 8 undefined cell ids (6 dead + 2 deferred), computed (not hard-coded) so the test can
+/** The 32 undefined cell ids (6 dead + 2 deferred + 24 cross cells that repeat lo/hi or are deferred), computed (not hard-coded) so the test can
  *  diff against the product. */
 export const UNDEFINED_IDS: readonly string[] = (() => {
   const ids: string[] = [];

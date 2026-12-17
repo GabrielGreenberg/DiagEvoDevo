@@ -703,7 +703,11 @@ export const config = {
   // encode and quality says so. In 'fixed' scoring mode a disabled id that resolves one of the
   // configured fixedCarriers is IGNORED for that carrier (the fixed objective needs it to exist).
   carriers: {
-    disabled: [] as string[],
+    // the cross-selected endpoint readings (2026-12-17: left-end y, right-end y, lower-end x,
+    // upper-end x — added for the Database's slope graph) start OFF, so a fresh session scores
+    // exactly as before they existed; switch them on in the readings strip. Both anchors are
+    // listed: a moved frame unmerges the page and frame cells into separate carriers
+    disabled: ['loPar.projPerp', 'hiPar.projPerp', 'loPerp.projPar', 'hiPerp.projPar'].flatMap((c) => [`frame.${c}`, `page.${c}`]) as string[],
   },
 
   // ── Assignment policy default (CONCEPT §7: only used in 'fixed'/invention modes) ─
@@ -797,6 +801,12 @@ export const config = {
         'page.displacement.magnitude', // length
         'page.displacement.angle', // tilt
         'frame.midpoint.angle', // fr·mid angle
+        // the cross-selected ends (2026-12-17, Gabriel: "we'd want the symmetric version" — a
+        // slope graph is left x, right x held still, left-end y = rank, right-end y = value)
+        'frame.loPar.projPerp', // left-end y
+        'frame.hiPar.projPerp', // right-end y
+        'frame.loPerp.projPar', // lower-end x
+        'frame.hiPerp.projPar', // upper-end x
       ] as string[],
       datasets: 100,
       // DATA FAMILIES the database is scored on (dataInit.distribution): the same seeds, two kinds
@@ -812,6 +822,10 @@ export const config = {
       // you untick it (Gabriel 2026-12-16: meaningless variation and ink on page at 2)
       view: { meaninglessVariationStrength: 2, onPageStrength: 2 } as Record<string, number>,
       show: 100, // rows shown in the Database tab's ranking at once
+      // FAMILIES (core/systems/families.ts): a system's family is what the data controls in its
+      // drawings on the first `familySeeds` datasets — a quantity counts as following the data only
+      // if it does in every one of them (Gabriel 2026-12-17: sort the stylistic duplicates)
+      familySeeds: 5,
       // a scoring setup the bundle was not scored under: score the built-ins, your systems and this
       // many of the best under Default in the background ("Score all" does the rest)
       fillTop: 100,

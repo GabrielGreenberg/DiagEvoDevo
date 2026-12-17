@@ -19,6 +19,7 @@ import { extractParts } from './extract';
 import { foundDefinition, isFoundSystem, type EnumerationReport, type FoundSystem } from './enumerate';
 import { rawTermsFor, structuralSignature, type ScoreDbData } from './scoreDb';
 import type { RepSystem } from './system';
+import { familyInfo, type FamilyInfo } from './families';
 
 /** cfg with exactly the database's readings switched on (every other reading switched off). */
 export function databaseCfg(cfg: Config): Config {
@@ -54,7 +55,9 @@ export function onDatabaseReadings(cfg: Config): boolean {
 
 
 /** One system of the database: what the enumeration found (its reference drawing included). */
-export type DatabaseSystem = Omit<FoundSystem, 'total'>;
+/** A bundled system: the enumeration's, plus its family (families.ts; absent in bundles built
+ *  before 2026-12-17, then worked out when the tab loads). */
+export type DatabaseSystem = Omit<FoundSystem, 'total'> & { family?: FamilyInfo };
 
 export interface DatabaseBundle {
   /** 2: systems carry their canonical drawing (enumerate.ts canonicalize). */
@@ -158,6 +161,13 @@ export function bundleTwins(others: readonly RepSystem[], b: Pick<DatabaseBundle
     if (twin) out.set(s.id, twin);
   }
   return out;
+}
+
+/** The family of a system (families.ts): drawn on the first config systems.database.familySeeds
+ *  datasets of `cfg`'s data family, what the data controls in all of those drawings. */
+export function systemFamily(s: RepSystem, cfg: Config): FamilyInfo {
+  const datas = Array.from({ length: cfg.systems.database.familySeeds }, (_, i) => seedToDataSet(i + 1, cfg));
+  return familyInfo(datas.map((d) => s.realize(d, cfg)), datas);
 }
 
 /** Every system the Database tab ranks: the built-ins first, then the bundle's. */
