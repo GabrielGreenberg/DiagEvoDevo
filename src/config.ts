@@ -830,6 +830,7 @@ export const config = {
       // many of the best under Default in the background ("Score all" does the rest)
       fillTop: 100,
       secondsPerCell: 0.06, // measured cost of drawing and scoring one system on one dataset (one core)
+      fillRenderMs: 1000, // while filling in the background, re-rank and redraw at most this often
     },
     // ENUMERATION (core/systems/enumerate.ts; Database tab, `npm run
     // enumerate`): every assignment of roles to 4 independent switched-on readings, drawn by the

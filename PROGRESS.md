@@ -34,8 +34,16 @@ CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the buil
 - **Slope graph**: exactly drawable over left x, right x held still + left-end y = rank, right-end
   y = value (score 1.45 on dataset 1); NOT drawable over lower/upper y (test). Named "slope graph".
 - BestAssignment now draws only from the active census (it used to throw on a disabled reading).
-- Next: re-enumerate over 13 readings (34,250 specs, was 6,200) and rebuild the bundle — run on
-  Gabriel's Mac.
+- Re-enumerated over 13 readings on Gabriel's Mac (34,250 specs, 8,082 feasible → 1,113 systems,
+  62 families; 35 min on 15 shards). Penalties at 2, log-spread: #1 is a LOOSE system (leaning
+  sticks, still tilt not held exactly; 293/1,113 are loose), bars next (1.645); slope graphs in
+  family #18. Exact systems only: bars #1; on spaced data flopped bars #1 (1.625 vs 1.613).
+- Database tab background fill: it re-ranked the whole database (~0.3 s per ranking, twice) on
+  every 30 ms tick, so a new setup took many minutes. Now each ranking is memoized per setup's
+  write count (filling a new setup leaves the Default bins alone) and redraws are throttled to
+  `systems.database.fillRenderMs` (1 s). Test's 11 systems: ~35 s alone.
+- `npm run check`: 8 failures as on main (lookAggregation grad pin, 6 hopSession timeouts,
+  session division of labor), the rest green.
 
 ### ✅ WORKBENCH step 17: 100 datasets, two data families, visibility switch, rank bins, plain names (2026-12-16)
 User: visibility "as something we can turn off and on"; "a choice of datasets" (today's and

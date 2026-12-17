@@ -1952,6 +1952,9 @@ describe('app: weight sets (save, select globally, rank under each)', () => {
     q<HTMLButtonElement>(root, '#scoringpanel [data-preset="default"]').click();
     dbOpen(root);
     await dbReady(root);
+    const group = q<HTMLInputElement>(root, '.dbgroup'); // the flat list: one row per system
+    group.checked = false;
+    group.dispatchEvent(new Event('change'));
     const heads = [...root.querySelectorAll<HTMLElement>('.syssettable thead th')].map((t) => t.textContent);
     expect(heads).toEqual(['', 'Default', 'Neutral', 'my neutral']);
     const cells = [...root.querySelectorAll<HTMLElement>('.syssettable tbody td.num')];
