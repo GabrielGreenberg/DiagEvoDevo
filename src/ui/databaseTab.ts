@@ -19,7 +19,8 @@ import type { Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
 import { allCarriers } from '../core/measurements/registry';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
-import { FAMILY_LABELS, bundleDefinitions, bundleTwins, databaseCfg, familyCfg, type DataFamily, drawsInFigureSpace, databaseSeeds, isDatabaseBundle, type DatabaseBundle } from '../core/systems/database';
+import { FAMILY_LABELS, bundleDefinitions, bundleTwins, databaseCfg, familyCfg, type DataFamily, drawsInFigureSpace, databaseSeeds, isDatabaseBundle, systemFamily, type DatabaseBundle } from '../core/systems/database';
+import { familyLabel, type FamilyInfo } from '../core/systems/families';
 import { LINEAR_KEYS, emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow, type ScoreDbData, type SetupTable } from '../core/systems/scoreDb';
 import { learnWeights, marginRows, summarize, weightRanges, type SweepSummary } from '../core/systems/sweep';
 import type { RepSystem } from '../core/systems/system';
@@ -56,7 +57,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
       <div class="sysintro muted">Every complete representational system over the database readings, each drawn by the solver and scored on the same datasets, ranked by its average score under the scoring options you have now. A complete system fixes four independent readings per segment: each is held still, carries label order, or carries the values. Change a weight and the ranking updates at once. The built-in systems and the ones in your library are ranked with them.</div>
       <div class="muted dbinfo"></div>
       <div class="sysctl"><label title="Which datasets the systems are scored on (the same seeds, two kinds of data)">data <select class="dbfamily"></select></label> <label title="The Database tab's default view: these two penalty strengths at 2, whatever the Scoring panel says. Untick to rank under the Scoring panel exactly."><input type="checkbox" class="dbview" checked> penalties at 2 (meaningless variation, ink on page)</label> <label title="Bins: the chance, per round, of wrongly calling any system worse than the bin's leader (Holm-corrected). Lower: fewer, wider bins; higher: more, finer bins.">bins α <input type="range" class="dbalpha" min="0" max="100" step="1"> <span class="dbalphav"></span></label></div>
-      <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <span class="muted dbbars"></span></div>
+      <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <label title="One row per family: what the data controls in the drawings (length, position, angle; what is held still), whichever way the figure points and wherever its still parts sit. The row shows the family's best system; open it for the rest. x↔y twin: the same drawings with x and y swapped."><input type="checkbox" class="dbgroup" checked> group by family</label> <label title="Show only systems whose drawings hold every reading exactly, the held-still ones included. A loose system's key says a reading is held still, but its best drawing lets it drift (e.g. a tilt said to be still that wanders a little), so its score is for a drawing its key does not describe. Built-ins and your systems are always shown."><input type="checkbox" class="dbexact"> exact systems only</label> <span class="muted dbbars"></span></div>
       <div class="syswide"><table class="sbxterms dbtable"><thead><tr><th title="Rank bin: the systems in one bin cannot be told apart from the bin's leader on these datasets (one-sided paired t-test, Holm-corrected at 5%); every system in the next bin is shown worse than this bin's leader.">bin</th><th></th><th>system</th><th>mean score</th><th title="95% interval of the mean over the datasets. ≈ before a rank: not reliably different from the system above.">± (95%)</th><th>wins</th><th title="bin under the Default scoring setup (in this view)">Default</th><th></th></tr></thead><tbody></tbody></table></div>
       <div class="sysctl"><button class="dbmore">Show more</button></div>
     </section>
@@ -92,6 +93,13 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   const viewBox = q<HTMLInputElement>('.dbview');
   const alphaIn = q<HTMLInputElement>('.dbalpha');
   const alphaOut = q<HTMLElement>('.dbalphav');
+  const groupBox = q<HTMLInputElement>('.dbgroup');
+  const exactBox = q<HTMLInputElement>('.dbexact');
+  exactBox.checked = deps.getCfg().systems.database.exactOnly;
+  /** Bundle systems whose still readings are not held exactly (FoundSystem.loose > systems.solver.exactTol). */
+  let looseIds = new Set<string>();
+  /** Families opened in the grouped view (family keys). */
+  const opened = new Set<string>();
   // α on a log slider, 0.001 … 0.2
   const A_LO = 0.001;
   const A_HI = 0.2;
@@ -128,6 +136,14 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   let twinOf = new Map<string, string>();
   /** The row standing for a built-in: its bundle twin, or itself. */
   const rowOf = (builtinId: string): string => twinOf.get(builtinId) ?? builtinId;
+  // FAMILIES (core/systems/families.ts): stored in the bundle per system; a system the bundle does
+  // not hold (a built-in without a twin, yours) is drawn on the family datasets once, here
+  const famMemo = new Map<string, FamilyInfo>();
+  const familyOfSystem = (s: RepSystem): FamilyInfo => {
+    let f = famMemo.get(s.id);
+    if (!f) famMemo.set(s.id, (f = systemFamily(s, databaseCfg(deps.getCfg()))));
+    return f;
+  };
   const isBuiltin = (id: string): boolean => BUILTIN_SYSTEMS.some((s) => s.id === id) || [...twinOf.values()].includes(id);
   const mine = loadScoreDb();
   void (deps.loadBundle ?? (() => import('../core/systems/database.json').then((m: { default: unknown }) => m.default)))()
@@ -137,6 +153,13 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         const defs = bundleDefinitions(b, databaseCfg(deps.getCfg()));
         bundledDefs = new Map(defs.map((d) => [d.id, d]));
         bundled = defs.map(systemFromDefinition);
+        famMemo.clear();
+        const tol = deps.getCfg().systems.solver.exactTol;
+        looseIds = new Set();
+        b.systems.forEach((x, i) => {
+          if (x.family && bundled[i]) famMemo.set(bundled[i]!.id, x.family);
+          if (bundled[i] && !((x.loose ?? Infinity) <= tol)) looseIds.add(bundled[i]!.id);
+        });
         // a built-in that IS a bundle system (same system key) is ranked once, under the bundle's
         // canonical drawing and the built-in's name (database.ts bundleTwins)
         twinOf = bundleTwins(BUILTIN_SYSTEMS, b, bundled, databaseCfg(deps.getCfg()));
@@ -204,9 +227,11 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         seen.add(s.id);
         if (allowed(s)) out.push(s);
       }
+    const builtinRows = new Set(twinOf.values()); // a built-in's own row is always shown
     for (const s of bundled)
       if (!seen.has(s.id)) {
         seen.add(s.id);
+        if (exactBox.checked && looseIds.has(s.id) && !builtinRows.has(s.id)) continue;
         out.push(s); // the bundle holds only systems inside the figure space
       }
     return out;
@@ -227,20 +252,30 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     return d ? viewed(d) : cfgNow();
   };
 
-  // ranking memo: recombining every system is cheap, but not free at ~thousands × datasets
-  let rankMemo: { db: ScoreDbData; cfg: Config; n: number; rows: RankRow[]; def: Map<string, number> } | null = null;
+  // ranking memo: recombining every system is cheap, but not free at ~thousands × datasets (a
+  // ranking of the whole database takes ~0.3 s). A background fill writes into ONE setup's table,
+  // so each ranking is keyed by its own setup's write count: filling a new setup leaves the
+  // Default bins alone.
+  const written = new Map<string, number>(); // structural signature → cells written by the fill
+  type RankKey = { db: ScoreDbData; sig: string; w: string; n: number; v: number };
+  const keyOf = (d: ScoreDbData, cfg: Config, n: number): RankKey => {
+    const sig = structuralSignature(cfg);
+    return { db: d, sig, w: JSON.stringify(linearWeights(cfg)), n, v: written.get(sig) ?? 0 };
+  };
+  const sameKey = (a: RankKey, b: RankKey): boolean => a.db === b.db && a.sig === b.sig && a.w === b.w && a.n === b.n && a.v === b.v;
+  let rankMemo: { rowsKey: RankKey; rows: RankRow[]; defKey: RankKey; def: Map<string, number> } | null = null;
   const ranking = (): { rows: RankRow[]; def: Map<string, number> } => {
     const cfg = cfgNow();
+    const dcfg = defaultCfg();
     const sys = systems();
     const d = db();
-    const stale = !rankMemo || rankMemo.db !== d || rankMemo.n !== sys.length || structuralSignature(rankMemo.cfg) !== structuralSignature(cfg) || JSON.stringify(linearWeights(rankMemo.cfg)) !== JSON.stringify(linearWeights(cfg));
-    if (stale) {
-      const rows = rank(d, cfg, sys, seeds());
-      // the BIN of each system under the Default setup (seen in the same view)
-      const def = new Map(rank(d, defaultCfg(), sys, seeds()).map((r) => [r.systemId, r.bin]));
-      rankMemo = { db: d, cfg, n: sys.length, rows, def };
-    }
-    return rankMemo!;
+    const rowsKey = keyOf(d, cfg, sys.length);
+    const defKey = keyOf(d, dcfg, sys.length);
+    const rows = rankMemo && sameKey(rankMemo.rowsKey, rowsKey) ? rankMemo.rows : rank(d, cfg, sys, seeds());
+    // the BIN of each system under the Default setup (seen in the same view)
+    const def = rankMemo && sameKey(rankMemo.defKey, defKey) ? rankMemo.def : new Map(rank(d, dcfg, sys, seeds()).map((r) => [r.systemId, r.bin]));
+    rankMemo = { rowsKey, rows, defKey, def };
+    return rankMemo;
   };
 
   // ── background scoring of what the setup is missing ─────────────────────────────────────
@@ -275,6 +310,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const d = db();
     const gens = work.map((j) => ({ c: j.c, todo: missing(d, j.c, j.sys, seeds()), g: fillSteps(d, j.c, j.sys, seeds()) }));
     let lastSave = Date.now();
+    let lastRender = 0;
     const save = (): void => {
       saveScoreDb(mine);
       lastSave = Date.now();
@@ -288,9 +324,11 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         if (r.done) {
           for (const { system, seed } of j.todo) remember(j.c, system.id, seed);
           gens.shift();
+        } else {
+          const sig = structuralSignature(j.c);
+          written.set(sig, (written.get(sig) ?? 0) + 1);
         }
       }
-      rankMemo = null;
       if (Date.now() - lastSave > 3000) {
         for (const j of gens) for (const { system, seed } of j.todo) remember(j.c, system.id, seed);
         save();
@@ -299,7 +337,12 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
         filling = null;
         save();
       }
-      if (root.isConnected && !root.hidden) renderRanking();
+      // re-rank and redraw at most every `fillRenderMs` while filling (a redraw costs far more than
+      // a tick's work), and always at the end
+      if (root.isConnected && !root.hidden && (!gens.length || Date.now() - lastRender >= cfg.systems.database.fillRenderMs)) {
+        renderRanking();
+        lastRender = Date.now();
+      }
       if (gens.length) setTimeout(tick, 0);
     };
     setTimeout(tick, 0);
@@ -345,7 +388,8 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     rankInfo.textContent =
       `${scored.toLocaleString()} of ${total.toLocaleString()} systems scored on all ${seeds().length} datasets under this scoring setup` +
       (filling ? ', scoring more…' : '.') +
-      ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.`;
+      ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.` +
+      (exactBox.checked && looseIds.size ? ` ${looseIds.size.toLocaleString()} loose systems hidden.` : '');
     scoreAllBtn.hidden = scored >= total || filling?.all === true;
     if (!scoreAllBtn.hidden) scoreAllBtn.textContent = `Score all ${total.toLocaleString()} under this setup (about ${Math.max(1, Math.round((missing(db(), cfg, sys, seeds()).length * cfg.systems.database.secondsPerCell) / 60))} min)`;
     const barsAt = rows.findIndex((r) => r.systemId === rowOf('bars'));
@@ -354,16 +398,52 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const needle = filter.value.trim().toLowerCase();
     const hay = (r: RankRow): string => `${r.name} ${byId.get(r.systemId)?.note ?? ''}`.toLowerCase();
     const hits = rows.map((r, i) => ({ r, i })).filter(({ r }) => !needle || hay(r).includes(needle));
-    const page = hits.slice(0, shown);
-    moreBtn.hidden = hits.length <= shown;
+    // grouped: one row per family (its best system, rows being sorted by mean), the rest on demand
+    type Shown = { r: RankRow; i: number; fam?: { key: string; size: number; leader: boolean; twin: boolean } };
+    let page: Shown[];
+    let more: boolean;
+    if (groupBox.checked) {
+      const fams = new Map<string, { r: RankRow; i: number }[]>();
+      for (const h of hits) {
+        const s = byId.get(h.r.systemId);
+        const k = s ? familyOfSystem(s).key : `?${h.r.systemId}`;
+        (fams.get(k) ?? fams.set(k, []).get(k)!).push(h);
+      }
+      const groups = [...fams].slice(0, shown);
+      more = fams.size > shown;
+      page = groups.flatMap(([key, ms]) => {
+        const variants = new Set<string>();
+        const twinOf = (id: string): boolean => {
+          const s = byId.get(id);
+          const v = s ? familyOfSystem(s).variant : id;
+          const seen = variants.has(v);
+          variants.add(v);
+          return seen;
+        };
+        const shownMs = opened.has(key) ? ms : ms.slice(0, 1);
+        return shownMs.map((m, j) => ({ ...m, fam: { key, size: ms.length, leader: j === 0, twin: twinOf(m.r.systemId) } }));
+      });
+    } else {
+      page = hits.slice(0, shown);
+      more = hits.length > shown;
+    }
+    moreBtn.hidden = !more;
     const lib = new Set(deps.library.all().map((s) => s.id));
     body.innerHTML = page
-      .map(({ r, i }) => {
+      .map((row) => {
+        const { r, i } = row;
         const d = def.get(r.systemId);
         const move = d === undefined ? '' : d === r.bin ? `${d}` : `${d} <span class="${d > r.bin ? 'pos' : 'neg'}">${d > r.bin ? '▲' : '▼'}</span>`;
         const builtin = isBuiltin(r.systemId);
         const add = builtin || lib.has(r.systemId) ? '' : `<button class="dbadd" data-id="${esc(r.systemId)}" title="Add to the Systems tab library">Add</button>`;
-        return `<tr data-id="${esc(r.systemId)}"${r.systemId === rowOf('bars') ? ' class="sysbaseline"' : ''}><td class="num" title="position ${i + 1} by mean score">${r.bin}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
+        const fam = (row as Shown).fam;
+        const famCell = !fam
+          ? ''
+          : fam.leader
+            ? `<div class="dbfam"><b>${esc(familyLabel(fam.key))}</b>${fam.size > 1 ? ` <button class="dbfamtoggle" data-fam="${esc(fam.key)}" title="${opened.has(fam.key) ? 'Hide' : 'Show'} the other systems of this family">${opened.has(fam.key) ? '−' : '+'}${fam.size - 1} more</button>` : ''}</div>`
+            : '';
+        const cls = [r.systemId === rowOf('bars') ? 'sysbaseline' : '', fam && !fam.leader ? 'dbmember' : ''].filter(Boolean).join(' ');
+        return `<tr data-id="${esc(r.systemId)}"${cls ? ` class="${cls}"` : ''}><td class="num" title="position ${i + 1} by mean score">${r.bin}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${famCell}${esc(r.name)}${fam?.twin ? ' <span class="systag" title="The same drawings as a system above with x and y swapped">x↔y twin</span>' : ''}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
       })
       .join('');
     const frame = frameFromConfig(cfg);
@@ -408,6 +488,15 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     onView();
   });
   viewBox.addEventListener('change', onView);
+  exactBox.addEventListener('change', () => {
+    shown = deps.getCfg().systems.database.show;
+    rankMemo = null;
+    render();
+  });
+  groupBox.addEventListener('change', () => {
+    shown = deps.getCfg().systems.database.show;
+    renderRanking();
+  });
   filter.addEventListener('input', () => {
     shown = deps.getCfg().systems.database.show;
     renderRanking();
@@ -448,6 +537,14 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   });
 
   body.addEventListener('click', (e) => {
+    const tog = (e.target as HTMLElement).closest('.dbfamtoggle') as HTMLElement | null;
+    if (tog) {
+      const k = tog.dataset.fam!;
+      if (opened.has(k)) opened.delete(k);
+      else opened.add(k);
+      renderRanking();
+      return;
+    }
     const el = e.target as HTMLElement;
     const thumb = el.closest('canvas.dbthumb') as HTMLCanvasElement | null;
     if (thumb) {

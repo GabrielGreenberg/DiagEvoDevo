@@ -95,7 +95,7 @@ describe('constraints: holding', () => {
   it('refuses impossible roles and skips readings that are switched off', () => {
     expect(isUsable({ reading: LENGTH, role: 'values-reversed' }, config)).toBe(false);
     expect(isUsable({ reading: UPPER_Y, role: 'values-reversed' }, config)).toBe(true);
-    const off: Config = { ...config, carriers: { disabled: [LENGTH] } };
+    const off: Config = { ...config, carriers: { disabled: [...config.carriers.disabled, LENGTH] } };
     expect(isUsable({ reading: LENGTH, role: 'values' }, off)).toBe(false);
     expect(constraintSpec([{ reading: LENGTH, role: 'values' }], randomFigure(2, off), data, off).correspondences).toHaveLength(0);
     const f = randomFigure(2, config);

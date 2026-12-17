@@ -71,6 +71,7 @@ import { segBase, SEG } from '../figure';
 import type { Page, PositedFrame } from '../frame';
 import { unit, perp } from '../frame';
 import type { Measurement, Part, Reading } from './types';
+import { isCrossPart, selectChannelOf, sideOf } from './types';
 import type { Config } from '../../config';
 
 /** The INK GATE (config bonuses.coincidence.thetaInk / inkSharpness / inkScope): how much of item
@@ -100,8 +101,13 @@ const gateKey = (g: InkGateSpec): string => `${g.scope}|${g.theta}|${g.k}`;
  *  header). The census parts never name them. */
 type PointSel = 'start' | 'end' | 'midpoint';
 
-/** The sorted selectors' channels (lo/hi never carry an angle — those cells are deferred). */
-type SortedPart = Extract<Part, 'lo' | 'hi'>;
+/** The soft-selected endpoint parts: lo/hi select by the channel they read (they never carry an
+ *  angle — those cells are deferred); the cross parts select by one projection and read the
+ *  other (types.ts CrossPart), so their ruler stands at the selected end. */
+type SortedPart = Exclude<Part, 'midpoint' | 'displacement'>;
+/** The channel a selected part picks its endpoint by, and which end. */
+const selectionOf = (part: SortedPart, reading: Reading): { channel: Reading; side: 'lo' | 'hi' } =>
+  isCrossPart(part) ? { channel: selectChannelOf(part), side: sideOf(part) } : { channel: reading, side: part };
 
 // ── path types (page coordinates) ────────────────────────────────────────────────
 
@@ -370,9 +376,10 @@ export class MeasurementPathsValue {
     if (pts === undefined) {
       const mids = this.pointsOf('midpoint');
       const diffs = this.diffsOf();
-      const h0 = this.h0Of(reading);
+      const { channel, side } = selectionOf(part, reading);
+      const h0 = this.h0Of(channel);
       pts = mids.map((mp, i): Pt2V => {
-        const h = part === 'hi' ? h0[i]! : neg(h0[i]!);
+        const h = side === 'hi' ? h0[i]! : neg(h0[i]!);
         return [add(mp[0], mul(diffs[i]![0], h)), add(mp[1], mul(diffs[i]![1], h))];
       });
       this.sels.set(key, pts);
@@ -632,16 +639,17 @@ export class MeasurementPathsExact {
     const p1 = this.point(i, 'start');
     const p2 = this.point(i, 'end');
     const O = this.frame.origin;
+    const { channel, side } = selectionOf(part, reading);
     const chan = (p: Pt2N): number => {
       const rx = p[0] - O[0];
       const ry = p[1] - O[1];
-      if (reading === 'projPar') return rx * this.u[0] + ry * this.u[1];
-      if (reading === 'projPerp') return rx * this.w[0] + ry * this.w[1];
+      if (channel === 'projPar') return rx * this.u[0] + ry * this.u[1];
+      if (channel === 'projPerp') return rx * this.w[0] + ry * this.w[1];
       return Math.sqrt(rx * rx + ry * ry + config.eps.length); // the readings.ts distance floor
     };
     const t = chan(p1) - chan(p2);
     const h0 = t / (2 * sabsN(t, config.census.epsSort));
-    const h = part === 'hi' ? h0 : -h0;
+    const h = side === 'hi' ? h0 : -h0;
     return [
       (p1[0] + p2[0]) / 2 + (p1[0] - p2[0]) * h,
       (p1[1] + p2[1]) / 2 + (p1[1] - p2[1]) * h,

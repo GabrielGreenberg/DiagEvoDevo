@@ -21,20 +21,21 @@ const golden = goldenBarChart(data);
 
 describe('assignment: legal candidates (commensurability dataType ≤ stamp, sorted census)', () => {
   // REPINNED 2026-07-17 (sorted census, scratch/probe_census_repin.ts §9): the raw census is
-  // 24 = 15 ratio + 6 interval + 3 cyclic (endpoint bearings deferred — census reduction §4.1).
+  // 24 = 15 ratio + 6 interval + 3 cyclic (endpoint bearings deferred — census reduction §4.1);
+  // 2026-12-17 the four cross-selected ends add 4 ratio (frame) + 4 interval (page): 32.
   const [sales, order] = dataRelations(data);
-  it('sales (ratio) → all 18 ratio ∪ cyclic measurements pre-dedup (v2.2: dials stay legal)', () => {
+  it('sales (ratio) → all 22 ratio ∪ cyclic measurements pre-dedup (v2.2: dials stay legal)', () => {
     const c = legalCandidates(sales!, REGISTRY);
-    expect(c.length).toBe(18);
-    expect(c.filter((m) => m.stamp === ScaleType.Ratio).length).toBe(15);
+    expect(c.length).toBe(22);
+    expect(c.filter((m) => m.stamp === ScaleType.Ratio).length).toBe(19);
     expect(c.filter((m) => m.stamp === ScaleType.Cyclic).length).toBe(3); // tilt ×2 + fr·mid angle
     expect(c.some((m) => m.stamp === ScaleType.Interval)).toBe(false); // baseline demotion stays illegal
   });
-  it('order (ordinal) → all 24 measurements (interval ∪ ratio ∪ cyclic; order readable from angles)', () => {
+  it('order (ordinal) → all 32 measurements (interval ∪ ratio ∪ cyclic; order readable from angles)', () => {
     const c = legalCandidates(order!, REGISTRY);
-    expect(c.length).toBe(24);
-    expect(c.filter((m) => m.stamp === ScaleType.Interval).length).toBe(6);
-    expect(c.filter((m) => m.stamp === ScaleType.Ratio).length).toBe(15);
+    expect(c.length).toBe(32);
+    expect(c.filter((m) => m.stamp === ScaleType.Interval).length).toBe(10);
+    expect(c.filter((m) => m.stamp === ScaleType.Ratio).length).toBe(19);
     expect(c.filter((m) => m.stamp === ScaleType.Cyclic).length).toBe(3); // angles carry order
   });
 });

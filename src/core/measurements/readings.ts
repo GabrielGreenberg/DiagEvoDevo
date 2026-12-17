@@ -24,14 +24,15 @@
 // numerical guard. sabs takes the width and squares it internally (smin/smax receive ε_sort²,
 // the already-squared house convention of smoothAbsSq).
 
-import { Value, val, add, sub, mul, div, atan2, sqrt } from '../autograd/engine';
+import { Value, val, add, sub, mul, div, neg, atan2, sqrt } from '../autograd/engine';
 import { smoothMin, smoothMinN, smoothMax, smoothMaxN, sabs, sabsN } from '../autograd/ops';
 import { config } from '../../config';
 import type { Figure } from '../figure';
 import { segBase, SEG } from '../figure';
 import type { PositedFrame } from '../frame';
 import { unit } from '../frame';
-import type { Anchor, Part, Reading } from './types';
+import type { Anchor, CrossPart, Part, Reading } from './types';
+import { isCrossPart, selectChannelOf, sideOf } from './types';
 
 // ── plain-number path ──────────────────────────────────────────────────────────
 
@@ -112,6 +113,7 @@ export function readingScalar(
   frame: PositedFrame,
   epsSort: number = config.census.epsSort,
 ): number {
+  if (isCrossPart(part)) return crossScalar(f, i, anchor, part, reading, dir, frame, epsSort);
   if (part === 'lo' || part === 'hi') {
     // post-projection sort: BOTH endpoints through the identical channel, then smin/smax
     const a = readScalar(pointVector(f, i, 'p1', anchor, frame), reading, dir);
@@ -142,6 +144,38 @@ export function readingScalar(
   // |run| / |rise| = sabs(Δ∥ / Δ⊥): order-free (sabs erases the exchange negation), ratio stamp
   // preserved (a difference has a true zero).
   return sabsN(readScalar(v, reading, dir), epsSort);
+}
+
+/**
+ * A CROSS-SELECTED endpoint's reading (types.ts CrossPart): the endpoint picked by one projection
+ * channel c (∥ for left/right, ⊥ for lower/upper), read in the other channel r, through the
+ * soft-selection blend of paths.ts in its mandatory midpoint ± half-difference form:
+ *     r_sel = (r₁+r₂)/2 + (r₁−r₂)·h,   h = ±(c₁−c₂) / (2·sabs(c₁−c₂, ε_sort))   (+ hi, − lo)
+ * Away from a tie it is the selected endpoint's own coordinate; at a tie (a vertical mark has no
+ * left end) it blends to the midpoint. Under an exchange r₁−r₂ and c₁−c₂ negate exactly and sabs
+ * erases the sign, so the value is bit-identical. With ε_sort = 0 (the solver drawing the ink
+ * exactly) the selection is hard, and an exact tie reads the midpoint.
+ */
+function crossScalar(
+  f: Figure,
+  i: number,
+  anchor: Anchor,
+  part: CrossPart,
+  reading: Reading,
+  dir: readonly [number, number],
+  frame: PositedFrame,
+  epsSort: number,
+): number {
+  const p1 = pointVector(f, i, 'p1', anchor, frame);
+  const p2 = pointVector(f, i, 'p2', anchor, frame);
+  const ch = selectChannelOf(part);
+  const t = readScalar(p1, ch, dir) - readScalar(p2, ch, dir);
+  const den = 2 * sabsN(t, epsSort);
+  const h0 = den === 0 ? 0 : t / den;
+  const h = sideOf(part) === 'hi' ? h0 : -h0;
+  const r1 = readScalar(p1, reading, dir);
+  const r2 = readScalar(p2, reading, dir);
+  return (r1 + r2) / 2 + (r1 - r2) * h;
 }
 
 // ── differentiable (Value) path ─────────────────────────────────────────────────
@@ -223,6 +257,18 @@ export function readingScalarV(
   dir: readonly [number, number],
   frame: PositedFrame,
 ): Value {
+  if (isCrossPart(part)) {
+    // the cross-selected endpoint — SAME blend as crossScalar (lockstep rule)
+    const p1 = pointVectorV(leaves, i, 'p1', anchor, frame);
+    const p2 = pointVectorV(leaves, i, 'p2', anchor, frame);
+    const ch = selectChannelOf(part);
+    const t = sub(readScalarV(p1, ch, dir), readScalarV(p2, ch, dir));
+    const h0 = div(t, mul(val(2), sabs(t, config.census.epsSort)));
+    const h = sideOf(part) === 'hi' ? h0 : neg(h0);
+    const r1 = readScalarV(p1, reading, dir);
+    const r2 = readScalarV(p2, reading, dir);
+    return add(div(add(r1, r2), val(2)), mul(sub(r1, r2), h));
+  }
   if (part === 'lo' || part === 'hi') {
     const a = readScalarV(pointVectorV(leaves, i, 'p1', anchor, frame), reading, dir);
     const b = readScalarV(pointVectorV(leaves, i, 'p2', anchor, frame), reading, dir);

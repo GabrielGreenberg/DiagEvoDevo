@@ -21,7 +21,8 @@
 import { config } from '../config';
 import { sabsN, smoothMaxN, smoothMinN } from '../core/autograd/ops';
 import { allCarriers, type Carrier } from '../core/measurements/registry';
-import type { Reading } from '../core/measurements/types';
+import type { Part, Reading } from '../core/measurements/types';
+import { isCrossPart, selectChannelOf, sideOf } from '../core/measurements/types';
 
 // ── the sample scene (world coordinates; frame origin at 0,0; page direction = x) ──
 
@@ -62,6 +63,11 @@ export function sampleValue(c: Carrier, s: SamplePts = SAMPLE): number {
     if (m.reading === 'magnitude') return dist(px, py);
     return Math.atan2(py, px); // bearing-from-origin
   }
+  if (isCrossPart(m.part)) {
+    // the selected end's other coordinate: the soft-selected point (readings.ts crossScalar)
+    const p = softPoint(m.part, m.reading, s);
+    return m.reading === 'projPar' ? p.x : p.y;
+  }
   // lo/hi: post-projection smooth sort of the two endpoint readings (core smoothMinN/smoothMaxN
   // with ε_sort² — the identical selectors the registry extracts through)
   const epsSq = epsSort * epsSort;
@@ -75,13 +81,16 @@ export function sampleValue(c: Carrier, s: SamplePts = SAMPLE): number {
 /** The SOFT-SELECTED endpoint of a sorted channel (paths.ts blend, midpoint±half-difference
  *  form): P_sel = (P₁+P₂)/2 + (P₁−P₂)·h, h = ±(c₁−c₂)/(2·sabs(c₁−c₂, ε_sort)) — coincides with
  *  the winning endpoint away from ties, blends to the midpoint at a tie; exchange-invariant. */
-function softPoint(part: 'lo' | 'hi', reading: Reading, s: SamplePts): { x: number; y: number } {
+function softPoint(part: Exclude<Part, 'midpoint' | 'displacement'>, reading: Reading, s: SamplePts): { x: number; y: number } {
   const { sx, sy, ex, ey } = s;
+  // a cross part selects by the OTHER projection (types.ts CrossPart)
+  const by = isCrossPart(part) ? selectChannelOf(part) : reading;
+  const side = isCrossPart(part) ? sideOf(part) : part;
   const chan = (px: number, py: number): number =>
-    reading === 'projPar' ? px : reading === 'projPerp' ? py : dist(px, py);
+    by === 'projPar' ? px : by === 'projPerp' ? py : dist(px, py);
   const t = chan(sx, sy) - chan(ex, ey);
   const h0 = t / (2 * sabsN(t, config.census.epsSort));
-  const h = part === 'hi' ? h0 : -h0;
+  const h = side === 'hi' ? h0 : -h0;
   return { x: (sx + ex) / 2 + (sx - ex) * h, y: (sy + ey) / 2 + (sy - ey) * h };
 }
 
@@ -106,6 +115,12 @@ export function describeReading(c: Carrier): string {
     if (m.reading === 'magnitude')
       return `straight-line distance from the origin to the segment's middle; what dials and spokes use to show values`;
     return `the direction you would face, standing at the origin, to look at the segment's middle (like a clock hand). Only readable when the middle is far enough from the origin`;
+  }
+  if (isCrossPart(m.part)) {
+    const end = { loPar: 'left', hiPar: 'right', loPerp: 'lower', hiPerp: 'upper' }[m.part];
+    return m.reading === 'projPerp'
+      ? `how high the segment's ${end} end sits. With the two ends at fixed x, a slope graph shows one number at each end this way; if the ends are level sideways, it uses the middle${merged}`
+      : `how far right the segment's ${end} end sits. The sideways twin of the ${end === 'lower' ? 'left' : 'right'}-end height; if the ends are at the same height, it uses the middle${merged}`;
   }
   // sorted selectors: each one picks its own end, so lower y and left x may pick different ends
   const lo = m.part === 'lo';

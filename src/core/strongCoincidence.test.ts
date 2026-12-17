@@ -641,7 +641,7 @@ describe('strong coincidence: mode "weak" (explicit) and weight 0 are bit-exact'
     const salesIds = allCarriers(shifted)
       .filter((c) => c.stamp === ScaleType.Ratio || c.stamp === ScaleType.Cyclic)
       .map((c) => c.id);
-    const cfg: Config = { ...shifted, carriers: { disabled: salesIds } };
+    const cfg: Config = { ...shifted, carriers: { disabled: [...config.carriers.disabled, ...salesIds] } };
     const b2 = scoreExact(golden, data, cfg);
     expect(coinOf(b2, 'sales')).toBe(0);
     expect(Number.isFinite(b2.total)).toBe(true);

@@ -31,14 +31,14 @@ import { N_ITEMS, config, type Config } from '../../config';
 
 const leavesOf = (f: Float64Array): Value[] => Array.from(f, (x) => val(x));
 
-describe('measurements: exactly 24 live of 32 (6 dead + 2 deferred)', () => {
-  it('registry has 24 entries', () => {
-    expect(REGISTRY.size).toBe(24);
-    expect(LIVE_COUNT).toBe(24);
-    expect(liveMeasurements().length).toBe(24);
+describe('measurements: exactly 32 live of 64 (6 dead + 2 deferred + 24 cross cells)', () => {
+  it('registry has 32 entries', () => {
+    expect(REGISTRY.size).toBe(32);
+    expect(LIVE_COUNT).toBe(32);
+    expect(liveMeasurements().length).toBe(32);
   });
 
-  it('the 8 undefined are the 6 dead page point-class cells + the 2 DEFERRED endpoint bearings', () => {
+  it('the 32 undefined are the 6 dead page point-class cells + the 2 DEFERRED endpoint bearings + the cross cells that repeat lo/hi or are deferred', () => {
     const expectedUndefined = new Set<string>();
     // dead: a point-class reading on the bare page has no origin for magnitude/angle
     for (const part of ['lo', 'hi', 'midpoint']) {
@@ -50,13 +50,20 @@ describe('measurements: exactly 24 live of 32 (6 dead + 2 deferred)', () => {
     // selectors have no canonical min/max bearing — an EXPLICIT census reduction, not silently dead
     expectedUndefined.add('frame.lo.angle');
     expectedUndefined.add('frame.hi.angle');
+    // cross-selected ends (2026-12-17): only the OTHER projection of the selected end is new;
+    // its own channel is lo/hi again (left end's x = left x), its distance/bearing deferred
+    const live: Record<string, string> = { loPar: 'projPerp', hiPar: 'projPerp', loPerp: 'projPar', hiPerp: 'projPar' };
+    for (const anchor of ['page', 'frame'])
+      for (const part of Object.keys(live))
+        for (const reading of ['projPar', 'projPerp', 'magnitude', 'angle'])
+          if (reading !== live[part]) expectedUndefined.add(`${anchor}.${part}.${reading}`);
     expect(new Set(UNDEFINED_IDS)).toEqual(expectedUndefined);
-    expect(UNDEFINED_IDS.length).toBe(8);
+    expect(UNDEFINED_IDS.length).toBe(32);
     // and none of them is a registry key
     for (const id of UNDEFINED_IDS) expect(REGISTRY.has(id)).toBe(false);
   });
 
-  it('stampOf is defined for exactly 24 of the 32 cells', () => {
+  it('stampOf is defined for exactly 32 of the 64 cells', () => {
     let defined = 0;
     let undef = 0;
     for (const anchor of ANCHORS) {
@@ -67,19 +74,20 @@ describe('measurements: exactly 24 live of 32 (6 dead + 2 deferred)', () => {
         }
       }
     }
-    expect(defined).toBe(24);
-    expect(undef).toBe(8);
+    expect(defined).toBe(32);
+    expect(undef).toBe(32);
   });
 });
 
-describe('measurements: scale census is 15 ratio / 6 interval / 3 cyclic', () => {
+describe('measurements: scale census is 19 ratio / 10 interval / 3 cyclic', () => {
   it('counts each bucket', () => {
-    // 15 ratio = 3 page displacement + 12 frame; 6 interval = the page point-class projections;
-    // 3 cyclic = tilt ×2 anchors + fr·mid angle (the endpoint bearings are deferred).
+    // 19 ratio = 3 page displacement + 12 frame + 4 frame cross ends; 10 interval = the page
+    // point-class projections (6 sorted/mid + 4 cross ends); 3 cyclic = tilt ×2 anchors + fr·mid
+    // angle (the endpoint bearings are deferred).
     const counts: Record<string, number> = { ratio: 0, interval: 0, cyclic: 0, ordinal: 0 };
     for (const m of liveMeasurements()) counts[m.stamp]!++;
-    expect(counts[ScaleType.Ratio]).toBe(15);
-    expect(counts[ScaleType.Interval]).toBe(6);
+    expect(counts[ScaleType.Ratio]).toBe(19);
+    expect(counts[ScaleType.Interval]).toBe(10);
     expect(counts[ScaleType.Cyclic]).toBe(3);
     expect(counts[ScaleType.Ordinal]).toBe(0); // no measurement is ordinal-stamped
   });
@@ -356,14 +364,23 @@ describe('measurements: v2 distinct-carrier dedup (10 of 24 cells are exact dupl
 });
 
 describe('measurements: carrier toggles (cfg.carriers.disabled — the exploration filter)', () => {
-  const withOff = (disabled: string[], base: Config = config): Config => ({
+  // on top of the default list (the cross-selected ends start off), so the census stays 14
+  const withOff = (extra: string[], base: Config = config, disabled = [...base.carriers.disabled, ...extra]): Config => ({
     ...base,
     carriers: { disabled },
   });
 
-  it('default (nothing disabled): carriers() === allCarriers() — the filter is the identity', () => {
-    expect(carriers(config).map((c) => c.id)).toEqual(allCarriers(config).map((c) => c.id));
-    expect(carriers(config).length).toBe(14);
+  it('nothing disabled: carriers() === allCarriers() — the filter is the identity', () => {
+    const none: Config = { ...config, carriers: { disabled: [] } };
+    expect(carriers(none).map((c) => c.id)).toEqual(allCarriers(none).map((c) => c.id));
+    expect(carriers(none).length).toBe(18); // 14 + the four cross-selected ends
+  });
+
+  it('the default list switches off exactly the four cross-selected ends (the pre-2026-12-17 census)', () => {
+    expect(allCarriers(config).length).toBe(18);
+    const act = carriers(config);
+    expect(act.length).toBe(14);
+    expect(act.some((c) => /\.(loPar|hiPar|loPerp|hiPerp)\./.test(c.id))).toBe(false);
   });
 
   it('disabling a merged carrier by CANONICAL id removes it AND its aliases from the census', () => {
@@ -464,7 +481,7 @@ describe('measurements: cross-reading vectors are unconstructable (structural)',
       // extract yields a homogeneous length-12 vector of ONE reading — no way to mix readings
       expect(m.extract(seedToFigure(1)).length).toBe(N_ITEMS);
     }
-    expect(seen.size).toBe(24);
+    expect(seen.size).toBe(LIVE_COUNT);
   });
 });
 

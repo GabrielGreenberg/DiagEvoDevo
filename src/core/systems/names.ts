@@ -62,6 +62,10 @@ export interface Shape {
   sharedStart: boolean;
   /** Every segment ends at one point. */
   sharedEnd: boolean;
+  /** Every segment runs between the same two lines (two imaginary axes): its left ends share one x
+   *  and its right ends another ('vertical' rails), or its lower ends one y and its upper ends
+   *  another ('horizontal'), with what the end positions along the rails follow. Null when not. */
+  rails: { orient: 'vertical' | 'horizontal'; first: Track; second: Track } | null;
 }
 
 export function shapeOf(fig: Figure, data: DataSet): Shape {
@@ -95,7 +99,18 @@ export function shapeOf(fig: Figure, data: DataSet): Shape {
   // for non-parallel figures, start = the endpoint nearer the origin
   const nearO = seg.map((g) => (Math.hypot(g.x0, g.y0) <= Math.hypot(g.x1, g.y1) ? { x: g.x0, y: g.y0 } : { x: g.x1, y: g.y1 }));
   const farO = seg.map((g) => (Math.hypot(g.x0, g.y0) <= Math.hypot(g.x1, g.y1) ? { x: g.x1, y: g.y1 } : { x: g.x0, y: g.y0 }));
+  // two rails: by x (left/right ends) or by y (lower/upper ends)
+  const railsBy = (k: 0 | 1): Shape['rails'] => {
+    const lo = seg.map((g) => ((k === 0 ? g.x0 <= g.x1 : g.y0 <= g.y1) ? [g.x0, g.y0] : [g.x1, g.y1]));
+    const hi = seg.map((g) => ((k === 0 ? g.x0 <= g.x1 : g.y0 <= g.y1) ? [g.x1, g.y1] : [g.x0, g.y0]));
+    const on = (pts: number[][]) => trackOf(pts.map((q) => q[k]!), data) === 'still';
+    const gap = hi.reduce((a, q) => a + q[k]!, 0) / n - lo.reduce((a, q) => a + q[k]!, 0) / n;
+    if (!on(lo) || !on(hi) || gap < 0.5) return null;
+    const along = 1 - k;
+    return { orient: k === 0 ? 'vertical' : 'horizontal', first: trackOf(lo.map((q) => q[along]!), data), second: trackOf(hi.map((q) => q[along]!), data) };
+  };
   return {
+    rails: parallel ? null : railsBy(0) ?? railsBy(1),
     parallel,
     angle,
     c: trackOf(c, data), s: trackOf(s, data), e: trackOf(e, data), L: trackOf(L, data), m: trackOf(m, data),
@@ -138,6 +153,15 @@ export function plainName(fig: Figure, data: DataSet): string {
     if (k.L === 'values') return `${base}${o} bars, scattered`;
     if (k.L === 'order') return `${base}${o} flopped bars, scattered`;
     return `${o} segments${attrs([['position', k.c], ['start', k.s], ['length', k.L]])}`;
+  }
+  // lines strung between two imaginary axes: a slope graph when one end carries the rank and the
+  // other the value
+  if (k.rails) {
+    const { first, second } = k.rails;
+    const o = k.rails.orient === 'vertical' ? '' : 'sideways ';
+    if ((first === 'order' && second === 'values') || (first === 'values' && second === 'order')) return `${o}slope graph`;
+    const ends = k.rails.orient === 'vertical' ? [['left end', first], ['right end', second]] : [['lower end', first], ['upper end', second]];
+    return `${o}lines between two axes${attrs(ends as [string, Track][])}`;
   }
   // the tilts vary: sticks at different angles, described by where they start (the end nearer
   // the origin) and what the angle and the length follow
