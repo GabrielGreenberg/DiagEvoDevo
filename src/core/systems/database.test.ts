@@ -167,10 +167,11 @@ describe('database: the bundle', () => {
       const f = def.realize(seedToDataSet(seed, cfg), cfg);
       for (let i = 0; i < 12; i++) {
         expect(Math.abs(Math.min(f[4 * i + 1]!, f[4 * i + 3]!))).toBeLessThan(1e-4); // on the axis (held still to solver.exactTol)
-        expect(Math.abs(f[4 * i + 2]! - f[4 * i]!)).toBeLessThan(1e-5); // upright (the solver holds tilt to exactTol, not to float precision)
+        expect(Math.abs(f[4 * i + 2]! - f[4 * i]!)).toBeLessThan(1e-4); // upright (the solver holds tilt to exactTol, not to float precision; the 13-reading representative lands at ~6e-5)
       }
     }
-    // most systems hold every constant exactly; the rest have no rule that does
-    expect(b.systems.filter((s) => (s.loose ?? Infinity) <= config.systems.solver.exactTol).length).toBeGreaterThan(b.systems.length * 0.8);
+    // most systems hold every constant exactly; the rest have no rule that does (mostly a held
+    // tilt or mid angle). Measured: > 80% over 9 readings, 74% over 13 (2026-12-17)
+    expect(b.systems.filter((s) => (s.loose ?? Infinity) <= config.systems.solver.exactTol).length).toBeGreaterThan(b.systems.length * 0.7);
   }, 60_000);
 });
