@@ -19,12 +19,13 @@ import { describeConstant, describeCorrespondence, readingList } from '../core/s
 import { extractParts, type ExtractedParts } from '../core/systems/extract';
 import type { RepSystem } from '../core/systems/system';
 import { figureBounds, renderCanvas, type Viewport } from './canvas';
+import { mountDataSeedControl } from './dataSeedControl';
 import type { SystemLibrary } from './systemLibrary';
 
 export interface SystemsDeps {
-  getData(): DataSet;
   getCfg(): Config;
-  openInSandbox(f: Figure): void;
+  /** Hand a card's figure to the Sandbox, with the data seed it was drawn for. */
+  openInSandbox(f: Figure, dataSeed: number): void;
   library: SystemLibrary;
 }
 
@@ -50,7 +51,8 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
   });
   root.innerHTML = `
     <section class="syspane">
-      <div class="sysintro muted">Each card is a representational system: which readings carry the data, and which are held still. It is read off the system's figure on the current dataset, under the current scoring setup and readings. Systems you add from the Sandbox, Competition or Evolve tab appear after the built-in ones and are redrawn for each dataset by the solver. Tick the systems to compare, then run <b>Compare across datasets</b>.</div>
+      <div class="sysintro muted">Each card is a representational system: which readings carry the data, and which are held still. It is read off the system's figure on the dataset chosen below, under the current scoring setup and readings. Systems you add from the Sandbox, Competition or Evolve tab appear after the built-in ones and are redrawn for each dataset by the solver. Tick the systems to compare, then run <b>Compare across datasets</b>.</div>
+      <div class="sbxbar sysbar"></div>
       <div class="sysgrid"></div>
     </section>
     <aside class="sidepane">
@@ -66,6 +68,8 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
       </div>
     </aside>`;
   const grid = root.querySelector('.sysgrid') as HTMLElement;
+  // the tab's OWN dataset for the cards (the census below runs over its own datasets)
+  const dataCtl = mountDataSeedControl(root.querySelector('.sysbar') as HTMLElement, deps.getCfg().seeds.data, () => render());
   const nInput = root.querySelector('.sysn') as HTMLInputElement;
   const baseSel = root.querySelector('.sysbase') as HTMLSelectElement;
   const runBtn = root.querySelector('.sysrun') as HTMLButtonElement;
@@ -77,7 +81,7 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
   let cacheKey: { data: DataSet; cfg: Config } | null = null;
   const parts = new Map<string, { fig: Figure; parts: ExtractedParts }>();
   function describe(s: RepSystem): { fig: Figure; parts: ExtractedParts } {
-    const data = deps.getData();
+    const data = dataCtl.data();
     const cfg = deps.getCfg();
     if (!cacheKey || cacheKey.data !== data || cacheKey.cfg !== cfg) {
       parts.clear();
@@ -155,7 +159,7 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
     const btn = (e.target as HTMLElement).closest('.sysopen') as HTMLElement | null;
     if (!btn) return;
     const s = systems.find((x) => x.id === btn.dataset.id);
-    if (s) deps.openInSandbox(describe(s).fig);
+    if (s) deps.openInSandbox(describe(s).fig, dataCtl.data().seed);
   });
 
   // ── census, run in slices so the page stays responsive ──────────────────────────

@@ -12,7 +12,7 @@
 // totals scored under different objectives are never ranked against each other.
 
 import type { Config } from '../config';
-import type { DataSet } from '../core/data';
+import { seedToDataSet, type DataSet } from '../core/data';
 import type { Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
 import { competitorSteps, TopN, type CompetitorJob, type CompetitorUpdate } from '../optim/competition';
@@ -25,14 +25,13 @@ import { censusSteps, defaultSeeds } from '../core/systems/census';
 import type { RepSystem } from '../core/systems/system';
 import { renderReport } from './systemsTab';
 import type { SystemLibrary } from './systemLibrary';
+import { mountDataSeedControl } from './dataSeedControl';
 import type { CompetitionEntry } from '../optim/competition';
 
 export interface CompetitionDeps {
-  getData(): DataSet;
   getCfg(): Config;
-  /** Default steps per competitor (the Evolve tab's max-steps setting). */
-  getMaxSteps(): number;
-  openInSandbox(f: Figure): void;
+  /** Hand a kept figure to the Sandbox, with the data seed it competed on. */
+  openInSandbox(f: Figure, dataSeed: number): void;
   /** The shared system library ("Add to Systems"). */
   library: SystemLibrary;
 }
@@ -120,6 +119,7 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
   root.innerHTML = `
     <section class="cmppane">
       <div class="cmpbar">
+        <span class="cmpdata"></span>
         <label>competitors <input class="seedinput cmpruns" type="number" min="1" max="10000" step="1" value="100"></label>
         <label>keep top <input class="seedinput cmpkeep" type="number" min="1" max="500" step="1" value="25"></label>
         <label>steps each <input class="seedinput stepsinput cmpsteps" type="number" min="10" max="100000" step="10"></label>
@@ -152,9 +152,15 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
   const censusN = q<HTMLInputElement>('.cmpcensusn');
   const compareBtn = q<HTMLButtonElement>('.cmpcompare');
   const report = q<HTMLElement>('.cmpreport');
-  stepsIn.value = String(Math.min(deps.getMaxSteps(), 2000));
+  // the tab's own step budget (independent of the Evolve tab's max steps)
+  stepsIn.value = String(Math.min(deps.getCfg().converge.maxSteps, 2000));
 
   let record: CompetitionRecord | null = loadCompetition();
+  // the tab's OWN dataset: starts on the stored competition's data, so its results stay in view;
+  // a Start on a different seed begins a new competition (the record is per dataset)
+  const dataCtl = mountDataSeedControl(q<HTMLElement>('.cmpdata'), record?.dataSeed ?? deps.getCfg().seeds.data, () => renderNow());
+  // each kept figure is read on the data it competed on, never on whatever the field shows now
+  const dataFor = (seed: number): DataSet => (seed === dataCtl.data().seed ? dataCtl.data() : seedToDataSet(seed));
   if (record) keepIn.value = String(record.keep);
   let top = new TopN(record?.keep ?? 25, record?.entries ?? []);
   const live = new Map<number, CompetitorUpdate>(); // running competitors by job id
@@ -228,7 +234,7 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
   }
 
   startBtn.addEventListener('click', () => {
-    const data = deps.getData();
+    const data = dataCtl.data();
     const cfg = deps.getCfg();
     const sig = cfgSignature(cfg);
     const keep = ints(keepIn, 1, 500, 25);
@@ -268,7 +274,7 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
     if (add) {
       const kept = top.entries()[Number(add.dataset.rank)];
       if (!kept) return;
-      const def = defineSystem(Float64Array.from(kept.figure), deps.getData(), deps.getCfg(), '', `Competition winner #${Number(add.dataset.rank) + 1}, seed ${kept.figureSeed}, data ${kept.dataSeed}.`);
+      const def = defineSystem(Float64Array.from(kept.figure), dataFor(kept.dataSeed), deps.getCfg(), '', `Competition winner #${Number(add.dataset.rank) + 1}, seed ${kept.figureSeed}, data ${kept.dataSeed}.`);
       deps.library.add(def);
       add.textContent = 'Added ✓';
       (add as HTMLButtonElement).disabled = true;
@@ -277,7 +283,7 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
     const btn = (e.target as HTMLElement).closest('.cmpopen') as HTMLElement | null;
     if (!btn) return;
     const kept = top.entries()[Number(btn.dataset.rank)];
-    if (kept) deps.openInSandbox(Float64Array.from(kept.figure));
+    if (kept) deps.openInSandbox(Float64Array.from(kept.figure), kept.dataSeed);
   });
 
   function scheduleRender(): void {
@@ -299,7 +305,7 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
     }
     let v = sysCache.get(e);
     if (!v) {
-      const p = extractParts(Float64Array.from(e.figure), deps.getData(), cfg);
+      const p = extractParts(Float64Array.from(e.figure), dataFor(e.dataSeed), cfg);
       v = { key: systemKey(p), label: systemLabel(p, cfg) };
       sysCache.set(e, v);
     }
@@ -394,7 +400,6 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
       return;
     }
     const token = ++compareToken;
-    const data = deps.getData();
     const cfg = deps.getCfg();
     const n = Math.max(1, Math.min(500, Math.round(Number(censusN.value) || 20)));
     const gs = groups(kept).slice(0, 8);
@@ -408,7 +413,7 @@ export function mountCompetitionTab(root: HTMLElement, deps: CompetitionDeps): C
       if (k < gs.length) {
         const g = gs[k]!;
         const best = g.items[0]!;
-        const def = defineSystem(Float64Array.from(best.e.figure), data, cfg, `#${best.rank + 1}: ${g.label}`);
+        const def = defineSystem(Float64Array.from(best.e.figure), dataFor(best.e.dataSeed), cfg, `#${best.rank + 1}: ${g.label}`);
         systems.push({ ...systemFromDefinition(def), id: `winner-${k}` });
         k++;
         report.innerHTML = `<div class="muted">Reading each winner's system… ${k} of ${gs.length}</div>`;

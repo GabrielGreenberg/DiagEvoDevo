@@ -2041,3 +2041,117 @@ describe('app: learn a weight set (Database tab)', () => {
     }
   }, 60000);
 });
+
+describe('app: every control lives in the tab that uses it (Gabriel, 2026-12-17)', () => {
+  const tabBtn = (root: HTMLElement, id: string): HTMLButtonElement =>
+    q<HTMLButtonElement>(root, `[data-tab-btn="${id}"]`);
+  const section = (root: HTMLElement, id: string): HTMLElement => q<HTMLElement>(root, `main[data-tab="${id}"]`);
+  const setSeed = (input: HTMLInputElement, v: string): void => {
+    input.value = v;
+    input.dispatchEvent(new Event('change'));
+  };
+  const sandboxSeed = (root: HTMLElement): HTMLInputElement => q<HTMLInputElement>(section(root, 'sandbox'), '.dsinput');
+
+  beforeEach(() => history.replaceState(null, '', '#'));
+
+  it('the run controls sit inside the Evolve tab, and nothing outside the tabs holds a control', () => {
+    const { root } = mount();
+    for (const a of ['runpause', 'step', 'reset', 'figseed', 'dataseed', 'maxsteps', 'plateaueps', 'star', 'loadfile']) {
+      expect(section(root, 'evolve').contains(q(root, `[data-a="${a}"]`))).toBe(true);
+    }
+    const header = q<HTMLElement>(root, 'header');
+    expect(header.querySelectorAll('input, button, select').length).toBe(0);
+    // switching away hides them with the tab
+    tabBtn(root, 'database').click();
+    expect(section(root, 'evolve').hidden).toBe(true);
+    root.remove();
+  });
+
+  it('Sandbox, Systems and Competition each own a data seed; the Database and Gallery have none', () => {
+    const { root } = mount();
+    for (const id of ['sandbox', 'systems', 'competition']) {
+      const inputs = section(root, id).querySelectorAll<HTMLInputElement>('.dsinput');
+      expect(inputs.length, id).toBe(1);
+      expect(inputs[0]!.value, id).toBe(String(config.seeds.data));
+    }
+    for (const id of ['database', 'gallery', 'library', 'reference']) {
+      expect(section(root, id).querySelectorAll('.dsinput').length, id).toBe(0);
+    }
+    root.remove();
+  });
+
+  it("changing a tab's data seed touches only that tab: no new evolve run, other tabs unchanged", () => {
+    const { root, sessions } = mount();
+    tabBtn(root, 'sandbox').click();
+    const levelBefore = q<HTMLElement>(root, '.sbxsummary').textContent;
+    setSeed(sandboxSeed(root), '7');
+    expect(sessions.length).toBe(1); // the evolution was NOT restarted
+    expect(q<HTMLInputElement>(root, '[data-a="dataseed"]').value).toBe(String(config.seeds.data));
+    expect(q<HTMLInputElement>(section(root, 'systems'), '.dsinput').value).toBe(String(config.seeds.data));
+    expect(q<HTMLInputElement>(section(root, 'competition'), '.dsinput').value).toBe(String(config.seeds.data));
+    // the sandbox re-scored on seed 7: its bar figure is now off-data, so it no longer reads level
+    expect(levelBefore).toBe('Level with the bar chart.');
+    expect(q<HTMLElement>(root, '.sbxsummary').textContent).not.toBe(levelBefore);
+    // and the Evolve data seed does not reach the sandbox either
+    tabBtn(root, 'evolve').click();
+    setSeed(q<HTMLInputElement>(root, '[data-a="dataseed"]'), '3');
+    expect(sessions.length).toBe(2);
+    expect(sandboxSeed(root).value).toBe('7');
+    root.remove();
+  });
+
+  it('a figure handed to the Sandbox brings its own dataset along', () => {
+    const { root } = mount();
+    setSeed(q<HTMLInputElement>(root, '[data-a="dataseed"]'), '5');
+    q<HTMLButtonElement>(root, '#tosandbox').click();
+    expect(section(root, 'sandbox').hidden).toBe(false);
+    expect(sandboxSeed(root).value).toBe('5');
+    // from Systems: the card's figure on the Systems tab's own seed
+    tabBtn(root, 'systems').click();
+    setSeed(q<HTMLInputElement>(section(root, 'systems'), '.dsinput'), '9');
+    q<HTMLButtonElement>(section(root, 'systems'), '.sysopen').click();
+    expect(sandboxSeed(root).value).toBe('9');
+    root.remove();
+  });
+
+  it('junk typed into a data seed falls back to the current seed instead of a bogus dataset', () => {
+    const { root } = mount();
+    for (const junk of ['', 'abc', '-4', '0', '1e400']) {
+      setSeed(sandboxSeed(root), junk);
+      expect(sandboxSeed(root).value, junk).toBe(String(config.seeds.data));
+    }
+    setSeed(sandboxSeed(root), '12.9');
+    expect(sandboxSeed(root).value).toBe('12');
+    root.remove();
+  });
+
+  it('the pending marks show on Evolve only; other tabs score under the panel at once', () => {
+    const { root } = mount();
+    const hint = q<HTMLElement>(root, '#scoringpanel [data-sc="pending"]');
+    q<HTMLButtonElement>(root, '[data-preset="neutral"]').click(); // differs from the running cfg
+    expect(hint.hidden).toBe(false);
+    expect(q<HTMLElement>(root, '#scoringpanel').querySelectorAll('.scopt.pending').length).toBeGreaterThan(0);
+    const when = q<HTMLElement>(root, '#scoringpanel [data-sc="when"]');
+    expect(when.textContent).toBe('they apply to the next run');
+    for (const id of ['sandbox', 'systems', 'database']) {
+      tabBtn(root, id).click();
+      expect(hint.hidden, id).toBe(true);
+      expect(when.textContent, id).toBe('changes apply here at once');
+      expect(q<HTMLElement>(root, '#scoringpanel').querySelectorAll('.scopt.pending').length, id).toBe(0);
+    }
+    tabBtn(root, 'evolve').click();
+    expect(hint.hidden).toBe(false); // still pending for the evolution: Reset has not happened
+    root.remove();
+  });
+
+  it("Competition's step budget does not follow the Evolve tab's max steps", () => {
+    const { root } = mount();
+    const el = q<HTMLInputElement>(root, '[data-a="maxsteps"]');
+    el.value = '777';
+    el.dispatchEvent(new Event('change'));
+    root.remove();
+    const again = mount(); // reload with 777 stored for Evolve
+    expect(q<HTMLInputElement>(again.root, '.cmpsteps').value).toBe(String(Math.min(config.converge.maxSteps, 2000)));
+    again.root.remove();
+  });
+});

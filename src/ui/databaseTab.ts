@@ -32,7 +32,8 @@ import { systemFromDefinition, type SystemDefinition } from '../core/systems/def
 
 export interface DatabaseDeps {
   getCfg(): Config;
-  openInSandbox(f: Figure): void;
+  /** Hand a figure to the Sandbox, with the data seed it was drawn for. */
+  openInSandbox(f: Figure, dataSeed: number): void;
   library: SystemLibrary;
   /** Every weight set (built-in presets first). The ranking shows a column per set. */
   getWeightSets(): readonly WeightSet[];
@@ -556,7 +557,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const add = el.closest('.dbadd') as HTMLButtonElement | null;
     const s = systems().find((x) => x.id === (open ?? add)?.dataset.id);
     if (!s) return;
-    if (open) deps.openInSandbox(refFigure(s));
+    if (open) deps.openInSandbox(refFigure(s), deps.getCfg().seeds.data);
     else if (add) {
       const def = bundledDefs.get(s.id);
       if (!def) return;

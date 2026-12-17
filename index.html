@@ -43,9 +43,11 @@
         flex-wrap: wrap;
       }
       .title { font-weight: 700; font-size: 15px; }
-      .controls { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
-      .seeds, .runbtns { display: flex; align-items: center; gap: 8px; }
-      .seeds label { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; }
+      /* Evolve's run controls: a strip at the top of the Evolve tab (each tab keeps its own controls) */
+      .controls { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding-bottom: 8px; }
+      .seeds, .runbtns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .dataseedctl { display: inline-flex; align-items: center; gap: 6px; }
+      .seeds label, .dataseedctl label { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; }
       .seedinput {
         width: 74px; background: var(--panel2); color: var(--ink);
         border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px;
