@@ -20,6 +20,7 @@
 // the exclusion list is explicit and short, and a test pins that the recombined total equals a
 // fresh scoreExact under random linear weights.
 
+import { leaderBins } from './bins';
 import type { Config } from '../../config';
 import type { DataSet } from '../data';
 import { seedToDataSet } from '../data';
@@ -161,6 +162,10 @@ export interface RankRow {
    *  per-dataset difference (same datasets, so dataset difficulty cancels) contains 0. Gabriel
    *  (2026-12-13): "we can't read too much off of fine order here" — near-ties show as ties. */
   tiesNext: boolean;
+  /** Rank bin (bins.ts leaderBins, config systems.database.bins): systems in one bin cannot be
+   *  told apart from its leader on these datasets; every system in bin k+1 is shown worse than the
+   *  leader of bin k. */
+  bin: number;
 }
 
 /** Two-sided 95% Student t quantile for `df` degrees of freedom (normal beyond 30). */
@@ -254,6 +259,7 @@ export function rank(
         winRate: common.length ? wins.get(id)! / common.length : 0,
         pm: halfWidth95(v),
         tiesNext: false,
+        bin: 0,
       };
     })
     .sort((a, b) => b.mean - a.mean || a.systemId.localeCompare(b.systemId));
@@ -264,5 +270,7 @@ export function rank(
     const m = diff.length ? diff.reduce((x, y) => x + y, 0) / diff.length : 0;
     rows[i]!.tiesNext = diff.length < 2 || Math.abs(m) <= halfWidth95(diff);
   }
+  const bins = leaderBins(rows.map((r) => r.systemId), totals, cfg.systems.database.bins);
+  for (const r of rows) r.bin = bins.get(r.systemId)!;
   return rows;
 }

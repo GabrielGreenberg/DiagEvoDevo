@@ -571,7 +571,10 @@ export const config = {
   dataInit: {
     min: 10,
     max: 1000, // strictly positive; ratio scale
-    distribution: 'logUniform' as 'logUniform' | 'uniform',
+    distribution: 'logUniform' as 'logUniform' | 'uniform' | 'spaced',
+    // 'spaced' (WELL SPACED): uniform random values, no two closer than this fraction of max − min
+    // (0.05 ≈ 50: drawn, ≥ 4 page units apart against a 2-unit stroke, so no bar hides another)
+    minGap: 0.05,
   },
 
   // ── Default seeds (independent; both editable in the GUI) ─────────────────
@@ -795,7 +798,19 @@ export const config = {
         'page.displacement.angle', // tilt
         'frame.midpoint.angle', // fr·mid angle
       ] as string[],
-      datasets: 10,
+      datasets: 100,
+      // DATA FAMILIES the database is scored on (dataInit.distribution): the same seeds, two kinds
+      // of data. 'logUniform' (spread out over 10–1000: small values bunch together) and 'spaced'
+      // (random values no two closer than dataInit.minGap of the range). Gabriel 2026-12-16: a
+      // choice between today's data and well-spaced data the flopped chart is not penalized on
+      families: ['logUniform', 'spaced'] as ('logUniform' | 'spaced')[],
+      // RANK BINS (core/systems/bins.ts): bin 1 is the leader and every system the data cannot show
+      // is worse than it (one-sided paired t-test over the datasets, H0: leader − X ≤ margin), the
+      // family of tests corrected by Holm at level alpha; then the same on what is left
+      bins: { alpha: 0.05, correction: 'holm' as 'holm' | 'none', margin: 0 },
+      // the Database tab's default VIEW: these scoring strengths override the Scoring panel's until
+      // you untick it (Gabriel 2026-12-16: meaningless variation and ink on page at 2)
+      view: { meaninglessVariationStrength: 2, onPageStrength: 2 } as Record<string, number>,
       show: 100, // rows shown in the Database tab's ranking at once
       // a scoring setup the bundle was not scored under: score the built-ins, your systems and this
       // many of the best under Default in the background ("Score all" does the rest)

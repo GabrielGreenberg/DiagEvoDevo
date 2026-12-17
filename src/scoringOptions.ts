@@ -312,6 +312,21 @@ export const SCORING_OPTIONS: readonly ScoringOption[] = [
     max: 2,
   }),
 
+  // ── CORE: what counts as visible ──
+  {
+    id: 'itemVisibility',
+    label: 'Hidden items count as missing',
+    help: 'On: a segment mostly covered by other ink (less than half of it showing and under 5 units exposed) is not found by a reader, and every reading loses that share. Catches collapsed figures and bars stacked on top of each other. Off: overlapping ink costs nothing.',
+    section: 'core',
+    group: VISIBILITY,
+    kind: { type: 'toggle' },
+    configPath: 'salience.occlusion.on',
+    read: (cfg) => cfg.salience?.occlusion?.on ?? C.salience.occlusion.on,
+    write: (cfg, value) => {
+      cfg.salience.occlusion.on = value === true;
+    },
+  },
+
   // ── ADVANCED: the fidelity ladder ──
   numberOption({
     id: 'pointsOrder',

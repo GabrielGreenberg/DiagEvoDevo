@@ -10,6 +10,34 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 17: 100 datasets, two data families, visibility switch, rank bins, plain names (2026-12-16)
+User: visibility "as something we can turn off and on"; "a choice of datasets" (today's and
+well-spaced: "pick a minimum difference … so they can be randomly chosen" and the flopped chart
+is not penalized); penalties (meaningless variation, ink on page) at 2 as "the default view for
+the score sheet"; "increase the dataset to 100"; "bin the results using statistical reasoning …
+then rank by bin"; α adjustable in the viewer, no margin; "intuitive names" for the systems.
+- Scoring option itemVisibility (core toggle, salience.occlusion.on): a structural switch, so the
+  bundle stores both settings.
+- Data families: dataInit.distribution 'spaced' = uniform values no two closer than
+  dataInit.minGap (0.05) of the range (≥ 4 page units drawn: the flopped chart's V = 1 on 30/30).
+  config systems.database.families ['logUniform', 'spaced']; database.familyCfg/familyOf; a family
+  is part of the setup signature (dataInit is), structuralSetups crosses switches × families (48
+  setups); scoreSystemsSteps draws once per (family, seed). Database tab: "data" chooser.
+- View: systems.database.view = { meaninglessVariationStrength: 2, onPageStrength: 2 }, applied by
+  the Database tab while "penalties at 2" is ticked (default); the Evolve page is unchanged.
+- Bins (core/systems/bins.ts, core/stats.ts): leader binning — bin 1 = best mean + every system not
+  shown worse by a one-sided paired t-test (H0: leader − X ≤ margin = 0), Holm-corrected at α
+  (systems.database.bins, 0.05); repeat on the rest. RankRow.bin; the tab's first column is the bin,
+  the Default column the bin under Default; α on a log slider 0.001–0.2 (re-bins instantly).
+- Names (core/systems/names.ts): read off the reference drawing's geometry (parallel or not, along/
+  across tracks of start, end, length, position vs values/order): "vertical bars", "raised …",
+  "hanging …", "horizontal flopped bars", "staircase bars", "dot plot", "spokes", "fan",
+  "leaning sticks on a baseline (angle = value)", …; foundDefinition names bundle systems so.
+- Storage: bundle scores in a column form (persistence/scoreDb packColumns, version 2): each term of
+  each setup table is a column over (system × seed), identical columns stored once, float32 base64
+  (the 10-dataset bundle: 4.6 MB → 0.44 MB; 96 columns → 17 distinct).
+- datasets 10 → 100.
+
 ### ✅ WORKBENCH step 16: the flopped bar chart; one row per system (2026-12-16)
 User: "I'm still not seeing the flopped version--- bar lengths (along the X axis)= ordinal rank, bar
 starting height (along the Y axis) = value", and "a bunch of reduplications, e.g. of a bar graph,

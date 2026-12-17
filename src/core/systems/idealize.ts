@@ -465,7 +465,8 @@ function construct(targets: Target[], cfg: Config, template: Figure, iters: numb
     if (i > 0) starts.push(x.slice(4 * (i - 1), 4 * i));
     for (const g of generic) starts.push(g.slice(4 * i, 4 * i + 4));
     starts.push(template.slice(4 * i, 4 * i + 4));
-    let best: { seg: Float64Array; w: number } | null = null;
+    let best: { seg: Float64Array; w: number; inside: boolean } | null = null;
+    let mirrored = false;
     for (const st of starts) {
       x.set(st, 4 * i);
       // continuation in the tie width: the reader's smooth readings, then narrower and narrower
@@ -476,14 +477,24 @@ function construct(targets: Target[], cfg: Config, template: Figure, iters: numb
       if (exact) for (const e of S.constructEps) solveSegment(x, i, targets, cfg, iters, e);
       it++;
       const w = worstSeg(i);
-      if (!best || w < best.w) best = { seg: x.slice(4 * i, 4 * i + 4), w };
+      // inside the figure space beats outside (a drawing outside is banned wherever it is used),
+      // then the smaller residual
+      const inside = inFigureSpace(x.subarray(4 * i, 4 * i + 4), cfg);
+      if (!best || (inside && !best.inside) || (inside === best.inside && w < best.w)) best = { seg: x.slice(4 * i, 4 * i + 4), w, inside };
       // a segment that holds but leaves the figure space (config figureSpace: no negative
       // coordinates) is not done: a sign-blind reading (a near distance, a length) holds on the
       // mirror side too, and the next start may land on the allowed one (the flopped bar chart's
       // bars at y = −value, 2026-12-16). It stays the fallback if no start lands inside
-      if (w <= (exact ? S.exactTol : S.polishFrom) && inFigureSpace(x.subarray(4 * i, 4 * i + 4), cfg)) {
-        best = { seg: x.slice(4 * i, 4 * i + 4), w };
+      const holds = w <= (exact ? S.exactTol : S.polishFrom);
+      if (holds && inside) {
+        best = { seg: x.slice(4 * i, 4 * i + 4), w, inside };
         break;
+      }
+      // a solution on the mirror side: its reflection into the allowed quadrant is the most
+      // promising start of all (the near-distance bar at x = −15 instead of +15, 2026-12-17)
+      if (!inside && cfg.figureSpace?.nonNegative && !mirrored) {
+        mirrored = true;
+        starts.push(Array.from(x.subarray(4 * i, 4 * i + 4), Math.abs));
       }
     }
     x.set(best!.seg, 4 * i);

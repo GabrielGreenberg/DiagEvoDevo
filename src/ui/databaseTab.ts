@@ -13,17 +13,17 @@
 // under Default; "Score all" does the rest — and kept (localStorage) apart from the bundle.
 
 import type { Config } from '../config';
-import type { ScoringValues } from '../scoringOptions';
+import { readScoringValues, type ScoringValues } from '../scoringOptions';
 import { seedToDataSet } from '../core/data';
 import type { Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
 import { allCarriers } from '../core/measurements/registry';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
-import { bundleDefinitions, bundleTwins, databaseCfg, drawsInFigureSpace, databaseSeeds, isDatabaseBundle, type DatabaseBundle } from '../core/systems/database';
-import { LINEAR_KEYS, emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow, type ScoreDbData } from '../core/systems/scoreDb';
+import { FAMILY_LABELS, bundleDefinitions, bundleTwins, databaseCfg, familyCfg, type DataFamily, drawsInFigureSpace, databaseSeeds, isDatabaseBundle, type DatabaseBundle } from '../core/systems/database';
+import { LINEAR_KEYS, emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow, type ScoreDbData, type SetupTable } from '../core/systems/scoreDb';
 import { learnWeights, marginRows, summarize, weightRanges, type SweepSummary } from '../core/systems/sweep';
 import type { RepSystem } from '../core/systems/system';
-import { exportScoreDb, importScoreDb, loadScoreDb, saveScoreDb, unpack } from '../persistence/scoreDb';
+import { defineLazyTable, exportScoreDb, importScoreDb, loadScoreDb, saveScoreDb, unpack } from '../persistence/scoreDb';
 import { boundsOf, learnableWeights, makeWeightSet, representable, valuesWithWeights, type WeightSet } from '../weightSets';
 import { figureBounds, renderCanvas, type Viewport } from './canvas';
 import type { SystemLibrary } from './systemLibrary';
@@ -55,8 +55,9 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     <section class="syspane dbpane">
       <div class="sysintro muted">Every complete representational system over the database readings, each drawn by the solver and scored on the same datasets, ranked by its average score under the scoring options you have now. A complete system fixes four independent readings per segment: each is held still, carries label order, or carries the values. Change a weight and the ranking updates at once. The built-in systems and the ones in your library are ranked with them.</div>
       <div class="muted dbinfo"></div>
+      <div class="sysctl"><label title="Which datasets the systems are scored on (the same seeds, two kinds of data)">data <select class="dbfamily"></select></label> <label title="The Database tab's default view: these two penalty strengths at 2, whatever the Scoring panel says. Untick to rank under the Scoring panel exactly."><input type="checkbox" class="dbview" checked> penalties at 2 (meaningless variation, ink on page)</label> <label title="Bins: the chance, per round, of wrongly calling any system worse than the bin's leader (Holm-corrected). Lower: fewer, wider bins; higher: more, finer bins.">bins α <input type="range" class="dbalpha" min="0" max="100" step="1"> <span class="dbalphav"></span></label></div>
       <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <span class="muted dbbars"></span></div>
-      <div class="syswide"><table class="sbxterms dbtable"><thead><tr><th>#</th><th></th><th>system</th><th>mean score</th><th title="95% interval of the mean over the datasets. ≈ before a rank: not reliably different from the system above.">± (95%)</th><th>wins</th><th title="rank under the Default scoring setup">Default</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="syswide"><table class="sbxterms dbtable"><thead><tr><th title="Rank bin: the systems in one bin cannot be told apart from the bin's leader on these datasets (one-sided paired t-test, Holm-corrected at 5%); every system in the next bin is shown worse than this bin's leader.">bin</th><th></th><th>system</th><th>mean score</th><th title="95% interval of the mean over the datasets. ≈ before a rank: not reliably different from the system above.">± (95%)</th><th>wins</th><th title="bin under the Default scoring setup (in this view)">Default</th><th></th></tr></thead><tbody></tbody></table></div>
       <div class="sysctl"><button class="dbmore">Show more</button></div>
     </section>
     <aside class="sidepane">
@@ -87,6 +88,28 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   const info = q<HTMLElement>('.dbinfo');
   const barsLine = q<HTMLElement>('.dbbars');
   const filter = q<HTMLInputElement>('.dbfilter');
+  const familySel = q<HTMLSelectElement>('.dbfamily');
+  const viewBox = q<HTMLInputElement>('.dbview');
+  const alphaIn = q<HTMLInputElement>('.dbalpha');
+  const alphaOut = q<HTMLElement>('.dbalphav');
+  // α on a log slider, 0.001 … 0.2
+  const A_LO = 0.001;
+  const A_HI = 0.2;
+  const alphaOf = (k: number): number => Number((A_LO * Math.pow(A_HI / A_LO, k / 100)).toPrecision(2));
+  alphaIn.value = String(Math.round((100 * Math.log(deps.getCfg().systems.database.bins.alpha / A_LO)) / Math.log(A_HI / A_LO)));
+  const alpha = (): number => alphaOf(Number(alphaIn.value));
+  alphaOut.textContent = String(alpha());
+  familySel.innerHTML = deps.getCfg().systems.database.families.map((f) => `<option value="${esc(f)}">${esc(FAMILY_LABELS[f])}</option>`).join('');
+  /** The tab's VIEW of a database cfg: the chosen data family, and (ticked) the view's strengths. */
+  const viewed = (cfg: Config, withView = true): Config => {
+    const family = familySel.value as DataFamily;
+    const fc = familyCfg(cfg, family);
+    const v = withView && viewBox.checked ? familyCfg(databaseCfg(deps.cfgForValues({ ...readScoringValues(fc), ...fc.systems.database.view })), family) : fc;
+    // α is a VIEW of the bins (not part of any score): the stored per-dataset scores are re-binned
+    const db0 = v.systems.database;
+    return { ...v, systems: { ...v.systems, database: { ...db0, bins: { ...db0.bins, alpha: alpha() } } } };
+  };
+
   const body = q<HTMLElement>('.dbtable tbody');
   const moreBtn = q<HTMLButtonElement>('.dbmore');
   const rankInfo = q<HTMLElement>('.sysrankinfo');
@@ -137,12 +160,19 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   let merged: ScoreDbData | null = null;
   const db = (): ScoreDbData => {
     if (merged) return merged;
+    // per setup, lazily: a setup is merged (and the bundle's unpacked) only when a view reads it
     const m = emptyDb();
-    for (const src of [bundledDb, mine])
-      for (const [sig, t] of Object.entries(src.setups)) {
-        const into = (m.setups[sig] ??= { signature: sig, createdAt: t.createdAt, entries: {} });
-        for (const [id, bySeed] of Object.entries(t.entries)) into.entries[id] = { ...(into.entries[id] ?? {}), ...bySeed };
-      }
+    for (const sig of new Set([...Object.keys(bundledDb.setups), ...Object.keys(mine.setups)]))
+      defineLazyTable(m.setups, sig, () => {
+        const into: SetupTable = { signature: sig, createdAt: 0, entries: {} };
+        for (const src of [bundledDb, mine]) {
+          const t = src.setups[sig];
+          if (!t) continue;
+          into.createdAt ||= t.createdAt;
+          for (const [id, bySeed] of Object.entries(t.entries)) into.entries[id] = { ...(into.entries[id] ?? {}), ...bySeed };
+        }
+        return into;
+      });
     return (merged = m);
   };
   const remember = (cfg: Config, id: string, seed: number): void => {
@@ -181,7 +211,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
       }
     return out;
   };
-  const cfgNow = (): Config => databaseCfg(deps.getCfg());
+  const cfgNow = (): Config => viewed(databaseCfg(deps.getCfg()));
   const seeds = (): number[] => bundle?.seeds ?? databaseSeeds(deps.getCfg());
   let setMemo: { sets: readonly WeightSet[]; base: Config; cfgs: Config[] } | null = null;
   const setCfgs = (): { set: WeightSet; cfg: Config }[] => {
@@ -189,9 +219,13 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const base = deps.getCfg();
     const same = setMemo && setMemo.base === base && setMemo.sets.length === sets.length && setMemo.sets.every((w, i) => w === sets[i]);
     if (!same) setMemo = { sets, base, cfgs: sets.map((w) => databaseCfg(deps.cfgForValues(w.values))) };
-    return sets.map((set, i) => ({ set, cfg: setMemo!.cfgs[i]! }));
+    // a weight set keeps its own strengths; it is read on the chosen data family
+    return sets.map((set, i) => ({ set, cfg: viewed(setMemo!.cfgs[i]!, false) }));
   };
-  const defaultCfg = (): Config => setCfgs().find((x) => x.set.id === 'default')?.cfg ?? cfgNow();
+  const defaultCfg = (): Config => {
+    const d = setCfgs().find((x) => x.set.id === 'default')?.cfg;
+    return d ? viewed(d) : cfgNow();
+  };
 
   // ranking memo: recombining every system is cheap, but not free at ~thousands × datasets
   let rankMemo: { db: ScoreDbData; cfg: Config; n: number; rows: RankRow[]; def: Map<string, number> } | null = null;
@@ -202,7 +236,8 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const stale = !rankMemo || rankMemo.db !== d || rankMemo.n !== sys.length || structuralSignature(rankMemo.cfg) !== structuralSignature(cfg) || JSON.stringify(linearWeights(rankMemo.cfg)) !== JSON.stringify(linearWeights(cfg));
     if (stale) {
       const rows = rank(d, cfg, sys, seeds());
-      const def = new Map(rank(d, defaultCfg(), sys, seeds()).map((r, i) => [r.systemId, i + 1]));
+      // the BIN of each system under the Default setup (seen in the same view)
+      const def = new Map(rank(d, defaultCfg(), sys, seeds()).map((r) => [r.systemId, r.bin]));
       rankMemo = { db: d, cfg, n: sys.length, rows, def };
     }
     return rankMemo!;
@@ -314,7 +349,8 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     scoreAllBtn.hidden = scored >= total || filling?.all === true;
     if (!scoreAllBtn.hidden) scoreAllBtn.textContent = `Score all ${total.toLocaleString()} under this setup (about ${Math.max(1, Math.round((missing(db(), cfg, sys, seeds()).length * cfg.systems.database.secondsPerCell) / 60))} min)`;
     const barsAt = rows.findIndex((r) => r.systemId === rowOf('bars'));
-    barsLine.textContent = barsAt >= 0 ? `Bar chart ranks #${barsAt + 1} of ${rows.length.toLocaleString()}.` : '';
+    const nBins = rows.length ? rows[rows.length - 1]!.bin : 0;
+    barsLine.textContent = barsAt >= 0 ? `Bar chart is in bin ${rows[barsAt]!.bin} of ${nBins} (${rows.filter((r) => r.bin === rows[barsAt]!.bin).length} systems in it; position ${barsAt + 1} of ${rows.length.toLocaleString()} by mean).` : '';
     const needle = filter.value.trim().toLowerCase();
     const hay = (r: RankRow): string => `${r.name} ${byId.get(r.systemId)?.note ?? ''}`.toLowerCase();
     const hits = rows.map((r, i) => ({ r, i })).filter(({ r }) => !needle || hay(r).includes(needle));
@@ -324,10 +360,10 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     body.innerHTML = page
       .map(({ r, i }) => {
         const d = def.get(r.systemId);
-        const move = d === undefined ? '' : d === i + 1 ? `${d}` : `${d} <span class="${d > i + 1 ? 'pos' : 'neg'}">${d > i + 1 ? '▲' : '▼'}</span>`;
+        const move = d === undefined ? '' : d === r.bin ? `${d}` : `${d} <span class="${d > r.bin ? 'pos' : 'neg'}">${d > r.bin ? '▲' : '▼'}</span>`;
         const builtin = isBuiltin(r.systemId);
         const add = builtin || lib.has(r.systemId) ? '' : `<button class="dbadd" data-id="${esc(r.systemId)}" title="Add to the Systems tab library">Add</button>`;
-        return `<tr data-id="${esc(r.systemId)}"${r.systemId === rowOf('bars') ? ' class="sysbaseline"' : ''}><td class="num">${i > 0 && rows[i - 1]!.tiesNext ? '<span class="muted" title="Not reliably different from the system above on these datasets (95% interval of their paired difference includes 0)">≈</span>' : ''}${i + 1}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
+        return `<tr data-id="${esc(r.systemId)}"${r.systemId === rowOf('bars') ? ' class="sysbaseline"' : ''}><td class="num" title="position ${i + 1} by mean score">${r.bin}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
       })
       .join('');
     const frame = frameFromConfig(cfg);
@@ -360,6 +396,18 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     renderLearnTargets(page.map(({ r }) => r));
   }
 
+  // a new data family or view: a different setup (family) or weights (view); refigure and refill
+  const onView = (): void => {
+    rankMemo = null;
+    figMemo.clear();
+    render();
+  };
+  familySel.addEventListener('change', onView);
+  alphaIn.addEventListener('input', () => {
+    alphaOut.textContent = String(alpha());
+    onView();
+  });
+  viewBox.addEventListener('change', onView);
   filter.addEventListener('input', () => {
     shown = deps.getCfg().systems.database.show;
     renderRanking();

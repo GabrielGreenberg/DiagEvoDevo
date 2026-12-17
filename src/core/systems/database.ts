@@ -26,6 +26,19 @@ export function databaseCfg(cfg: Config): Config {
   return { ...cfg, carriers: { ...cfg.carriers, disabled: allCarriers(cfg).map((c) => c.id).filter((id) => !keep.has(id)) } };
 }
 
+/** A data family: which kind of dataset seedToDataSet makes (config dataInit.distribution). */
+export type DataFamily = Config['dataInit']['distribution'];
+export const familyOf = (cfg: Config): DataFamily => cfg.dataInit.distribution;
+/** cfg drawing its datasets from `family` (part of the score database's signature: the same seed
+ *  is a different dataset in another family). */
+export const familyCfg = (cfg: Config, family: DataFamily): Config => (familyOf(cfg) === family ? cfg : { ...cfg, dataInit: { ...cfg.dataInit, distribution: family } });
+/** In words, for the Database tab. */
+export const FAMILY_LABELS: Record<DataFamily, string> = {
+  logUniform: 'spread out (log-uniform 10–1000: small values bunch together)',
+  uniform: 'uniform 10–1000',
+  spaced: 'well spaced (random 10–1000, no two closer than 5% of the range)',
+};
+
 /** The datasets every system in the database is scored on. */
 export const databaseSeeds = (cfg: Config): number[] => defaultSeeds(cfg.systems.database.datasets);
 
@@ -78,31 +91,39 @@ export function* scoreSystemsSteps(
   seeds: readonly number[],
   setups: readonly Config[],
   drawCfg: Config,
-  /** Drawings by `${systemId}|${seed}`: reused when present, added when drawn (a scalar sweep
-   *  redraws nothing — a drawing does not depend on the scoring setup). */
+  /** Drawings by `${systemId}|${family}|${seed}`: reused when present, added when drawn (a scalar
+   *  sweep redraws nothing — a drawing does not depend on the scoring setup, only on the data). */
   drawings: Map<string, Figure> = new Map(),
   /** Collects the ids of systems left out because a drawing broke the figure space. */
   banned?: string[],
 ): Generator<{ done: number; total: number }, void, void> {
-  const data = new Map<number, DataSet>();
-  const total = systems.length * seeds.length;
+  // the setups' data families (dataInit.distribution): each system is drawn once per family and
+  // dataset, then scored under every setup of that family
+  const families = [...new Set(setups.map(familyOf))];
+  const data = new Map<string, DataSet>();
+  const total = systems.length * seeds.length * families.length;
   let done = 0;
   for (const s of systems) {
-    // draw on every dataset first: a system any of whose drawings leaves the figure space (config
-    // figureSpace — negative coordinates) is banned and gets no scores at all
-    const figs = seeds.map((seed) => {
-      let d = data.get(seed);
-      if (!d) data.set(seed, (d = seedToDataSet(seed, drawCfg)));
-      const key = `${s.id}|${seed}`;
-      let fig = drawings.get(key);
-      if (!fig) drawings.set(key, (fig = s.realize(d, drawCfg)));
-      return { seed, d, fig };
+    // draw on every dataset of every family first: a system any of whose drawings leaves the
+    // figure space (config figureSpace — negative coordinates) is banned and gets no scores at all
+    const figs = families.flatMap((family) => {
+      const fc = familyCfg(drawCfg, family);
+      return seeds.map((seed) => {
+        const dk = `${family}|${seed}`;
+        let d = data.get(dk);
+        if (!d) data.set(dk, (d = seedToDataSet(seed, fc)));
+        const key = `${s.id}|${dk}`;
+        let fig = drawings.get(key);
+        if (!fig) drawings.set(key, (fig = s.realize(d, fc)));
+        return { family, seed, d, fig };
+      });
     });
     const allowed = figs.every((x) => inFigureSpace(x.fig, drawCfg));
     if (!allowed) banned?.push(s.id);
-    for (const { seed, d, fig } of figs) {
+    for (const { family, seed, d, fig } of figs) {
       if (allowed)
         for (const cfg of setups) {
+          if (familyOf(cfg) !== family) continue;
           const sig = structuralSignature(cfg);
           const t = (db.setups[sig] ??= { signature: sig, createdAt: 0, entries: {} });
           (t.entries[s.id] ??= {})[seed] = rawTermsFor(fig, d, cfg);
@@ -161,14 +182,16 @@ export function isDatabaseBundle(x: unknown): x is DatabaseBundle {
  * that differ only in linear weights (bonus/penalty on/off and strengths) collapse to one. These are
  * the setups the bundle stores, so every toggle combination ranks without scoring anything.
  */
-export function structuralSetups(cfg: Config): { signature: string; values: Record<string, OptionValue>; cfg: Config }[] {
+export function structuralSetups(cfg: Config, families: readonly DataFamily[] = cfg.systems.database.families): { signature: string; values: Record<string, OptionValue>; family: DataFamily; cfg: Config }[] {
   const switches = SCORING_OPTIONS.filter((o) => o.kind.type !== 'number');
-  const out = new Map<string, { signature: string; values: Record<string, OptionValue>; cfg: Config }>();
+  const out = new Map<string, { signature: string; values: Record<string, OptionValue>; family: DataFamily; cfg: Config }>();
   const rec = (i: number, v: Record<string, OptionValue>): void => {
     if (i === switches.length) {
-      const c = databaseCfg(applyScoringValues(cfg, v));
-      const signature = structuralSignature(c);
-      if (!out.has(signature)) out.set(signature, { signature, values: { ...v }, cfg: c });
+      for (const family of families) {
+        const c = familyCfg(databaseCfg(applyScoringValues(cfg, v)), family);
+        const signature = structuralSignature(c);
+        if (!out.has(signature)) out.set(signature, { signature, values: { ...v }, family, cfg: c });
+      }
       return;
     }
     const o = switches[i]!;

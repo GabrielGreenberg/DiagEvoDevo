@@ -176,6 +176,23 @@ const SCENES: Record<string, Scene> = {
     caption:
       'Charges for ink outside the page (the box). Without it, nothing stops a figure from growing forever, because the faithfulness tests ignore scale.',
   },
+  itemVisibility: {
+    left: {
+      label: 'every item shows',
+      good: true,
+      marks: [...bars(), text(30, 40, 'four bars, four found')],
+    },
+    right: {
+      label: 'items hide each other',
+      good: false,
+      marks: [
+        ...TOY_VALUES.map((v) => seg(30, 0, 30, v * 5.5, 'bad')),
+        text(30, 40, 'stacked on one line: only the longest shows', 'bad'),
+      ],
+    },
+    caption:
+      'Checks that each item can actually be seen. An item counts as found if at least half its ink, or a clear stretch of it, is not covered by other items; the score is scaled by the share found. Without it, segments piled on one line can still read “correctly”.',
+  },
   pointsOrder: {
     left: {
       label: 'right order',

@@ -1739,7 +1739,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     expect(dbInfo(root)).toMatch(dbFull(dbTotal()));
     expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(true);
     expect(dbNames(root).length).toBe(config.systems.database.show);
-    expect(q<HTMLElement>(root, '.dbbars').textContent).toMatch(/^Bar chart ranks #\d+ of /);
+    expect(q<HTMLElement>(root, '.dbbars').textContent).toMatch(/^Bar chart is in bin \d+ of /);
     expect(q<HTMLElement>(root, '#databasetab .sidepane').contains(q<HTMLElement>(root, '#scoringpanel'))).toBe(true);
     // the means are sorted best first
     const m = dbMeans(root).map(Number);
@@ -1837,7 +1837,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
       await dbReady(root);
       dbSetNum(root, 'bestDominance', 4); // a number, not a switch: not in the bundle
       const want = new RegExp(`^${(dbBuiltins() + dbTwins().size + 2).toLocaleString()} of ${dbTotal().toLocaleString()} systems scored on all`);
-      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(`${want.source}.* under this scoring setup\\. The database holds ${((bundledDb as unknown as { scores: { tables: unknown[] } }).scores.tables.length + 1)} scoring setups`)), { timeout: 60000, interval: 100 });
+      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(`${want.source}.* under this scoring setup\\. The database holds ${((bundledDb as unknown as { scores: { tables: unknown[] } }).scores.tables.length + 1)} scoring setups`)), { timeout: 400_000, interval: 200 });
       expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(false);
       root.remove();
       const again = mount();
@@ -1848,7 +1848,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     } finally {
       config.systems.database.fillTop = keep;
     }
-  }, 120000);
+  }, 480_000); // 100 datasets per system: the background fill takes minutes here
 });
 
 describe('app: weight sets (save, select globally, rank under each)', () => {

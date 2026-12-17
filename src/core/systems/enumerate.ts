@@ -34,6 +34,7 @@ import { randomFigure } from '../recipes';
 import { constantSpread, extractParts } from './extract';
 import { idealize } from './idealize';
 import { systemKey, systemLabel, type SystemDefinition } from './define';
+import { plainName } from './names';
 import type { ConstantReading, Correspondence } from './system';
 
 export type Role = 'still' | 'order' | 'values' | 'values-reversed';
@@ -506,7 +507,8 @@ export function foundDefinition(f: FoundSystem, rep: Pick<EnumerationReport, 'da
     // a canonical drawing is part of what the system IS, so its levels are part of the id (cells
     // scored from an earlier, free drawing of the same key can never be mistaken for it)
     id: `enum-${hashKey(f.spec.canonical ? `${f.key}|${[...f.spec.canonical.still, ...f.spec.canonical.start].map((v) => v.toFixed(4)).join(',')}` : f.key)}`,
-    name: f.label,
+    // a plain name for the picture (names.ts), the data's carriers after it
+    name: plainName(Float64Array.from(f.figure), data),
     note: `Found by enumeration: ${specWords(f.spec, cfg)}.`,
     figure: f.figure.slice(),
     dataSeed: rep.dataSeed,

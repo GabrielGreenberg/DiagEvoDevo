@@ -19,7 +19,7 @@ import { BUILTIN_SYSTEMS } from '../src/core/systems/builtins';
 import { bundleSystems, databaseCfg, databaseSeeds, scoreSystemsSteps, structuralSetups, type DatabaseBundle } from '../src/core/systems/database';
 import type { EnumerationReport } from '../src/core/systems/enumerate';
 import { emptyDb, type ScoreDbData } from '../src/core/systems/scoreDb';
-import { exportScoreDb, importScoreDb, pack } from '../src/persistence/scoreDb';
+import { exportScoreDb, importScoreDb, packColumns } from '../src/persistence/scoreDb';
 
 declare const process: { argv: string[]; stdout: { write(s: string): void } };
 
@@ -56,7 +56,7 @@ if (argv.includes('--merge')) {
     // figures exactly as the shards drew from (the merged report's, already rounded to 1e-4): the app
     // redraws each system from this template, so it must be the one the scores were made from
     systems: kept.map(({ total: _t, ...s }) => s),
-    scores: pack(db, 6),
+    scores: packColumns(db),
     createdAt: Date.now(),
   };
   if (out) writeFileSync(out, JSON.stringify(bundle));

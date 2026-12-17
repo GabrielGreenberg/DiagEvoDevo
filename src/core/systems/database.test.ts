@@ -17,7 +17,7 @@ import { inFigureSpace } from '../figure';
 import { allCarriers, carriers } from '../measurements/registry';
 import { SCORING_PRESETS, applyScoringValues } from '../../scoringOptions';
 import { BUILTIN_SYSTEMS } from './builtins';
-import { bundleSystems, bundleTwins, databaseCfg, databaseSeeds, isDatabaseBundle, onDatabaseReadings, structuralSetups, type DatabaseBundle } from './database';
+import { bundleSystems, bundleTwins, databaseCfg, familyCfg, familyOf, databaseSeeds, isDatabaseBundle, onDatabaseReadings, structuralSetups, type DatabaseBundle } from './database';
 import { enumerationPlan } from './enumerate';
 import { linearWeights, missing, rawTermsFor, recombine, structuralSignature } from './scoreDb';
 import { unpack } from '../../persistence/scoreDb';
@@ -42,6 +42,26 @@ describe('database: readings', () => {
     // flipping a bonus or penalty on/off, or its strength, never leaves the set
     const v = { ...SCORING_PRESETS[0]!.values, agreement: false, visibleRuler: true, constantBaseline: true, onPageStrength: 2, meaninglessVariationStrength: 2 };
     expect(sigs).toContain(structuralSignature(databaseCfg(applyScoringValues(config, v))));
+  });
+
+  it('each data family is its own setup (the same seed is another dataset); well-spaced data keep their gap', () => {
+    const fams = new Set(setups.map((c) => familyOf(c)));
+    expect([...fams].sort()).toEqual([...config.systems.database.families].sort());
+    expect(structuralSignature(familyCfg(cfg, 'spaced'))).not.toBe(structuralSignature(familyCfg(cfg, 'logUniform')));
+    const sp = familyCfg(config, 'spaced');
+    for (let seed = 1; seed <= 50; seed++) {
+      const v = Array.from(seedToDataSet(seed, sp).values).sort((a, b) => a - b);
+      expect(v[0]!).toBeGreaterThanOrEqual(config.dataInit.min);
+      expect(v[11]!).toBeLessThanOrEqual(config.dataInit.max);
+      for (let i = 1; i < 12; i++) expect(v[i]! - v[i - 1]!).toBeGreaterThanOrEqual(config.dataInit.minGap * (config.dataInit.max - config.dataInit.min) - 1e-9);
+    }
+    // the default family is today's data, unchanged
+    expect(Array.from(seedToDataSet(3, familyCfg(config, 'logUniform')).values)).toEqual(Array.from(seedToDataSet(3, config).values));
+  });
+
+  it('item visibility is a switch: both settings are stored setups', () => {
+    const on = setups.filter((c) => c.salience.occlusion.on).length;
+    expect(on).toBe(setups.length / 2);
   });
 
   it('the database knobs do not change what a score means', () => {
@@ -116,16 +136,16 @@ describe('database: the bundle', () => {
     const sys = bundleSystems(b, cfg);
     const picks = [sys[0]!, sys[Math.floor(sys.length / 2)]!, sys[sys.length - 1]!, BUILTIN_SYSTEMS[0]!];
     for (const s of picks)
-      for (const seed of b.seeds.slice(0, 2)) {
-        const d = seedToDataSet(seed, cfg);
-        const fig = s.realize(d, cfg);
+      for (const seed of b.seeds.slice(0, 2))
         for (const c of setups) {
+          // each setup's own data family: the same seed is another dataset there
+          const d = seedToDataSet(seed, c);
+          const fig = s.realize(d, c);
           const fresh = recombine(rawTermsFor(fig, d, c), linearWeights(c));
           const stored = recombine(db.setups[structuralSignature(c)]!.entries[s.id]![seed]!, linearWeights(c));
           expect(Math.abs(stored - fresh)).toBeLessThan(1e-4 * Math.max(1, Math.abs(fresh)));
         }
-      }
-  }, 120_000);
+  }, 300_000);
 
   it('the swapped bar chart stands upright ON the axis: its tilt reads still, its rule holds lower y exactly', () => {
     // 2026-12-13: with tilt's flicker at verticality gone, the swapped bar chart (x = values,
