@@ -18,6 +18,7 @@ import type { Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
 import { allCarriers } from '../core/measurements/registry';
 import { FAMILY_LABELS, databaseCfg } from '../core/systems/database';
+import { familyLabel } from '../core/systems/families';
 import { LINEAR_KEYS, linearWeights, missing, rank, type RankRow, type ScoreDbData } from '../core/systems/scoreDb';
 import { learnWeights, marginRows, summarize, weightRanges, type SweepSummary } from '../core/systems/sweep';
 import type { RepSystem } from '../core/systems/system';
@@ -29,7 +30,8 @@ import { mountScoreView, type SystemScores } from './systemScores';
 
 export interface DatabaseDeps {
   getCfg(): Config;
-  openInSandbox(f: Figure): void;
+  /** Hand a figure to the Sandbox, with the data seed it was drawn for. */
+  openInSandbox(f: Figure, dataSeed: number): void;
   library: SystemLibrary;
   /** The scores, setup and view shared with the Systems tab. The ranking shows a column per
    *  weight set (scores.setCfgs). */
@@ -53,7 +55,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
       <div class="sysintro muted">Every complete representational system over the database readings, each drawn by the solver and scored on the same datasets, ranked by its average score under the scoring options you have now. A complete system fixes four independent readings per segment: each is held still, carries label order, or carries the values. Change a weight and the ranking updates at once. The built-in systems and the ones in your library are ranked with them.</div>
       <div class="muted dbinfo"></div>
       <div class="dbviewslot"></div>
-      <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <span class="muted dbbars"></span></div>
+      <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <label title="One row per family: what the data controls in the drawings (length, position, angle; what is held still), whichever way the figure points and wherever its still parts sit. The row shows the family's best system; open it for the rest. x↔y twin: the same drawings with x and y swapped."><input type="checkbox" class="dbgroup" checked> group by family</label> <label title="Show only systems whose drawings hold every reading exactly, the held-still ones included. A loose system's key says a reading is held still, but its best drawing lets it drift (e.g. a tilt said to be still that wanders a little), so its score is for a drawing its key does not describe. Built-ins and your systems are always shown. The Systems tab ranks under the same choice."><input type="checkbox" class="dbexact"> exact systems only</label> <span class="muted dbbars"></span></div>
       <div class="syswide"><table class="sbxterms dbtable"><thead><tr><th title="Rank bin: the systems in one bin cannot be told apart from the bin's leader on these datasets (one-sided paired t-test, Holm-corrected at 5%); every system in the next bin is shown worse than this bin's leader.">bin</th><th></th><th>system</th><th>mean score</th><th title="95% interval of the mean over the datasets. ≈ before a rank: not reliably different from the system above.">± (95%)</th><th>wins</th><th title="bin under the Default scoring setup (in this view)">Default</th><th></th></tr></thead><tbody></tbody></table></div>
       <div class="sysctl"><button class="dbmore">Show more</button></div>
     </section>
@@ -94,6 +96,10 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   const setBody = q<HTMLElement>('.syssettable tbody');
   let shown = deps.getCfg().systems.database.show;
   const scores = deps.scores;
+  const groupBox = q<HTMLInputElement>('.dbgroup');
+  const exactBox = q<HTMLInputElement>('.dbexact');
+  /** Families opened in the grouped view (family keys). */
+  const opened = new Set<string>();
   mountScoreView(q<HTMLElement>('.dbviewslot'), scores, deps.getCfg().systems.database.families, FAMILY_LABELS);
   const cfgNow = (): Config => scores.cfg();
   const seeds = (): number[] => scores.seeds();
@@ -133,7 +139,8 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     rankInfo.textContent =
       `${scored.toLocaleString()} of ${total.toLocaleString()} systems scored on all ${seeds().length} datasets under this scoring setup` +
       (scores.filling() ? ', scoring more…' : '.') +
-      ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.`;
+      ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.` +
+      (scores.view().exactOnly && scores.looseCount() ? ` ${scores.looseCount().toLocaleString()} loose systems hidden.` : '');
     scoreAllBtn.hidden = scored >= total || scores.filling()?.all === true;
     if (!scoreAllBtn.hidden) scoreAllBtn.textContent = `Score all ${total.toLocaleString()} under this setup (about ${Math.max(1, Math.round((missing(db(), cfg, sys, seeds()).length * cfg.systems.database.secondsPerCell) / 60))} min)`;
     const barsAt = rows.findIndex((r) => r.systemId === rowOf('bars'));
@@ -142,16 +149,52 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const needle = filter.value.trim().toLowerCase();
     const hay = (r: RankRow): string => `${r.name} ${byId.get(r.systemId)?.note ?? ''}`.toLowerCase();
     const hits = rows.map((r, i) => ({ r, i })).filter(({ r }) => !needle || hay(r).includes(needle));
-    const page = hits.slice(0, shown);
-    moreBtn.hidden = hits.length <= shown;
+    // grouped: one row per family (its best system, rows being sorted by mean), the rest on demand
+    type Shown = { r: RankRow; i: number; fam?: { key: string; size: number; leader: boolean; twin: boolean } };
+    let page: Shown[];
+    let more: boolean;
+    if (groupBox.checked) {
+      const fams = new Map<string, { r: RankRow; i: number }[]>();
+      for (const h of hits) {
+        const s = byId.get(h.r.systemId);
+        const k = s ? scores.familyOf(s).key : `?${h.r.systemId}`;
+        (fams.get(k) ?? fams.set(k, []).get(k)!).push(h);
+      }
+      const groups = [...fams].slice(0, shown);
+      more = fams.size > shown;
+      page = groups.flatMap(([key, ms]) => {
+        const variants = new Set<string>();
+        const twinOf = (id: string): boolean => {
+          const s = byId.get(id);
+          const v = s ? scores.familyOf(s).variant : id;
+          const seen = variants.has(v);
+          variants.add(v);
+          return seen;
+        };
+        const shownMs = opened.has(key) ? ms : ms.slice(0, 1);
+        return shownMs.map((m, j) => ({ ...m, fam: { key, size: ms.length, leader: j === 0, twin: twinOf(m.r.systemId) } }));
+      });
+    } else {
+      page = hits.slice(0, shown);
+      more = hits.length > shown;
+    }
+    moreBtn.hidden = !more;
     const lib = new Set(deps.library.all().map((s) => s.id));
     body.innerHTML = page
-      .map(({ r, i }) => {
+      .map((row) => {
+        const { r, i } = row;
         const d = def.get(r.systemId);
         const move = d === undefined ? '' : d === r.bin ? `${d}` : `${d} <span class="${d > r.bin ? 'pos' : 'neg'}">${d > r.bin ? '▲' : '▼'}</span>`;
         const builtin = isBuiltin(r.systemId);
         const add = builtin || lib.has(r.systemId) ? '' : `<button class="dbadd" data-id="${esc(r.systemId)}" title="Add to the Systems tab library">Add</button>`;
-        return `<tr data-id="${esc(r.systemId)}"${r.systemId === rowOf('bars') ? ' class="sysbaseline"' : ''}><td class="num" title="position ${i + 1} by mean score">${r.bin}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${esc(r.name)}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
+        const fam = row.fam;
+        const famCell = !fam
+          ? ''
+          : fam.leader
+            ? `<div class="dbfam"><b>${esc(familyLabel(fam.key))}</b>${fam.size > 1 ? ` <button class="dbfamtoggle" data-fam="${esc(fam.key)}" title="${opened.has(fam.key) ? 'Hide' : 'Show'} the other systems of this family">${opened.has(fam.key) ? '−' : '+'}${fam.size - 1} more</button>` : ''}</div>`
+            : '';
+        const cls = [r.systemId === rowOf('bars') ? 'sysbaseline' : '', fam && !fam.leader ? 'dbmember' : ''].filter(Boolean).join(' ');
+        return `<tr data-id="${esc(r.systemId)}"${cls ? ` class="${cls}"` : ''}><td class="num" title="position ${i + 1} by mean score">${r.bin}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${famCell}${esc(r.name)}${fam?.twin ? ' <span class="systag" title="The same drawings as a system above with x and y swapped">x↔y twin</span>' : ''}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
       })
       .join('');
     const frame = frameFromConfig(cfg);
@@ -184,6 +227,15 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     renderLearnTargets(page.map(({ r }) => r));
   }
 
+  // the exact-only choice is part of the shared view (it decides which systems are ranked)
+  exactBox.addEventListener('change', () => {
+    shown = deps.getCfg().systems.database.show;
+    scores.setView({ exactOnly: exactBox.checked });
+  });
+  groupBox.addEventListener('change', () => {
+    shown = deps.getCfg().systems.database.show;
+    renderRanking();
+  });
   filter.addEventListener('input', () => {
     shown = deps.getCfg().systems.database.show;
     renderRanking();
@@ -224,6 +276,14 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   });
 
   body.addEventListener('click', (e) => {
+    const tog = (e.target as HTMLElement).closest('.dbfamtoggle') as HTMLElement | null;
+    if (tog) {
+      const k = tog.dataset.fam!;
+      if (opened.has(k)) opened.delete(k);
+      else opened.add(k);
+      renderRanking();
+      return;
+    }
     const el = e.target as HTMLElement;
     const thumb = el.closest('canvas.dbthumb') as HTMLCanvasElement | null;
     if (thumb) {
@@ -235,7 +295,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const add = el.closest('.dbadd') as HTMLButtonElement | null;
     const s = systems().find((x) => x.id === (open ?? add)?.dataset.id);
     if (!s) return;
-    if (open) deps.openInSandbox(refFigure(s));
+    if (open) deps.openInSandbox(refFigure(s), deps.getCfg().seeds.data);
     else if (add) {
       const def = scores.bundledDefinition(s.id);
       if (!def) return;
@@ -342,6 +402,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
   scores.subscribe(() => render());
 
   function render(): void {
+    exactBox.checked = scores.view().exactOnly;
     if (!root.isConnected || root.hidden) return;
     renderInfo();
     scores.ensureFilled();

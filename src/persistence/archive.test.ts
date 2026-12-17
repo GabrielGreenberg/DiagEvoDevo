@@ -208,6 +208,7 @@ function describeArchiveContract(name: string, make: () => ArchiveStore): void {
       const store = make();
       const run = makeRun();
       const original0 = run.summary.bestFigure[0];
+      const disabled0 = [...run.summary.disabledCarriers];
       const { id } = await store.put(run);
       // attack the input after the call
       run.summary.bestFigure[0] = -777;
@@ -224,7 +225,7 @@ function describeArchiveContract(name: string, make: () => ArchiveStore): void {
       const fresh = await store.get(id);
       expect(fresh!.summary.bestFigure[0]).toBe(original0);
       expect(fresh!.body.endpoints[0]!.figure[0]).toBe(original0);
-      expect(fresh!.summary.disabledCarriers).toEqual([]);
+      expect(fresh!.summary.disabledCarriers).toEqual(disabled0);
       expect(fresh!.summary.starred).toBe(false);
     });
 

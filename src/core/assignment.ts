@@ -15,7 +15,7 @@ import type { Page, PositedFrame } from './frame';
 import { pageFromConfig, frameFromConfig } from './frame';
 import { ScaleType, commensurability } from './scale';
 import type { Measurement } from './measurements/types';
-import { REGISTRY } from './measurements/registry';
+import { REGISTRY, carriers } from './measurements/registry';
 
 export interface DataRelation {
   readonly key: 'sales' | 'order';
@@ -90,9 +90,12 @@ export const FixedAssignment: AssignmentPolicy = {
 export const BestAssignment: AssignmentPolicy = {
   name: 'best',
   choose(ctx: AssignmentContext): AssignmentMap {
+    // legal AND in the active census: a reading switched off (cfg.carriers.disabled — the
+    // cross-selected ends start off) is no candidate, as it is no carrier anywhere else
+    const active = new Set(carriers(ctx.cfg).flatMap((c) => [c.id, ...c.aliases]));
     const perRelation = ctx.relations.map((rel) => ({
       key: rel.key,
-      ids: legalCandidates(rel, ctx.registry).map((m) => m.id),
+      ids: legalCandidates(rel, ctx.registry).map((m) => m.id).filter((id) => active.has(id)),
     }));
     let best: AssignmentMap | null = null;
     let bestScore = -Infinity;

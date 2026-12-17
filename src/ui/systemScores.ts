@@ -22,7 +22,8 @@ import { readScoringValues, type ScoringValues } from '../scoringOptions';
 import { seedToDataSet } from '../core/data';
 import type { Figure } from '../core/figure';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
-import { bundleDefinitions, bundleTwins, databaseCfg, databaseSeeds, drawsInFigureSpace, familyCfg, isDatabaseBundle, type DatabaseBundle, type DataFamily } from '../core/systems/database';
+import { bundleDefinitions, bundleTwins, databaseCfg, databaseSeeds, drawsInFigureSpace, familyCfg, isDatabaseBundle, systemFamily, type DatabaseBundle, type DataFamily } from '../core/systems/database';
+import type { FamilyInfo } from '../core/systems/families';
 import { systemFromDefinition, type SystemDefinition } from '../core/systems/define';
 import { emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow, type ScoreDbData, type SetupTable } from '../core/systems/scoreDb';
 import type { RepSystem } from '../core/systems/system';
@@ -49,6 +50,9 @@ export interface ScoreView {
   penaltiesAt2: boolean;
   /** The bins' α (a view of the stored scores: re-binned, never rescored). */
   alpha: number;
+  /** Rank only EXACT systems (config systems.database.exactOnly): a bundled system whose
+   *  held-still readings drift in its drawing is left out; built-ins and yours always stay. */
+  exactOnly: boolean;
 }
 
 export interface SystemScores {
@@ -74,6 +78,10 @@ export interface SystemScores {
   isBuiltin(id: string): boolean;
   /** Is the system ranked at all (a built-in or library system drawing below the axis is not)? */
   isRanked(id: string): boolean;
+  /** Bundled systems whose still readings are not held exactly (hidden while exactOnly). */
+  looseCount(): number;
+  /** A system's family (families.ts): the bundle's, or worked out once here. */
+  familyOf(s: RepSystem): FamilyInfo;
   /** The merged score data (bundle under yours). */
   db(): ScoreDbData;
   /** Your own scores (what is saved and exported). */
@@ -99,7 +107,7 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
     for (const f of subs) f();
   };
   const cfg0 = deps.getCfg();
-  let view: ScoreView = { family: cfg0.systems.database.families[0]!, penaltiesAt2: true, alpha: cfg0.systems.database.bins.alpha };
+  let view: ScoreView = { family: cfg0.systems.database.families[0]!, penaltiesAt2: true, alpha: cfg0.systems.database.bins.alpha, exactOnly: cfg0.systems.database.exactOnly };
 
   const viewed = (cfg: Config, withStrengths = true): Config => {
     const fc = familyCfg(cfg, view.family);
@@ -118,6 +126,16 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
   /** Built-in id → the bundle system it is (bundleTwins); the built-in itself is not ranked. */
   let twinOf = new Map<string, string>();
   const rowOf = (id: string): string => twinOf.get(id) ?? id;
+  /** Bundle systems whose still readings are not held exactly (FoundSystem.loose > systems.solver.exactTol). */
+  let looseIds = new Set<string>();
+  // FAMILIES (core/systems/families.ts): stored in the bundle per system; a system the bundle does
+  // not hold (a built-in without a twin, yours) is drawn on the family datasets once, here
+  const famMemo = new Map<string, FamilyInfo>();
+  const familyOf = (s: RepSystem): FamilyInfo => {
+    let f = famMemo.get(s.id);
+    if (!f) famMemo.set(s.id, (f = systemFamily(s, databaseCfg(deps.getCfg()))));
+    return f;
+  };
   const isBuiltin = (id: string): boolean => BUILTIN_SYSTEMS.some((s) => s.id === id) || [...twinOf.values()].includes(id);
   const mine = loadScoreDb();
   void (deps.loadBundle ?? (() => import('../core/systems/database.json').then((m: { default: unknown }) => m.default)))()
@@ -127,6 +145,13 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
         const defs = bundleDefinitions(b, databaseCfg(deps.getCfg()));
         bundledDefs = new Map(defs.map((d) => [d.id, d]));
         bundled = defs.map(systemFromDefinition);
+        famMemo.clear();
+        const tol = deps.getCfg().systems.solver.exactTol;
+        looseIds = new Set();
+        b.systems.forEach((x, i) => {
+          if (x.family && bundled[i]) famMemo.set(bundled[i]!.id, x.family);
+          if (bundled[i] && !((x.loose ?? Infinity) <= tol)) looseIds.add(bundled[i]!.id);
+        });
         // a built-in that IS a bundle system (same system key) is ranked once, under the bundle's
         // canonical drawing and the built-in's name (database.ts bundleTwins)
         twinOf = bundleTwins(BUILTIN_SYSTEMS, b, bundled, databaseCfg(deps.getCfg()));
@@ -195,9 +220,11 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
         seen.add(s.id);
         if (allowed(s)) out.push(s);
       }
+    const builtinRows = new Set(twinOf.values()); // a built-in's own row is always ranked
     for (const s of bundled)
       if (!seen.has(s.id)) {
         seen.add(s.id);
+        if (view.exactOnly && looseIds.has(s.id) && !builtinRows.has(s.id)) continue;
         out.push(s); // the bundle holds only systems inside the figure space
       }
     return out;
@@ -206,7 +233,9 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
     const row = rowOf(id);
     if (row !== id) return true; // a twin: ranked as the bundle row
     const s = BUILTIN_SYSTEMS.find((x) => x.id === id) ?? deps.library.all().find((x) => x.id === id) ?? bundled.find((x) => x.id === id);
-    return !!s && (bundled.some((x) => x.id === id) || allowed(s));
+    if (!s) return false;
+    if (bundled.some((x) => x.id === id)) return !(view.exactOnly && looseIds.has(id));
+    return allowed(s);
   };
 
   // ── weight sets ──────────────────────────────────────────────────────────────────────────
@@ -225,25 +254,29 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
   };
 
   // ── the ranking ──────────────────────────────────────────────────────────────────────────
-  let rankMemo: { db: ScoreDbData; cfg: Config; n: number; alpha: number; rows: RankRow[]; def: Map<string, number> } | null = null;
+  // Recombining every system is cheap, but not free (~0.3 s for the whole database). A background
+  // fill writes into ONE setup's table, so each ranking is keyed by its own setup's write count:
+  // filling a new setup leaves the Default bins alone.
+  const written = new Map<string, number>(); // structural signature → cells written by the fill
+  type RankKey = { db: ScoreDbData; sig: string; w: string; n: number; v: number; alpha: number; exact: boolean };
+  const keyOf = (d: ScoreDbData, cfg: Config, n: number): RankKey => {
+    const sig = structuralSignature(cfg);
+    return { db: d, sig, w: JSON.stringify(linearWeights(cfg)), n, v: written.get(sig) ?? 0, alpha: view.alpha, exact: view.exactOnly };
+  };
+  const sameKey = (a: RankKey, b: RankKey): boolean => a.db === b.db && a.sig === b.sig && a.w === b.w && a.n === b.n && a.v === b.v && a.alpha === b.alpha && a.exact === b.exact;
+  let rankMemo: { rowsKey: RankKey; rows: RankRow[]; defKey: RankKey; def: Map<string, number> } | null = null;
   const ranking = (): { rows: RankRow[]; def: Map<string, number> } => {
     const cfg = cfgNow();
+    const dcfg = defaultCfg();
     const sys = systems();
     const d = db();
-    const stale =
-      !rankMemo ||
-      rankMemo.db !== d ||
-      rankMemo.n !== sys.length ||
-      rankMemo.alpha !== view.alpha ||
-      structuralSignature(rankMemo.cfg) !== structuralSignature(cfg) ||
-      JSON.stringify(linearWeights(rankMemo.cfg)) !== JSON.stringify(linearWeights(cfg));
-    if (stale) {
-      const rows = rank(d, cfg, sys, seeds());
-      // the BIN of each system under the Default setup (seen in the same view)
-      const def = new Map(rank(d, defaultCfg(), sys, seeds()).map((r) => [r.systemId, r.bin]));
-      rankMemo = { db: d, cfg, n: sys.length, alpha: view.alpha, rows, def };
-    }
-    return rankMemo!;
+    const rowsKey = keyOf(d, cfg, sys.length);
+    const defKey = keyOf(d, dcfg, sys.length);
+    const rows = rankMemo && sameKey(rankMemo.rowsKey, rowsKey) ? rankMemo.rows : rank(d, cfg, sys, seeds());
+    // the BIN of each system under the Default setup (seen in the same view)
+    const def = rankMemo && sameKey(rankMemo.defKey, defKey) ? rankMemo.def : new Map(rank(d, dcfg, sys, seeds()).map((r) => [r.systemId, r.bin]));
+    rankMemo = { rowsKey, rows, defKey, def };
+    return rankMemo;
   };
 
   // ── background scoring of what the setup is missing ─────────────────────────────────────
@@ -284,6 +317,7 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
     const d = db();
     const gens = work.map((j) => ({ c: j.c, todo: missing(d, j.c, j.sys, seeds()), g: fillSteps(d, j.c, j.sys, seeds()) }));
     let lastSave = Date.now();
+    let lastNotify = 0;
     const save = (): void => {
       saveScoreDb(mine);
       lastSave = Date.now();
@@ -297,9 +331,11 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
         if (r.done) {
           for (const { system, seed } of j.todo) remember(j.c, system.id, seed);
           gens.shift();
+        } else {
+          const sig = structuralSignature(j.c);
+          written.set(sig, (written.get(sig) ?? 0) + 1);
         }
       }
-      rankMemo = null;
       if (Date.now() - lastSave > 3000) {
         for (const j of gens) for (const { system, seed } of j.todo) remember(j.c, system.id, seed);
         save();
@@ -308,7 +344,12 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
         filling = null;
         save();
       }
-      notify();
+      // re-rank and redraw at most every `fillRenderMs` while filling (a redraw costs far more than
+      // a tick's work), and always at the end
+      if (!gens.length || Date.now() - lastNotify >= cfg.systems.database.fillRenderMs) {
+        notify();
+        lastNotify = Date.now();
+      }
       if (gens.length) setTimeout(tick, 0);
     };
     setTimeout(tick, 0);
@@ -351,6 +392,8 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
     rowOf,
     isBuiltin,
     isRanked,
+    looseCount: () => looseIds.size,
+    familyOf,
     db,
     mine: () => mine,
     reloadMine() {

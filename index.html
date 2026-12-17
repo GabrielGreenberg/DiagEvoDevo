@@ -43,9 +43,11 @@
         flex-wrap: wrap;
       }
       .title { font-weight: 700; font-size: 15px; }
-      .controls { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
-      .seeds, .runbtns { display: flex; align-items: center; gap: 8px; }
-      .seeds label { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; }
+      /* Evolve's run controls: a strip at the top of the Evolve tab (each tab keeps its own controls) */
+      .controls { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding-bottom: 8px; }
+      .seeds, .runbtns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .dataseedctl { display: inline-flex; align-items: center; gap: 6px; }
+      .seeds label, .dataseedctl label { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; }
       .seedinput {
         width: 74px; background: var(--panel2); color: var(--ink);
         border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px;
@@ -339,6 +341,10 @@
       .dbtable { width: 100%; }
       .dbtable td { vertical-align: middle; }
       .dbthumb { width: 64px; height: 40px; background: #0d0f16; border-radius: 4px; display: block; cursor: zoom-in; }
+      .dbfam { margin-bottom: 2px; }
+      .dbfamtoggle { font-size: 10px; padding: 0 5px; margin-left: 6px; }
+      tr.dbmember td:nth-child(3) { padding-left: 22px; }
+      tr.dbmember { opacity: 0.85; }
       .dbpop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 50; }
       .dbpop[hidden] { display: none; }
       .dbpopbox { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; width: min(80vmin, 720px); display: flex; flex-direction: column; gap: 6px; }

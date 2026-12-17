@@ -19,7 +19,22 @@ export type Anchor = 'page' | 'frame';
  *  POST-PROJECTION per-reading selectors: the reading is computed for BOTH stored endpoints
  *  identically, then smoothly sorted (smin/smax). They are NOT points — different readings of
  *  `lo` may select different physical endpoints, by design. */
-export type Part = 'lo' | 'hi' | 'midpoint' | 'displacement';
+export type Part = 'lo' | 'hi' | 'midpoint' | 'displacement' | 'loPar' | 'hiPar' | 'loPerp' | 'hiPerp';
+/** CROSS-SELECTED ENDPOINTS (2026-12-17, Gabriel: a slope graph needs "the height of the left
+ *  end"): `loPar`/`hiPar` select the endpoint with the lower/higher ∥ projection (the left/right
+ *  end) and `loPerp`/`hiPerp` the one with the lower/higher ⊥ projection (the lower/upper end) —
+ *  then read the OTHER projection of that same endpoint: left-end y, right-end y, lower-end x,
+ *  upper-end x. Unlike lo/hi these ARE points (one endpoint, two channels): the selection is the
+ *  soft blend P_sel = (P₁+P₂)/2 + (P₁−P₂)·h of paths.ts, still blind to the stored order. */
+export type CrossPart = 'loPar' | 'hiPar' | 'loPerp' | 'hiPerp';
+export const CROSS_PARTS: readonly CrossPart[] = ['loPar', 'hiPar', 'loPerp', 'hiPerp'];
+export const isCrossPart = (p: Part): p is CrossPart => (CROSS_PARTS as readonly Part[]).includes(p);
+/** The channel a cross part SELECTS its endpoint by (∥ for left/right, ⊥ for lower/upper). */
+export const selectChannelOf = (p: CrossPart): 'projPar' | 'projPerp' => (p === 'loPar' || p === 'hiPar' ? 'projPar' : 'projPerp');
+/** Which end of that channel it selects. */
+export const sideOf = (p: CrossPart): 'lo' | 'hi' => (p === 'loPar' || p === 'loPerp' ? 'lo' : 'hi');
+/** The one live reading of a cross part: the projection it does NOT select by. */
+export const crossReadingOf = (p: CrossPart): 'projPar' | 'projPerp' => (selectChannelOf(p) === 'projPar' ? 'projPerp' : 'projPar');
 export type Reading = 'projPar' | 'projPerp' | 'magnitude' | 'angle';
 
 /** The unit class of a reading: lengths/positions live in page units, bearings in radians.
@@ -35,7 +50,7 @@ export type UnitClass = 'length' | 'angle';
 export type AngleKind = 'bearing' | 'axial';
 
 export const ANCHORS: readonly Anchor[] = ['page', 'frame'];
-export const PARTS: readonly Part[] = ['lo', 'hi', 'midpoint', 'displacement'];
+export const PARTS: readonly Part[] = ['lo', 'hi', 'midpoint', 'displacement', ...CROSS_PARTS];
 export const READINGS: readonly Reading[] = ['projPar', 'projPerp', 'magnitude', 'angle'];
 
 export interface Measurement {

@@ -18,6 +18,9 @@ import {
 const MAX_STEPS_KEY = 'diagram-evolver:prefs:maxSteps';
 const PLATEAU_REL_EPS_KEY = 'diagram-evolver:prefs:plateauRelEps';
 const DISABLED_CARRIERS_KEY = 'diagram-evolver:prefs:disabledCarriers';
+// the readings that existed when the disabled set was saved (so a reading added later starts as
+// the config says, not silently on)
+const KNOWN_CARRIERS_KEY = 'diagram-evolver:prefs:knownCarriers';
 const MATCH_BONUS_KEY = 'diagram-evolver:prefs:matchBonus';
 const COINCIDENCE_KEY = 'diagram-evolver:prefs:coincidence';
 const AGGREGATION_UNIT_KEY = 'diagram-evolver:prefs:aggregationUnit';
@@ -85,14 +88,42 @@ export function loadDisabledCarriers(): string[] | null {
   }
 }
 
-export function saveDisabledCarriers(ids: readonly string[]): void {
+export function saveDisabledCarriers(ids: readonly string[], known?: readonly string[]): void {
   if (!Array.isArray(ids) || !ids.every((x) => typeof x === 'string')) return; // never persist garbage
   storage()?.setItem(DISABLED_CARRIERS_KEY, JSON.stringify([...new Set(ids)]));
+  if (known) storage()?.setItem(KNOWN_CARRIERS_KEY, JSON.stringify([...new Set(known)]));
+}
+
+/** The readings that existed when the disabled set was saved; null for a set saved before this
+ *  was recorded (2026-12-17). */
+export function loadKnownCarriers(): string[] | null {
+  const raw = storage()?.getItem(KNOWN_CARRIERS_KEY) ?? null;
+  if (raw === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every((x) => typeof x === 'string') ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The disabled set to start from: the stored one, plus every reading the config switches off by
+ * default that did not exist when it was stored — a reading added to the census later starts as
+ * the config says (the cross-selected ends: off), not silently on in someone's saved setup. A set
+ * saved before the known list was recorded knew none of today's default-off readings. Nothing
+ * stored: the config default.
+ */
+export function startingDisabled(stored: readonly string[] | null, known: readonly string[] | null, defaults: readonly string[]): string[] {
+  if (stored === null) return [...defaults];
+  const k = new Set(known ?? []);
+  return [...new Set([...stored, ...defaults.filter((id) => !k.has(id))])];
 }
 
 /** Remove the stored set (tests / explicit "back to default": everything on). */
 export function clearDisabledCarriers(): void {
   storage()?.removeItem(DISABLED_CARRIERS_KEY);
+  storage()?.removeItem(KNOWN_CARRIERS_KEY);
 }
 
 // ── Scoring options (src/scoringOptions.ts) — ONE key for every scoring choice ─────────────────

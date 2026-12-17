@@ -10,7 +10,7 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
-### ✅ WORKBENCH step 18: the Systems tab scores from the database (2026-12-17)
+### ✅ WORKBENCH step 19: the Systems tab scores from the database (2026-12-17)
 User: "the systems tab should get all its scoring options, and the score data, from the database,
 so they can be freely compared". Before, it scored on its own: the app's switched-on readings,
 seeds 1..n of the app's data family, the Scoring panel without the view, no bins.
@@ -31,6 +31,58 @@ seeds 1..n of the app's data family, the Scoring panel without the view, no bins
   ranking and term gaps in both families; app tests pin card score = Database row, the shared view,
   and Compare's means = the cards'.
 
+### ✅ UI: every control in the tab that uses it (2026-12-17, Gabriel: "all controls within each appropriate tab")
+- The run controls (Run/Pause/Step/Reset, figure + data seed, max steps, plateau eps, Star, Load
+  file) moved from the app header into a strip at the top of the Evolve tab; the header holds only
+  the title.
+- Sandbox, Systems and Competition each OWN a dataset (`ui/dataSeedControl.ts`): a data seed field
+  + 🎲 in the tab. Changing one never restarts the evolution or moves another tab. Hand-offs carry
+  their data: "Open in Sandbox" from Evolve, Systems, Competition, Database and Gallery passes the
+  figure's data seed and the Sandbox switches to it (replaces the old "set the data seed" note).
+  Competition starts on its stored competition's seed and reads each kept figure on the seed it
+  competed on. Database and Gallery have no data seed (their datasets are fixed per row/claim).
+- Competition's "steps each" defaults from config, no longer from the Evolve tab's max steps.
+- The Scoring panel's pending marks + "applies on Reset" hint show on Evolve only
+  (`ScoringPanelState.showPending`): every other tab scores under the panel's values at once.
+- Tests: app.test.ts "every control lives in the tab that uses it" (7).
+
+### 🔄 WORKBENCH step 18: system families; endpoint readings and the slope graph (2026-12-17)
+
+- **Families** (Gabriel: "a rigorous way of sorting these into families"): `core/systems/families.ts`.
+  A system's family is what the data controls in its drawings, read in the figure's own geometry
+  (names.ts shapeOf): parallel segments → position across · length · placement along; angled →
+  angle · length · anchoring; strung between two axes → what each end follows. A quantity counts
+  as following the values / order / held still only if it does in EVERY drawing on the first
+  `systems.database.familySeeds` (5) datasets. Style left out: orientation, where still parts sit.
+  Within a family, x/y twins = drawings equal under x ↔ y on every family dataset. Stored per
+  bundle system (`npm run database -- --families <bundle>`; the merge does it too). 451 systems →
+  52 families, 424 twin classes (old bundle). Database tab: "group by family" (default on), one
+  row per family (its best system), "+n more" opens the rest, x↔y twins tagged.
+- **Vertical vs horizontal bars (gap 0.007)**: the bars ARE exact x/y twins; the score is not
+  swap-symmetric only through fr·mid angle — bearings are counter-clockwise, so the swap reverses
+  how the mid angle accidentally tracks rank, and meaningless variation charges it differently.
+- **Endpoint readings** (Gabriel: slope graph, "we'd want the symmetric version"): four
+  cross-selected parts (types.ts CrossPart) — left-end y, right-end y, lower-end x, upper-end x:
+  the endpoint picked by one projection, read in the other, through the paths.ts soft-selection
+  blend (bit-exact under endpoint exchange; a tie reads the midpoint). Census: 32 live of 64.
+  Off by default in the app (config carriers.disabled; a saved readings set gets readings added
+  after it was saved switched off — prefs knownCarriers), ON in the database (13 readings).
+- **Slope graph**: exactly drawable over left x, right x held still + left-end y = rank, right-end
+  y = value (score 1.45 on dataset 1); NOT drawable over lower/upper y (test). Named "slope graph".
+- BestAssignment now draws only from the active census (it used to throw on a disabled reading).
+- Re-enumerated over 13 readings on Gabriel's Mac (34,250 specs, 8,082 feasible → 1,113 systems,
+  62 families; 35 min on 15 shards). Penalties at 2, log-spread: #1 is a LOOSE system (leaning
+  sticks, still tilt not held exactly; 293/1,113 are loose), bars next (1.645); slope graphs in
+  family #18. Exact systems only: bars #1; on spaced data flopped bars #1 (1.625 vs 1.613).
+- Database tab background fill: it re-ranked the whole database (~0.3 s per ranking, twice) on
+  every 30 ms tick, so a new setup took many minutes. Now each ranking is memoized per setup's
+  write count (filling a new setup leaves the Default bins alone) and redraws are throttled to
+  `systems.database.fillRenderMs` (1 s). Test's 11 systems: ~35 s alone.
+- "Exact systems only" switch (Gabriel chose "a switch in the tab"; config systems.database.exactOnly,
+  default on): hides bundle systems whose representative drawing lets a held-still reading drift
+  (FoundSystem.loose > systems.solver.exactTol; 293 of 1,113). Built-ins' rows and yours always show.
+- `npm run check`: 8 failures as on main (lookAggregation grad pin, 6 hopSession timeouts,
+  session division of labor), the rest green.
 ### ✅ WORKBENCH step 17: 100 datasets, two data families, visibility switch, rank bins, plain names (2026-12-16)
 User: visibility "as something we can turn off and on"; "a choice of datasets" (today's and
 well-spaced: "pick a minimum difference … so they can be randomly chosen" and the flopped chart

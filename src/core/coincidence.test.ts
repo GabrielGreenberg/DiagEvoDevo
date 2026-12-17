@@ -287,7 +287,7 @@ describe('coincidence: gates — equality without meaning or visibility earns no
     const salesIds = allCarriers(shifted)
       .filter((c) => c.stamp === ScaleType.Ratio || c.stamp === ScaleType.Cyclic)
       .map((c) => c.id);
-    const cfg: Config = { ...shifted, carriers: { disabled: salesIds } };
+    const cfg: Config = { ...shifted, carriers: { disabled: [...config.carriers.disabled, ...salesIds] } };
     const b = scoreExact(golden, data, cfg);
     expect(coinOf(b, 'sales')).toBe(0);
     expect(Number.isFinite(b.bonuses.coincidence)).toBe(true);

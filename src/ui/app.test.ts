@@ -29,7 +29,9 @@ import { scoreExact } from '../core/score';
 import { applyScoringValues, SCORING_PRESETS } from '../scoringOptions';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
 import { TABS } from './tabs';
-import { allCarriers } from '../core/measurements/registry';
+import { allCarriers, canonicalDisabledIds, carriers } from '../core/measurements/registry';
+/** The readings a fresh app starts with off (config carriers.disabled: the cross-selected ends). */
+const DEF = canonicalDisabledIds(config.carriers.disabled);
 import { REFERENCE_ID } from './reference';
 import { makeFakeSession, type FakeSession, type FakeSessionOptions } from './fixtures';
 import { REPO_GALLERY } from './galleryStore';
@@ -311,17 +313,17 @@ describe('app: readings toggles (carrier on/off chips)', () => {
     q<HTMLButtonElement>(root, `.chip[data-cid="${id}"]`);
   const pendhint = (root: HTMLElement): HTMLElement => q<HTMLElement>(root, '[data-r="pending"]');
 
-  it('renders one chip per DISTINCT carrier, grouped, all on by default', () => {
+  it('renders one chip per DISTINCT carrier, grouped, on by default except the config’s off list', () => {
     const { root } = mount();
     const chips = [...root.querySelectorAll<HTMLElement>('#readingspanel .chip')];
     const all = allCarriers(config);
-    expect(chips.length).toBe(all.length); // 16 under the v1 geometry — but derived, not hardcoded
+    expect(chips.length).toBe(all.length); // 18 under the v1 geometry — but derived, not hardcoded
     expect(new Set(chips.map((c) => c.dataset.cid))).toEqual(new Set(all.map((c) => c.id)));
-    expect(chips.every((c) => !c.classList.contains('off'))).toBe(true);
+    expect(chips.filter((c) => c.classList.contains('off')).map((c) => c.dataset.cid).sort()).toEqual([...DEF].sort());
     expect(chip(root, LEN).textContent).toBe('length'); // plain-English label, no ids
     expect(root.querySelectorAll('#readingspanel .rgroup').length).toBe(5); // x·y·dist·extent·angles (sorted census)
     expect(pendhint(root).hidden).toBe(true); // pending = live at start
-    expect(q<HTMLElement>(root, '[data-r="count"]').textContent).toBe(`${all.length}/${all.length} on`);
+    expect(q<HTMLElement>(root, '[data-r="count"]').textContent).toBe(`${all.length - DEF.length}/${all.length} on`);
     root.remove();
   });
 
@@ -330,19 +332,19 @@ describe('app: readings toggles (carrier on/off chips)', () => {
     const before = displayedTotal(root);
     chip(root, LEN).click();
     // persisted immediately (survives reloads)…
-    expect(loadDisabledCarriers()).toEqual([LEN]);
+    expect(loadDisabledCarriers()).toEqual([...DEF, LEN]);
     // …chip shows off + pending, strip hints "applies on Reset"
     expect(chip(root, LEN).classList.contains('off')).toBe(true);
     expect(chip(root, LEN).classList.contains('pending')).toBe(true);
     expect(pendhint(root).hidden).toBe(false);
     // ADVERSARIAL: the LIVE session keeps its objective — cfg snapshot unchanged, display unchanged
     expect(sessions.length).toBe(1); // no new session was created
-    expect(sessions[0]!.cfg.carriers.disabled).toEqual([]);
+    expect(sessions[0]!.cfg.carriers.disabled).toEqual(DEF);
     step(root);
     expect(displayedTotal(root)).toBe(before);
     // clicking again re-enables and clears the hint
     chip(root, LEN).click();
-    expect(loadDisabledCarriers()).toEqual([]);
+    expect(loadDisabledCarriers()).toEqual(DEF);
     expect(chip(root, LEN).classList.contains('off')).toBe(false);
     expect(pendhint(root).hidden).toBe(true);
     root.remove();
@@ -353,14 +355,14 @@ describe('app: readings toggles (carrier on/off chips)', () => {
     chip(root, LEN).click();
     q<HTMLButtonElement>(root, '[data-a="reset"]').click();
     expect(sessions.length).toBe(2);
-    expect(sessions[1]!.cfg.carriers.disabled).toEqual([LEN]); // the toggle BIT at construction
+    expect(sessions[1]!.cfg.carriers.disabled).toEqual([...DEF, LEN]); // the toggle BIT at construction
     // pending == live again: hint gone, chip stays off (still excluded, no longer "pending")
     expect(pendhint(root).hidden).toBe(true);
     expect(chip(root, LEN).classList.contains('off')).toBe(true);
     expect(chip(root, LEN).classList.contains('pending')).toBe(false);
     // …and the disabled reading is genuinely OUT of the running objective's breakdown
     const b = sessions[1]!.detail(sessions[1]!.trajectories()[0]!.id)!.breakdown;
-    expect(b.distinctCarriers).toBe(allCarriers(config).length - 1);
+    expect(b.distinctCarriers).toBe(carriers(config).length - 1);
     for (const r of b.relations) expect(r.carriers.some((c) => c.id === LEN)).toBe(false);
     root.remove();
   });
@@ -369,11 +371,11 @@ describe('app: readings toggles (carrier on/off chips)', () => {
     const a = mount();
     a.root.querySelector<HTMLButtonElement>(`.chip[data-cid="${LEN}"]`)!.click();
     q<HTMLButtonElement>(a.root, '[data-a="newfig"]').click(); // new figure seed → new session
-    expect(a.sessions[1]!.cfg.carriers.disabled).toEqual([LEN]);
+    expect(a.sessions[1]!.cfg.carriers.disabled).toEqual([...DEF, LEN]);
     a.root.remove();
     // simulate a page reload: a brand-new app instance over the same localStorage
     const b = mount();
-    expect(b.sessions[0]!.cfg.carriers.disabled).toEqual([LEN]); // applied to the INITIAL session
+    expect(b.sessions[0]!.cfg.carriers.disabled).toEqual([...DEF, LEN]); // applied to the INITIAL session
     expect(chip(b.root, LEN).classList.contains('off')).toBe(true);
     expect(pendhint(b.root).hidden).toBe(true); // pending == live: restored, not "pending"
     b.root.remove();
@@ -387,16 +389,33 @@ describe('app: readings toggles (carrier on/off chips)', () => {
     );
     const { root, sessions } = mount();
     // the session excludes the reading AND the chip shows it — same canonical set everywhere
-    expect(sessions[0]!.cfg.carriers.disabled).toEqual([LEN]);
+    expect(sessions[0]!.cfg.carriers.disabled).toEqual([LEN, ...DEF]);
     expect(chip(root, LEN).classList.contains('off')).toBe(true);
     expect(pendhint(root).hidden).toBe(true); // pending == live (no phantom "pending" from garbage)
     // and the toggle is CLEARABLE: one click re-enables (the alias can't linger in the set)
     chip(root, LEN).click();
-    expect(loadDisabledCarriers()).toEqual([]);
+    expect(loadDisabledCarriers()).toEqual(DEF);
     expect(chip(root, LEN).classList.contains('off')).toBe(false);
     q<HTMLButtonElement>(root, '[data-a="reset"]').click();
-    expect(sessions[1]!.cfg.carriers.disabled).toEqual([]); // fully back on
+    expect(sessions[1]!.cfg.carriers.disabled).toEqual(DEF); // back to the defaults
     root.remove();
+  });
+
+  it('a reading added after the set was stored starts OFF; one the user switched on stays on', () => {
+    const CROSS = DEF[0]!;
+    // a set stored before the cross-selected ends existed: they come up off, LEN stays off
+    localStorage.setItem('diagram-evolver:prefs:disabledCarriers', JSON.stringify([LEN]));
+    const a = mount();
+    expect(chip(a.root, CROSS).classList.contains('off')).toBe(true);
+    // switch it ON: saved with the readings known now…
+    chip(a.root, CROSS).click();
+    expect(loadDisabledCarriers()).not.toContain(CROSS);
+    a.root.remove();
+    // …so a reload keeps it on (it is no longer new to this set)
+    const b = mount();
+    expect(chip(b.root, CROSS).classList.contains('off')).toBe(false);
+    expect(chip(b.root, LEN).classList.contains('off')).toBe(true);
+    b.root.remove();
   });
 });
 
@@ -999,12 +1018,12 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
     expect(sessions.length).toBe(2);
     const after = refScore(root);
     expect(after).not.toBe(before); // the objective really changed the reference's total
-    expect(after).toBe(refTotal(config.seeds.data, { ...config, carriers: { disabled: [LEN] } }));
+    expect(after).toBe(refTotal(config.seeds.data, { ...config, carriers: { disabled: [...DEF, LEN] } }));
     // its breakdown EXCLUDES the disabled id: select it and read the panel's census + rows
     click(refCell(root));
     expect(displayedTotal(root)).toBe(after);
     expect(q<HTMLElement>(root, '.comphdr').textContent).toContain(
-      `${allCarriers(config).length - 1} distinct readings`,
+      `${carriers(config).length - 1} distinct readings`,
     );
     const names = [...root.querySelectorAll<HTMLElement>('.scorepanel .cname')];
     expect(names.some((n) => n.textContent!.startsWith('length'))).toBe(false);
@@ -1048,14 +1067,14 @@ describe('app: REFERENCE cell (golden bars benchmark)', () => {
       JSON.stringify([LEN]),
     );
     const { root, sessions } = mount();
-    expect(sessions[0]!.cfg.carriers.disabled).toEqual([LEN]); // the composed session cfg…
-    const want = refTotal(config.seeds.data, { ...config, carriers: { disabled: [LEN] } });
+    expect(sessions[0]!.cfg.carriers.disabled).toEqual([LEN, ...DEF]); // the composed session cfg (a set stored before the cross ends existed gets them off)…
+    const want = refTotal(config.seeds.data, { ...config, carriers: { disabled: [...DEF, LEN] } });
     expect(refScore(root)).toBe(want); // …is the cfg the reference was scored under
     expect(want).not.toBe(refTotal(config.seeds.data)); // and it genuinely differs from all-on
     // its breakdown census shrank by exactly the one disabled reading
     click(refCell(root));
     expect(q<HTMLElement>(root, '.comphdr').textContent).toContain(
-      `${allCarriers(config).length - 1} distinct readings`,
+      `${carriers(config).length - 1} distinct readings`,
     );
     root.remove();
   });
@@ -1791,7 +1810,14 @@ const dbTwins = (): Map<string, string> => {
   const b = bundledDb as unknown as DatabaseBundle;
   return bundleTwins(BUILTIN_SYSTEMS, b, bundleSystems(b, cfg), cfg);
 };
-const dbTotal = (): number => dbBuiltins() + (bundledDb as unknown as DatabaseBundle).systems.length;
+/** Bundle systems the default view hides: loose (a held-still reading drifts), not a built-in's row. */
+const dbLoose = (): number => {
+  const b = bundledDb as unknown as DatabaseBundle;
+  const ids = bundleSystems(b, databaseCfg(config)).map((s) => s.id);
+  const rows = new Set(dbTwins().values());
+  return b.systems.filter((x, i) => !((x.loose ?? Infinity) <= config.systems.solver.exactTol) && !rows.has(ids[i]!)).length;
+};
+const dbTotal = (): number => dbBuiltins() + (bundledDb as unknown as DatabaseBundle).systems.length - (config.systems.database.exactOnly ? dbLoose() : 0);
 const dbFull = (n: number): RegExp => new RegExp(`^${n.toLocaleString()} of ${n.toLocaleString()} systems scored on all ${config.systems.database.datasets} datasets`);
 const dbSetNum = (root: HTMLElement, id: string, x: number): void => {
   const input = q<HTMLInputElement>(root, `#scoringpanel .scnum[data-opt="${id}"]`);
@@ -1799,7 +1825,7 @@ const dbSetNum = (root: HTMLElement, id: string, x: number): void => {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 };
 const dbReady = async (root: HTMLElement): Promise<void> => {
-  await vi.waitFor(() => expect(q<HTMLElement>(root, '.dbinfo').textContent).toMatch(/complete systems over 9 readings/), { timeout: 30000, interval: 50 });
+  await vi.waitFor(() => expect(q<HTMLElement>(root, '.dbinfo').textContent).toMatch(/complete systems over \d+ readings/), { timeout: 30000, interval: 50 });
 };
 
 describe('app: the Database tab (every complete system, ranked)', () => {
@@ -1815,7 +1841,10 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     await dbReady(root);
     expect(dbInfo(root)).toMatch(dbFull(dbTotal()));
     expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(true);
-    expect(dbNames(root).length).toBe(config.systems.database.show);
+    // grouped (the default): one row per family, as many families as there are, up to a page
+    const fams = new Set([...root.querySelectorAll('.dbtable tbody tr .dbfam b')].map((b) => b.textContent));
+    expect(dbNames(root).length).toBe(fams.size);
+    expect(fams.size).toBeGreaterThan(10);
     expect(q<HTMLElement>(root, '.dbbars').textContent).toMatch(/^Bar chart is in bin \d+ of /);
     expect(q<HTMLElement>(root, '#databasetab .sidepane').contains(q<HTMLElement>(root, '#scoringpanel'))).toBe(true);
     // the means are sorted best first
@@ -1849,8 +1878,41 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     for (const n of dbNames(root)) expect(n.toLowerCase()).toContain('tilt'); // in the name or the defining readings (both in the cell)
     f.value = '';
     f.dispatchEvent(new Event('input'));
+    // the flat list pages by systems (the grouped one by families)
+    const group = q<HTMLInputElement>(root, '.dbgroup');
+    group.checked = false;
+    group.dispatchEvent(new Event('change'));
     q<HTMLButtonElement>(root, '.dbmore').click();
     expect(dbNames(root).length).toBe(2 * config.systems.database.show);
+    root.remove();
+  }, 60000);
+
+  it('grouped by family: one row per family, best first; "+n more" opens the rest, x↔y twins tagged', async () => {
+    const { root } = mount();
+    dbOpen(root);
+    await dbReady(root);
+    expect(q<HTMLInputElement>(root, '.dbgroup').checked).toBe(true); // the default view
+    const rows = (): HTMLTableRowElement[] => [...root.querySelectorAll<HTMLTableRowElement>('.dbtable tbody tr')];
+    const leaders = rows();
+    expect(leaders.every((r) => r.querySelector('.dbfam'))).toBe(true); // closed: leaders only
+    const labels = leaders.map((r) => r.querySelector('.dbfam b')!.textContent);
+    expect(new Set(labels).size).toBe(labels.length); // one row per family
+    // a family's leader is its best member: means descend down the leaders
+    const means = leaders.map((r) => Number(r.querySelector('td:nth-child(4)')!.textContent));
+    for (let i = 1; i < means.length; i++) expect(means[i]!).toBeLessThanOrEqual(means[i - 1]!);
+    // the bars family: open it — its members follow, no better than the leader, one of them a twin
+    const bars = leaders.find((r) => r.querySelector('.dbfam b')!.textContent === 'bars')!;
+    const tog = bars.querySelector<HTMLButtonElement>('.dbfamtoggle')!;
+    const extra = Number(tog.textContent!.match(/\d+/)![0]);
+    tog.click();
+    const after = rows();
+    const at = after.findIndex((r) => r.dataset.id === bars.dataset.id);
+    const members = after.slice(at + 1, at + 1 + extra);
+    expect(members.every((r) => r.classList.contains('dbmember'))).toBe(true);
+    expect(members.some((r) => r.textContent!.includes('x↔y twin'))).toBe(true);
+    // close again
+    after[at]!.querySelector<HTMLButtonElement>('.dbfamtoggle')!.click();
+    expect(rows().some((r) => r.classList.contains('dbmember'))).toBe(false);
     root.remove();
   }, 60000);
 
@@ -1860,6 +1922,10 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     await dbReady(root);
     const pop = q<HTMLElement>(root, '#databasetab .dbpop');
     expect(pop.hidden).toBe(true);
+    // the flat list (a grouped row starts with its family's label)
+    const group = q<HTMLInputElement>(root, '.dbgroup');
+    group.checked = false;
+    group.dispatchEvent(new Event('change'));
     const rows = [...root.querySelectorAll<HTMLTableRowElement>('.dbtable tbody tr')];
     const row = rows.find((r) => r.dataset.id!.startsWith('enum-') && !r.querySelector('.systag'))!; // not a built-in's twin (named and tagged as the built-in)
     row.querySelector<HTMLCanvasElement>('canvas.dbthumb')!.click();
@@ -1883,6 +1949,24 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     // Esc after closing does nothing harmful, and the Sandbox button still works as before
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(pop.hidden).toBe(true);
+    root.remove();
+  }, 60000);
+
+  it('exact systems only (default): loose systems are hidden and counted; unticking shows them', async () => {
+    const { root } = mount();
+    dbOpen(root);
+    await dbReady(root);
+    const box = q<HTMLInputElement>(root, '.dbexact');
+    expect(box.checked).toBe(true);
+    const loose = dbLoose();
+    expect(loose).toBeGreaterThan(0);
+    const total = (): number => Number(/ of ([\d,]+) systems/.exec(dbInfo(root))![1]!.replace(/,/g, ''));
+    expect(total()).toBe(dbTotal());
+    expect(dbInfo(root)).toContain(`${loose.toLocaleString()} loose systems hidden.`);
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    expect(total()).toBe(dbTotal() + loose);
+    expect(dbInfo(root)).not.toContain('loose systems hidden');
     root.remove();
   }, 60000);
 
@@ -1970,6 +2054,9 @@ describe('app: weight sets (save, select globally, rank under each)', () => {
     q<HTMLButtonElement>(root, '#scoringpanel [data-preset="default"]').click();
     dbOpen(root);
     await dbReady(root);
+    const group = q<HTMLInputElement>(root, '.dbgroup'); // the flat list: one row per system
+    group.checked = false;
+    group.dispatchEvent(new Event('change'));
     const heads = [...root.querySelectorAll<HTMLElement>('.syssettable thead th')].map((t) => t.textContent);
     expect(heads).toEqual(['', 'Default', 'Neutral', 'my neutral']);
     const cells = [...root.querySelectorAll<HTMLElement>('.syssettable tbody td.num')];
@@ -2030,4 +2117,118 @@ describe('app: learn a weight set (Database tab)', () => {
       config.systems.database.fillTop = keep;
     }
   }, 60000);
+});
+
+describe('app: every control lives in the tab that uses it (Gabriel, 2026-12-17)', () => {
+  const tabBtn = (root: HTMLElement, id: string): HTMLButtonElement =>
+    q<HTMLButtonElement>(root, `[data-tab-btn="${id}"]`);
+  const section = (root: HTMLElement, id: string): HTMLElement => q<HTMLElement>(root, `main[data-tab="${id}"]`);
+  const setSeed = (input: HTMLInputElement, v: string): void => {
+    input.value = v;
+    input.dispatchEvent(new Event('change'));
+  };
+  const sandboxSeed = (root: HTMLElement): HTMLInputElement => q<HTMLInputElement>(section(root, 'sandbox'), '.dsinput');
+
+  beforeEach(() => history.replaceState(null, '', '#'));
+
+  it('the run controls sit inside the Evolve tab, and nothing outside the tabs holds a control', () => {
+    const { root } = mount();
+    for (const a of ['runpause', 'step', 'reset', 'figseed', 'dataseed', 'maxsteps', 'plateaueps', 'star', 'loadfile']) {
+      expect(section(root, 'evolve').contains(q(root, `[data-a="${a}"]`))).toBe(true);
+    }
+    const header = q<HTMLElement>(root, 'header');
+    expect(header.querySelectorAll('input, button, select').length).toBe(0);
+    // switching away hides them with the tab
+    tabBtn(root, 'database').click();
+    expect(section(root, 'evolve').hidden).toBe(true);
+    root.remove();
+  });
+
+  it('Sandbox, Systems and Competition each own a data seed; the Database and Gallery have none', () => {
+    const { root } = mount();
+    for (const id of ['sandbox', 'systems', 'competition']) {
+      const inputs = section(root, id).querySelectorAll<HTMLInputElement>('.dsinput');
+      expect(inputs.length, id).toBe(1);
+      expect(inputs[0]!.value, id).toBe(String(config.seeds.data));
+    }
+    for (const id of ['database', 'gallery', 'library', 'reference']) {
+      expect(section(root, id).querySelectorAll('.dsinput').length, id).toBe(0);
+    }
+    root.remove();
+  });
+
+  it("changing a tab's data seed touches only that tab: no new evolve run, other tabs unchanged", () => {
+    const { root, sessions } = mount();
+    tabBtn(root, 'sandbox').click();
+    const levelBefore = q<HTMLElement>(root, '.sbxsummary').textContent;
+    setSeed(sandboxSeed(root), '7');
+    expect(sessions.length).toBe(1); // the evolution was NOT restarted
+    expect(q<HTMLInputElement>(root, '[data-a="dataseed"]').value).toBe(String(config.seeds.data));
+    expect(q<HTMLInputElement>(section(root, 'systems'), '.dsinput').value).toBe(String(config.seeds.data));
+    expect(q<HTMLInputElement>(section(root, 'competition'), '.dsinput').value).toBe(String(config.seeds.data));
+    // the sandbox re-scored on seed 7: its bar figure is now off-data, so it no longer reads level
+    expect(levelBefore).toBe('Level with the bar chart.');
+    expect(q<HTMLElement>(root, '.sbxsummary').textContent).not.toBe(levelBefore);
+    // and the Evolve data seed does not reach the sandbox either
+    tabBtn(root, 'evolve').click();
+    setSeed(q<HTMLInputElement>(root, '[data-a="dataseed"]'), '3');
+    expect(sessions.length).toBe(2);
+    expect(sandboxSeed(root).value).toBe('7');
+    root.remove();
+  });
+
+  it('a figure handed to the Sandbox brings its own dataset along', () => {
+    const { root } = mount();
+    setSeed(q<HTMLInputElement>(root, '[data-a="dataseed"]'), '5');
+    q<HTMLButtonElement>(root, '#tosandbox').click();
+    expect(section(root, 'sandbox').hidden).toBe(false);
+    expect(sandboxSeed(root).value).toBe('5');
+    // from Systems: the card's figure on the Systems tab's own seed
+    tabBtn(root, 'systems').click();
+    setSeed(q<HTMLInputElement>(section(root, 'systems'), '.dsinput'), '9');
+    q<HTMLButtonElement>(section(root, 'systems'), '.sysopen').click();
+    expect(sandboxSeed(root).value).toBe('9');
+    root.remove();
+  });
+
+  it('junk typed into a data seed falls back to the current seed instead of a bogus dataset', () => {
+    const { root } = mount();
+    for (const junk of ['', 'abc', '-4', '0', '1e400']) {
+      setSeed(sandboxSeed(root), junk);
+      expect(sandboxSeed(root).value, junk).toBe(String(config.seeds.data));
+    }
+    setSeed(sandboxSeed(root), '12.9');
+    expect(sandboxSeed(root).value).toBe('12');
+    root.remove();
+  });
+
+  it('the pending marks show on Evolve only; other tabs score under the panel at once', () => {
+    const { root } = mount();
+    const hint = q<HTMLElement>(root, '#scoringpanel [data-sc="pending"]');
+    q<HTMLButtonElement>(root, '[data-preset="neutral"]').click(); // differs from the running cfg
+    expect(hint.hidden).toBe(false);
+    expect(q<HTMLElement>(root, '#scoringpanel').querySelectorAll('.scopt.pending').length).toBeGreaterThan(0);
+    const when = q<HTMLElement>(root, '#scoringpanel [data-sc="when"]');
+    expect(when.textContent).toBe('they apply to the next run');
+    for (const id of ['sandbox', 'systems', 'database']) {
+      tabBtn(root, id).click();
+      expect(hint.hidden, id).toBe(true);
+      expect(when.textContent, id).toBe('changes apply here at once');
+      expect(q<HTMLElement>(root, '#scoringpanel').querySelectorAll('.scopt.pending').length, id).toBe(0);
+    }
+    tabBtn(root, 'evolve').click();
+    expect(hint.hidden).toBe(false); // still pending for the evolution: Reset has not happened
+    root.remove();
+  });
+
+  it("Competition's step budget does not follow the Evolve tab's max steps", () => {
+    const { root } = mount();
+    const el = q<HTMLInputElement>(root, '[data-a="maxsteps"]');
+    el.value = '777';
+    el.dispatchEvent(new Event('change'));
+    root.remove();
+    const again = mount(); // reload with 777 stored for Evolve
+    expect(q<HTMLInputElement>(again.root, '.cmpsteps').value).toBe(String(Math.min(config.converge.maxSteps, 2000)));
+    again.root.remove();
+  });
 });
