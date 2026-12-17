@@ -330,6 +330,11 @@ describe('production rules: a canonical system is constructed segment by segment
     expect(betterRepresentative({ loose: 1, total: 1 }, { loose: 1, total: 2 }, config)).toBe(false);
     // an old report (no loose recorded) never displaces an exact one
     expect(betterRepresentative({ total: 9 }, { loose: 0, total: 1 }, config)).toBe(false);
+    // among exact drawings, order starting on the axis beats a higher score elsewhere
+    const at = { loose: 0, total: 1, spec: { readings: ['a'], roles: ['order'], canonical: { still: [], start: [0] } } } as const;
+    const off = { loose: 0, total: 2, spec: { readings: ['a'], roles: ['order'], canonical: { still: [], start: [45] } } } as const;
+    expect(betterRepresentative(at as never, off as never, config)).toBe(true);
+    expect(betterRepresentative(off as never, at as never, config)).toBe(false);
   }, 120_000);
 
   it('a system with no drawing is reported, not faked: positions both = value force an upright segment, so tilt cannot carry order', () => {
@@ -366,7 +371,7 @@ describe('enumeration: shards and definitions', () => {
     expect(whole.systems.reduce((n, s) => n + s.specs, 0)).toBe(whole.feasible - whole.uncanonical);
     for (const s of whole.systems) expect(s.spec.canonical).toBeDefined();
     expect(() => mergeReports([a, { ...b, dataSeed: b.dataSeed + 1 }], cfg)).toThrow();
-  }, 180_000);
+  }, 420_000); // three 50-spec runs; ≈ 240 s alone on one cloud core
 
   it('a found system is a valid definition: stable id, the rest entailed, redraws for new data', () => {
     if (!whole.systems.length) throw new Error('no feasible system in the small plan');

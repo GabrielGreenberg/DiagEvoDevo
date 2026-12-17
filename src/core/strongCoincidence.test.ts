@@ -53,6 +53,7 @@ import {
   spokeChart,
   floatingGoldenBarChart,
   gradedObjective,
+  noOcclusion,
 } from './fixtures';
 import { mulberry32, uniform } from './rng';
 
@@ -376,7 +377,9 @@ describe('strong coincidence: axis vs collapse — the expected consequences', (
     // the near-horizontal LONG spokes, where the chord does lie along the needle, now weigh fully)
     expect(ovOf(spoke, RUN, LENGTH)).toBeLessThan(0.3);
     expect(ovOf(spoke, RUN, LENGTH)).toBeLessThan(ovOf(spoke, FR_FAR_DIST, LENGTH) / 3);
-    const b = scoreExact(spoke, data, STRONG);
+    // the spokes share a hub, and most are short: item visibility (core/occlusion.ts) finds only
+    // ~40% of them; the ink-path agreement is the subject here, so judge it with that off
+    const b = scoreExact(spoke, data, noOcclusion(STRONG));
     const p = pairOf(b, 'sales', FR_FAR_DIST, LENGTH);
     expect(p).toBeDefined();
     expect(p!.overlap).toBeGreaterThan(0.75);

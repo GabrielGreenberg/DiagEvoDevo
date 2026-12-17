@@ -331,6 +331,27 @@ export const config = {
     // graded gate V/(V+θ²), which kept rewarding spread far past legibility. Measured on the
     // database: the built-in vs generated bar chart gap is 0.074 at k = 1, 0.035 at 2, 0.003 at 4.
     sharpness: 4,
+    // ITEM VISIBILITY (2026-12-16, core/occlusion.ts): a reader must find each item's mark before
+    // reading anything off it. The spread threshold above judges each reading's numbers and so
+    // passes a COLLAPSED figure (every segment along one line, short ones buried inside long
+    // ones): its readings spread widely, yet most items cannot be seen. Per item, e_i = the
+    // fraction of its own ink not covered by another item's ink (cover = ½ at one stroke width,
+    // sharpened by k); the item is FOUND if at least half its ink is exposed, or at least
+    // exposedLength of it (both pass/fail, combined as either-or), and every carrier's salience is
+    // scaled by V = the mean over items of found. Marks a few stroke widths apart give V = 1 to float
+    // precision. on: false is the pre-2026-12-16 score, bit for bit.
+    occlusion: {
+      on: true,
+      strokeWidth: 2, // page units: the legibility.spreadFloorLen / inkedFraction.inkWidth scale
+      sharpness: 4,
+      // own-ink samples per item (endpoints included). 5 keeps the evolver's cost at about +40%
+      // per evaluation; e_i is resolved in fifths, plenty for a pass/fail at one half.
+      samples: 5,
+      // θ (page units) of the exposed-LENGTH test: an item is also found when at least about this
+      // much of its ink is uncovered, whatever the fraction (a fan's spokes share a covered hub).
+      // The θ_ink scale: ink shorter than the equality tolerance proves nothing.
+      exposedLength: 5,
+    },
   },
 
   // ── Angle readings live on a circle (2026-12-13, core/fidelity/circular.ts) ──
@@ -525,6 +546,21 @@ export const config = {
     qualityThreshold: 0.9, // normalized score to count a converged run as "success" (bench)
   },
 
+  // ── The figure space: where a system may put ink (2026-12-16) ─────────────
+  // Gabriel: "i propose we just don't allow negative x,y values." With the page centered on the
+  // frame origin, most systems had mirror-image twins (bars left/right of the axis, above/below
+  // it) that only add noisy variation to the database. nonNegative bans them: a system's drawing
+  // counts only if every endpoint has x, y ≥ −tol (tol absorbs the solver's exactness, far below
+  // anything a reader sees). The test data are strictly positive (dataInit, 10–1000), so nothing
+  // the data says needs a negative coordinate. Consumed where systems are DRAWN: the enumeration's
+  // canonical drawings (enumerate.ts canonicalize) and the database's per-dataset drawings
+  // (database.ts scoreSystemsSteps). The score itself and the evolver are unchanged: the page
+  // (pageBounds) stays centered, so mirrored figures still score as before when drawn by hand.
+  figureSpace: {
+    nonNegative: true,
+    tol: 1e-3, // page units
+  },
+
   // ── Figure init (CONCEPT §2: random 48-vector from a seed) ───────────────
   figureInit: {
     min: 0,
@@ -535,7 +571,10 @@ export const config = {
   dataInit: {
     min: 10,
     max: 1000, // strictly positive; ratio scale
-    distribution: 'logUniform' as 'logUniform' | 'uniform',
+    distribution: 'logUniform' as 'logUniform' | 'uniform' | 'spaced',
+    // 'spaced' (WELL SPACED): uniform random values, no two closer than this fraction of max − min
+    // (0.05 ≈ 50: drawn, ≥ 4 page units apart against a 2-unit stroke, so no bar hides another)
+    minGap: 0.05,
   },
 
   // ── Default seeds (independent; both editable in the GUI) ─────────────────
@@ -759,7 +798,19 @@ export const config = {
         'page.displacement.angle', // tilt
         'frame.midpoint.angle', // fr·mid angle
       ] as string[],
-      datasets: 10,
+      datasets: 100,
+      // DATA FAMILIES the database is scored on (dataInit.distribution): the same seeds, two kinds
+      // of data. 'logUniform' (spread out over 10–1000: small values bunch together) and 'spaced'
+      // (random values no two closer than dataInit.minGap of the range). Gabriel 2026-12-16: a
+      // choice between today's data and well-spaced data the flopped chart is not penalized on
+      families: ['logUniform', 'spaced'] as ('logUniform' | 'spaced')[],
+      // RANK BINS (core/systems/bins.ts): bin 1 is the leader and every system the data cannot show
+      // is worse than it (one-sided paired t-test over the datasets, H0: leader − X ≤ margin), the
+      // family of tests corrected by Holm at level alpha; then the same on what is left
+      bins: { alpha: 0.05, correction: 'holm' as 'holm' | 'none', margin: 0 },
+      // the Database tab's default VIEW: these scoring strengths override the Scoring panel's until
+      // you untick it (Gabriel 2026-12-16: meaningless variation and ink on page at 2)
+      view: { meaninglessVariationStrength: 2, onPageStrength: 2 } as Record<string, number>,
       show: 100, // rows shown in the Database tab's ranking at once
       // a scoring setup the bundle was not scored under: score the built-ins, your systems and this
       // many of the best under Default in the background ("Score all" does the rest)
@@ -776,6 +827,9 @@ export const config = {
       orderFill: 0.9, // carried order: the levels span this fraction of the half-extent
       angleMargin: 0.05, // carried values on an angle (interval): keep this fraction of the range off the wrap
       templates: [1, 2], // generic random figures (seeds) the solver starts from; first that fits wins
+      // the cheap screen in canonicalize is not yet exact: a screened drawing counts as inside the
+      // figure space while no coordinate is below −screenSpaceTol (page units)
+      screenSpaceTol: 1,
       keep: 400, // distinct systems stored per run (the best on the reference dataset)
       secondsPerSpec: 0.11, // measured cost of one spec on one core (for the time estimate shown)
       // Which readings may carry values REVERSED (a bigger value → a smaller reading): 'none' (Gabriel

@@ -299,17 +299,26 @@ export function auditDegenerates(data: DataSet): { name: string; figure: Figure 
   ];
 }
 
-/** The PRE-THRESHOLD objective (before 2026-12-13/15): the graded visibility gate
- *  (salience.sharpness = 1) and the graded per-segment ink gate (inkScope 'item',
- *  inkSharpness 1). Pin files that certify OTHER machinery run on it —
- *  that they still reproduce their pins bit for bit is the thresholds' off-switch. */
+/** The PRE-THRESHOLD objective (before 2026-12-13/15/16): the graded visibility gate
+ *  (salience.sharpness = 1), the graded per-segment ink gate (inkScope 'item', inkSharpness 1)
+ *  and no item-visibility factor (salience.occlusion off). Pin files that certify OTHER machinery
+ *  run on it — that they still reproduce their pins bit for bit is the thresholds' off-switch. */
 export function gradedObjective(c: Config = config): Config {
   return {
     ...c,
-    salience: { ...c.salience, sharpness: 1 },
+    salience: { ...c.salience, sharpness: 1, occlusion: { ...c.salience.occlusion, on: false } },
     bonuses: {
       ...c.bonuses,
       coincidence: { ...c.bonuses.coincidence, inkScope: 'item', inkSharpness: 1 },
     },
   };
 }
+
+/** cfg with item visibility (salience.occlusion, core/occlusion.ts) switched off: for tests whose
+ *  subject is another part of the score (angle math, spread gate, pinned pre-2026-12-16 values)
+ *  on fixtures whose marks share ink — fans, dials, pick-up sticks, shrunken figures. With it off
+ *  the score is the pre-2026-12-16 objective bit for bit. */
+export const noOcclusion = (cfg: Config = config): Config => ({
+  ...cfg,
+  salience: { ...cfg.salience, occlusion: { ...cfg.salience.occlusion, on: false } },
+});

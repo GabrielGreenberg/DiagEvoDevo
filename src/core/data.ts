@@ -33,6 +33,24 @@ export function seedToDataSet(seed: number, cfg = config): DataSet {
   const values = new Float64Array(N_ITEMS);
   const logMin = Math.log(min);
   const logMax = Math.log(max);
+  if (distribution === 'spaced') {
+    // WELL SPACED: random values in [min, max] no two closer than minGap·(max − min). Draw N
+    // uniforms in the range left after reserving the gaps, sort, add i gaps (uniform over all such
+    // sets), then deal them to the labels in a random order (Fisher–Yates)
+    const g = cfg.dataInit.minGap * (max - min);
+    const room = max - min - (N_ITEMS - 1) * g;
+    if (!(room >= 0)) throw new Error('dataInit.minGap too large for twelve values');
+    const u = Array.from({ length: N_ITEMS }, () => uniform(rng, 0, room)).sort((a, b) => a - b);
+    for (let i = 0; i < N_ITEMS; i++) values[i] = min + u[i]! + i * g;
+    for (let i = N_ITEMS - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const t = values[i]!;
+      values[i] = values[j]!;
+      values[j] = t;
+    }
+    const labels = Array.from({ length: N_ITEMS }, (_, i) => labelFor(i));
+    return { labels, values, seed };
+  }
   for (let i = 0; i < N_ITEMS; i++) {
     values[i] =
       distribution === 'logUniform'

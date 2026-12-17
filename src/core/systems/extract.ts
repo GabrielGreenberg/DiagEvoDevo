@@ -22,6 +22,7 @@ import { frameFromConfig, pageFromConfig } from '../frame';
 import { carriers, type Carrier } from '../measurements/registry';
 import type { RungName } from '../fidelity/rungs';
 import { scoreExact, sharpnessOf, type Breakdown, type CarrierScore } from '../score';
+import { occlusionOf } from '../occlusion';
 import { orderVector } from '../data';
 import type { ConstantReading, Correspondence, ReadingScale, RelationKey } from './system';
 import { sigmaEqFor } from '../bonuses/coincidence';
@@ -151,8 +152,17 @@ function groupIdentities(
 
 /** The visibility-gate sharpness roles are read at (config systems.readSharpness; default 1). */
 export const readSharpness = (cfg: Config): number => cfg.systems.readSharpness ?? 1;
-/** cfg with the score's gate set to the reading sharpness. */
-export const readCfg = (cfg: Config): Config => ({ ...cfg, salience: { ...cfg.salience, sharpness: readSharpness(cfg) } });
+/** cfg the roles are read on: the score's gate set to the reading sharpness, and no item
+ *  visibility (salience.occlusion, core/occlusion.ts). The reader asks WHAT each reading says;
+ *  whether the reader can find every item is the score's business. Reading roles through it made a
+ *  partly hidden system (swapped bars whose small values overlap) read as some other system, or
+ *  none, so it vanished from the database instead of ranking low. */
+export const readCfg = (cfg: Config): Config => ({
+  ...cfg,
+  salience: { ...cfg.salience, sharpness: readSharpness(cfg), occlusion: { ...occlusionOf(cfg), on: false } },
+});
+/** Does the score's own breakdown already read like readCfg? */
+const readsAsScored = (cfg: Config): boolean => readSharpness(cfg) === sharpnessOf(cfg) && !occlusionOf(cfg).on;
 
 export function extractParts(figure: Figure, data: DataSet, cfg: Config): ExtractedParts {
   const t = cfg.systems;
@@ -161,7 +171,8 @@ export function extractParts(figure: Figure, data: DataSet, cfg: Config): Extrac
   // pass/fail one: carryQ / quietSalience are calibrated there, and a saturated gate lets readings
   // that agree with the data only by accident on this one dataset (a fan's horizontal run, a bar's
   // midpoint distance) cross carryQ and enter the system as false correspondences.
-  const read = readSharpness(cfg) === sharpnessOf(cfg) ? breakdown : scoreExact(figure, data, readCfg(cfg));
+  // Nor through item visibility (readCfg).
+  const read = readsAsScored(cfg) ? breakdown : scoreExact(figure, data, readCfg(cfg));
   const all = carriers(cfg);
   const byId = new Map(all.map((c) => [c.id, c]));
   const frame = frameFromConfig(cfg);

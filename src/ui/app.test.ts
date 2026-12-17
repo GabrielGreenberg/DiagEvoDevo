@@ -19,7 +19,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { startApp } from './app';
 import { config, type Config } from '../config';
-import type { DatabaseBundle } from '../core/systems/database';
+import { bundleSystems, bundleTwins, databaseCfg, drawsInFigureSpace, type DatabaseBundle } from '../core/systems/database';
 import bundledDb from '../core/systems/database.json';
 import { loadUserSystems } from '../persistence/systems';
 import { seedToDataSet } from '../core/data';
@@ -1414,8 +1414,10 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     (mine.querySelector('.galremove') as HTMLButtonElement).click();
     expect(root.querySelectorAll('.galcard').length).toBe(repoCards);
     expect(JSON.parse(localStorage.getItem('diagram-evolver:gallery')!)).toHaveLength(0);
-    // re-judged under another setup: the fan holds under Default and fails under Neutral (and,
-    // since the visibility threshold, the spread bars fail under Default and hold under Neutral)
+    // re-judged under another setup: the spread bars fail under Default and hold under Neutral
+    // (since the visibility threshold). The fan used to fail under Neutral too; since item
+    // visibility (2026-12-16) its sheaf — every segment converging on one point — hides too much
+    // of itself, and bars beat it under both.
     const fails = (): string[] => [...root.querySelectorAll<HTMLElement>('.galcard.galbad')].map((c) => c.dataset.id!).sort();
     const fan = REPO_GALLERY.find((e) => e.name.startsWith('Fan'))!.id;
     const before = fails();
@@ -1424,7 +1426,7 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     q<HTMLButtonElement>(root, '[data-preset="neutral"]').click();
     tabBtn(root, 'gallery').click();
     expect(root.querySelectorAll('.galcard').length).toBe(repoCards);
-    expect(fails()).toContain(fan);
+    expect(fails()).not.toContain(fan);
     expect(fails()).not.toEqual(before);
     root.remove();
   });
@@ -1698,7 +1700,21 @@ const dbOpen = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-ta
 const dbInfo = (root: HTMLElement): string => q<HTMLElement>(root, '#databasetab .sysrankinfo').textContent!;
 const dbNames = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(3)')].map((t) => t.textContent!);
 const dbMeans = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(4)')].map((t) => t.textContent!);
-const dbTotal = (): number => BUILTIN_SYSTEMS.length + (bundledDb as unknown as DatabaseBundle).systems.length;
+/** Built-ins the Database tab ranks as their own rows: those drawing inside the figure space (no
+ *  negative coordinates) that are not a bundle system already (bundleTwins: ranked as that row). */
+const dbBuiltins = (): number => {
+  const cfg = databaseCfg(config);
+  const b = bundledDb as unknown as DatabaseBundle;
+  const twins = dbTwins();
+  return BUILTIN_SYSTEMS.filter((s) => !twins.has(s.id) && drawsInFigureSpace(s, b.seeds, cfg)).length;
+};
+/** Built-in id → the bundle system it is: that row is a built-in too (always scored). */
+const dbTwins = (): Map<string, string> => {
+  const cfg = databaseCfg(config);
+  const b = bundledDb as unknown as DatabaseBundle;
+  return bundleTwins(BUILTIN_SYSTEMS, b, bundleSystems(b, cfg), cfg);
+};
+const dbTotal = (): number => dbBuiltins() + (bundledDb as unknown as DatabaseBundle).systems.length;
 const dbFull = (n: number): RegExp => new RegExp(`^${n.toLocaleString()} of ${n.toLocaleString()} systems scored on all ${config.systems.database.datasets} datasets`);
 const dbSetNum = (root: HTMLElement, id: string, x: number): void => {
   const input = q<HTMLInputElement>(root, `#scoringpanel .scnum[data-opt="${id}"]`);
@@ -1723,7 +1739,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     expect(dbInfo(root)).toMatch(dbFull(dbTotal()));
     expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(true);
     expect(dbNames(root).length).toBe(config.systems.database.show);
-    expect(q<HTMLElement>(root, '.dbbars').textContent).toMatch(/^Bar chart ranks #\d+ of /);
+    expect(q<HTMLElement>(root, '.dbbars').textContent).toMatch(/^Bar chart is in bin \d+ of /);
     expect(q<HTMLElement>(root, '#databasetab .sidepane').contains(q<HTMLElement>(root, '#scoringpanel'))).toBe(true);
     // the means are sorted best first
     const m = dbMeans(root).map(Number);
@@ -1768,7 +1784,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     const pop = q<HTMLElement>(root, '#databasetab .dbpop');
     expect(pop.hidden).toBe(true);
     const rows = [...root.querySelectorAll<HTMLTableRowElement>('.dbtable tbody tr')];
-    const row = rows.find((r) => r.dataset.id!.startsWith('enum-'))!;
+    const row = rows.find((r) => r.dataset.id!.startsWith('enum-') && !r.querySelector('.systag'))!; // not a built-in's twin (named and tagged as the built-in)
     row.querySelector<HTMLCanvasElement>('canvas.dbthumb')!.click();
     expect(pop.hidden).toBe(false);
     // titled by the system, with its defining readings under it
@@ -1820,8 +1836,8 @@ describe('app: the Database tab (every complete system, ranked)', () => {
       dbOpen(root);
       await dbReady(root);
       dbSetNum(root, 'bestDominance', 4); // a number, not a switch: not in the bundle
-      const want = new RegExp(`^${(BUILTIN_SYSTEMS.length + 2).toLocaleString()} of ${dbTotal().toLocaleString()} systems scored on all`);
-      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(`${want.source}.* under this scoring setup\\. The database holds ${((bundledDb as unknown as { scores: { tables: unknown[] } }).scores.tables.length + 1)} scoring setups`)), { timeout: 60000, interval: 100 });
+      const want = new RegExp(`^${(dbBuiltins() + dbTwins().size + 2).toLocaleString()} of ${dbTotal().toLocaleString()} systems scored on all`);
+      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(`${want.source}.* under this scoring setup\\. The database holds ${((bundledDb as unknown as { scores: { tables: unknown[] } }).scores.tables.length + 1)} scoring setups`)), { timeout: 400_000, interval: 200 });
       expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(false);
       root.remove();
       const again = mount();
@@ -1832,7 +1848,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     } finally {
       config.systems.database.fillTop = keep;
     }
-  }, 120000);
+  }, 480_000); // 100 datasets per system: the background fill takes minutes here
 });
 
 describe('app: weight sets (save, select globally, rank under each)', () => {

@@ -22,7 +22,7 @@ import { fIntCircExact, cohCeil } from './fidelity/ladder';
 import { ScaleType } from './scale';
 import { carriers, carrierFor } from './measurements/registry';
 import { meanN, wvarianceN } from './statsN';
-import { wellSeparatedData, dialChart, valueSpiral, pageGoldenBarChart } from './fixtures';
+import { wellSeparatedData, dialChart, valueSpiral, pageGoldenBarChart, noOcclusion } from './fixtures';
 import { mulberry32, uniform } from './rng';
 
 const data = wellSeparatedData();
@@ -47,7 +47,8 @@ describe('dial: a perfect gauge earns the full sales ladder through its ANGLE ca
   // int = 0.99141117401410217, ratio = 0.99999999367890102, salience = 0.64437422540310385.
   const SPAN = 1.4;
   const gauge = (): Figure => dialChart(data, { span: SPAN });
-  const b = scoreExact(gauge(), data);
+  // angle math under test: the gauge's needles share a hub (item visibility off — fixtures.ts)
+  const b = scoreExact(gauge(), data, noOcclusion());
   const tilt = salesRow(b, TILT);
 
   it('sales is scored against the tilt carrier at all three rungs (the lattice edge is live)', () => {
@@ -77,7 +78,7 @@ describe('dial: a perfect gauge earns the full sales ladder through its ANGLE ca
     // The census reduction made this a DESIGN consequence, not a defect: axes identify θ with
     // θ+π, so a gauge sweeping past π/2 in bearing is ambiguous ink. Measured (probe §5):
     // ord = 0.1818, int = 0.8434, ratio = 0.4981, q = 0.4627 — far below the no-wrap gauge.
-    const wrapped = salesRow(scoreExact(dialChart(data), data), TILT);
+    const wrapped = salesRow(scoreExact(dialChart(data), data, noOcclusion()), TILT);
     // RE-DERIVED 2026-12-13 (visibility threshold): the gate no longer docks the needle for
     // spread, so q rose to 0.562; the ordering failure (ord < 0.3) is what degrades it.
     expect(rung(wrapped, 'ord')).toBeLessThan(0.3);
@@ -112,7 +113,7 @@ describe('dial: a perfect gauge earns the full sales ladder through its ANGLE ca
   });
 
   it('MIRRORED dial (−k) scores identically on every rung (a reversed gauge is legible)', () => {
-    const m = salesRow(scoreExact(dialChart(data, { k: -SPAN / vmax }), data), TILT);
+    const m = salesRow(scoreExact(dialChart(data, { k: -SPAN / vmax }), data, noOcclusion()), TILT);
     for (const name of ['ord', 'int', 'ratio'] as const) {
       expect(rung(m, name), name).toBeCloseTo(rung(tilt, name), 6);
     }

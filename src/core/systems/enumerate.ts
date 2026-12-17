@@ -27,13 +27,14 @@
 
 import { N_PARAMS, type Config } from '../../config';
 import { seedToDataSet, type DataSet } from '../data';
-import type { Figure } from '../figure';
+import { inFigureSpace, type Figure } from '../figure';
 import { frameFromConfig, pageFromConfig } from '../frame';
 import { carriers, type Carrier } from '../measurements/registry';
 import { randomFigure } from '../recipes';
 import { constantSpread, extractParts } from './extract';
 import { idealize } from './idealize';
 import { systemKey, systemLabel, type SystemDefinition } from './define';
+import { plainName } from './names';
 import type { ConstantReading, Correspondence } from './system';
 
 export type Role = 'still' | 'order' | 'values' | 'values-reversed';
@@ -262,13 +263,16 @@ function* product(options: readonly number[][]): Generator<number[]> {
  * within the agreement tolerance. Of those, the score on `data` picks the best.
  * Only if none holds may the order readings start at other standard levels too (two readings that
  * both start at 0 can clash: right x at 0 forces left x ≤ 0), and only then are the generic
- * templates tried. Null if nothing holds.
+ * templates tried. A drawing that holds exactly but leaves the figure space (config figureSpace:
+ * no negative coordinates) does not count; `why.outOfSpace` records that one did. Null if nothing
+ * holds.
  */
 export function canonicalize(
   spec: Spec,
   data: DataSet,
   cfg: Config,
   figure: Figure,
+  why: { outOfSpace?: boolean } = {},
 ): { result: SpecResult; parts: ReturnType<typeof extractParts> } | null {
   const byId = new Map(carriers(cfg).map((c) => [c.id, c]));
   const levelsOf = (role: Role) => spec.readings.flatMap((id, i) => (spec.roles[i] === role ? [standardLevels(byId.get(id)!, cfg)] : []));
@@ -288,6 +292,9 @@ export function canonicalize(
       for (const st of starts) {
         const res = idealize(parts, data, cfg, st.fig, { freeze: false, exact: false });
         if (hardWorst(res) > S.polishFrom) continue;
+        // a screen that lands clearly outside the figure space would be banned once polished: try
+        // the next start (the reflected one) instead
+        if (!inFigureSpace(res.figure, { ...cfg, figureSpace: { ...cfg.figureSpace, tol: cfg.systems.enumerate.screenSpaceTol } })) continue;
         near.push({ spec: s, fig: res.figure, seed: st.seed, total: extractParts(res.figure, data, cfg).breakdown.total });
         break;
       }
@@ -297,11 +304,21 @@ export function canonicalize(
       const res = idealize(specParts(c.spec, data, cfg), data, cfg, c.fig, { freeze: false });
       const worst = hardWorst(res);
       if (worst > S.exactTol) continue; // expressive adequacy: exactly, not within σ_eq
+      if (!inFigureSpace(res.figure, cfg)) {
+        why.outOfSpace = true; // exact, but with negative coordinates: banned
+        continue;
+      }
       return { result: { spec: c.spec, feasible: true, worst, figure: res.figure, template: c.seed }, parts: extractParts(res.figure, data, cfg) };
     }
     return null;
   };
+  // the spec's own free drawing, and — when the figure space bans negative coordinates and that
+  // drawing has some — its reflection into the allowed quadrant (every coordinate made |·|). The
+  // solver finishes near where it starts, so a free drawing that fell left of the axis (bars from
+  // −order to 0) would otherwise only ever reach the banned mirror image, and the system would be
+  // drawn at some other start level (the flopped bar chart drawn from 45, 2026-12-16).
   const own = [{ fig: figure, seed: -1 }];
+  if (cfg.figureSpace?.nonNegative && !inFigureSpace(figure, cfg)) own.push({ fig: figure.map(Math.abs), seed: -1 });
   const generic = cfg.systems.enumerate.templates.map((t) => ({ fig: randomFigure(t, cfg), seed: t }));
   return attempt(own, atAxis) ?? attempt(own, startOptions) ?? attempt(generic, atAxis) ?? attempt(generic, startOptions);
 }
@@ -346,13 +363,24 @@ export interface FoundSystem {
   loose?: number;
 }
 
+/** Do the drawing's order readings start on the axis (every canonical order start at 0)? The
+ *  canonical convention (canonicalize): order starts on the axis wherever it can. */
+const startsOnAxis = (spec: Spec | undefined): boolean => (spec?.canonical?.start ?? []).every((v) => v === 0);
+
 /** Whether found system `a` should represent its key over `b`: a drawing that holds every constant
- *  exactly beats one that does not (expressive adequacy first), then the higher score. */
-export function betterRepresentative(a: Pick<FoundSystem, 'loose' | 'total'>, b: Pick<FoundSystem, 'loose' | 'total'>, cfg: Config): boolean {
+ *  exactly beats one that does not (expressive adequacy first); then one whose order starts on the
+ *  axis beats one that starts elsewhere — the convention canonicalize keeps within a spec, kept
+ *  across the specs of one system too (two specs of the flopped bar chart: one draws its order
+ *  lengths from the axis, one from 45, and the longer bars scored higher, 2026-12-16); then the
+ *  higher score. */
+export function betterRepresentative(a: Pick<FoundSystem, 'loose' | 'total'> & { spec?: Spec }, b: Pick<FoundSystem, 'loose' | 'total'> & { spec?: Spec }, cfg: Config): boolean {
   const tol = cfg.systems.solver.exactTol;
   const ea = (a.loose ?? Infinity) <= tol;
   const eb = (b.loose ?? Infinity) <= tol;
-  return ea !== eb ? ea : a.total > b.total;
+  if (ea !== eb) return ea;
+  const aa = startsOnAxis(a.spec);
+  const ab = startsOnAxis(b.spec);
+  return aa !== ab ? aa : a.total > b.total;
 }
 
 export interface EnumerationReport {
@@ -366,6 +394,9 @@ export interface EnumerationReport {
   feasible: number;
   /** Drawable specs with no canonical drawing (no standard levels hold): left out. */
   uncanonical: number;
+  /** Of those, specs that had an exact drawing only outside the figure space (config figureSpace:
+   *  negative coordinates). Absent in reports from before 2026-12-16. */
+  outOfSpace?: number;
   systems: FoundSystem[];
 }
 
@@ -387,6 +418,7 @@ export function* enumerateSteps(
   let done = 0;
   let feasible = 0;
   let uncanonical = 0;
+  let outOfSpace = 0;
   for (const spec of specs(plan)) {
     if (++i % of !== shard) continue;
     if (done >= total) break;
@@ -394,8 +426,12 @@ export function* enumerateSteps(
     done++;
     if (r.feasible) {
       feasible++;
-      const c = canonicalize(spec, data, cfg, r.figure);
-      if (!c) uncanonical++;
+      const why: { outOfSpace?: boolean } = {};
+      const c = canonicalize(spec, data, cfg, r.figure, why);
+      if (!c) {
+        uncanonical++;
+        if (why.outOfSpace) outOfSpace++;
+      }
       else {
         const { spec: cs, figure, template } = c.result;
         const ex = c.parts;
@@ -406,7 +442,7 @@ export function* enumerateSteps(
         if (!prev) found.set(key, { key, label: systemLabel(ex, cfg), spec: cs, template, figure: Array.from(figure), total: t, specs: 1, loose });
         else {
           prev.specs++;
-          if (betterRepresentative({ loose, total: t }, prev, cfg))
+          if (betterRepresentative({ loose, total: t, spec: cs }, prev, cfg))
             Object.assign(prev, { spec: cs, template, figure: Array.from(figure), total: t, label: systemLabel(ex, cfg), loose });
         }
       }
@@ -420,6 +456,7 @@ export function* enumerateSteps(
     specsTried: done,
     feasible,
     uncanonical,
+    outOfSpace,
     systems: [...found.values()].sort((a, b) => b.total - a.total),
   };
 }
@@ -449,6 +486,7 @@ export function mergeReports(reports: readonly EnumerationReport[], cfg: Config)
     specsTried: reports.reduce((a, r) => a + r.specsTried, 0),
     feasible: reports.reduce((a, r) => a + r.feasible, 0),
     uncanonical: reports.reduce((a, r) => a + (r.uncanonical ?? 0), 0),
+    outOfSpace: reports.reduce((a, r) => a + (r.outOfSpace ?? 0), 0),
     systems: [...found.values()].sort((a, b) => b.total - a.total),
   };
 }
@@ -469,7 +507,8 @@ export function foundDefinition(f: FoundSystem, rep: Pick<EnumerationReport, 'da
     // a canonical drawing is part of what the system IS, so its levels are part of the id (cells
     // scored from an earlier, free drawing of the same key can never be mistaken for it)
     id: `enum-${hashKey(f.spec.canonical ? `${f.key}|${[...f.spec.canonical.still, ...f.spec.canonical.start].map((v) => v.toFixed(4)).join(',')}` : f.key)}`,
-    name: f.label,
+    // a plain name for the picture (names.ts), the data's carriers after it
+    name: plainName(Float64Array.from(f.figure), data),
     note: `Found by enumeration: ${specWords(f.spec, cfg)}.`,
     figure: f.figure.slice(),
     dataSeed: rep.dataSeed,

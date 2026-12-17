@@ -13,10 +13,11 @@
 import { describe, it, expect } from 'vitest';
 import { config, type Config } from '../../config';
 import { seedToDataSet } from '../data';
+import { inFigureSpace } from '../figure';
 import { allCarriers, carriers } from '../measurements/registry';
 import { SCORING_PRESETS, applyScoringValues } from '../../scoringOptions';
 import { BUILTIN_SYSTEMS } from './builtins';
-import { bundleSystems, databaseCfg, databaseSeeds, isDatabaseBundle, onDatabaseReadings, structuralSetups, type DatabaseBundle } from './database';
+import { bundleSystems, bundleTwins, databaseCfg, familyCfg, familyOf, databaseSeeds, isDatabaseBundle, onDatabaseReadings, structuralSetups, type DatabaseBundle } from './database';
 import { enumerationPlan } from './enumerate';
 import { linearWeights, missing, rawTermsFor, recombine, structuralSignature } from './scoreDb';
 import { unpack } from '../../persistence/scoreDb';
@@ -43,6 +44,26 @@ describe('database: readings', () => {
     expect(sigs).toContain(structuralSignature(databaseCfg(applyScoringValues(config, v))));
   });
 
+  it('each data family is its own setup (the same seed is another dataset); well-spaced data keep their gap', () => {
+    const fams = new Set(setups.map((c) => familyOf(c)));
+    expect([...fams].sort()).toEqual([...config.systems.database.families].sort());
+    expect(structuralSignature(familyCfg(cfg, 'spaced'))).not.toBe(structuralSignature(familyCfg(cfg, 'logUniform')));
+    const sp = familyCfg(config, 'spaced');
+    for (let seed = 1; seed <= 50; seed++) {
+      const v = Array.from(seedToDataSet(seed, sp).values).sort((a, b) => a - b);
+      expect(v[0]!).toBeGreaterThanOrEqual(config.dataInit.min);
+      expect(v[11]!).toBeLessThanOrEqual(config.dataInit.max);
+      for (let i = 1; i < 12; i++) expect(v[i]! - v[i - 1]!).toBeGreaterThanOrEqual(config.dataInit.minGap * (config.dataInit.max - config.dataInit.min) - 1e-9);
+    }
+    // the default family is today's data, unchanged
+    expect(Array.from(seedToDataSet(3, familyCfg(config, 'logUniform')).values)).toEqual(Array.from(seedToDataSet(3, config).values));
+  });
+
+  it('item visibility is a switch: both settings are stored setups', () => {
+    const on = setups.filter((c) => c.salience.occlusion.on).length;
+    expect(on).toBe(setups.length / 2);
+  });
+
   it('the database knobs do not change what a score means', () => {
     const tweaked = { ...config, systems: { ...config.systems, database: { ...config.systems.database, datasets: 3, fillTop: 1, show: 5 } } };
     expect(structuralSignature(tweaked)).toBe(structuralSignature(config));
@@ -62,10 +83,52 @@ describe('database: the bundle', () => {
     expect(new Set(b.systems.map((s) => s.key)).size).toBe(b.systems.length);
   });
 
+  it('a built-in that is a bundle system is found as its twin (one system, one row): the Bar chart is the canonical vertical bars', () => {
+    const cfg = databaseCfg(config);
+    const b = bundled as unknown as DatabaseBundle;
+    const sys = bundleSystems(b, cfg);
+    const twins = bundleTwins(BUILTIN_SYSTEMS, b, sys, cfg);
+    const bars = sys.find((s) => s.id === twins.get('bars'));
+    expect(bars?.note).toMatch(/length carries values/);
+    expect(bars?.note).toMatch(/carries label order/);
+    // a different system is no twin: mid-anchored bars hold no lower y still
+    expect(twins.has('mid-anchored-bars')).toBe(false);
+    // the twin's canonical drawing starts one order step off the axis; the built-in's on it
+    const d = seedToDataSet(b.enumeration.dataSeed, cfg);
+    expect(bars!.realize(d, cfg)[0]).toBeGreaterThan(1);
+    expect(BUILTIN_SYSTEMS.find((s) => s.id === 'bars')!.realize(d, cfg)[0]).toBeCloseTo(0, 6);
+  });
+
+  it('the flopped bar chart (bars along x from the axis, length = label order, height = values) is in, drawn from the axis', () => {
+    // its near-distance reading is blind to sign: the solver used to land some datasets' bars at
+    // y = −value (banned), and the representative started its order lengths at 45 (2026-12-16)
+    const key = 'order+frame.hi.projPar,order+page.displacement.magnitude,sales+frame.hi.projPerp,sales+frame.lo.magnitude|frame.lo.projPar,page.displacement.angle';
+    const k = b.systems.findIndex((s) => s.key === key);
+    expect(k).toBeGreaterThanOrEqual(0);
+    expect(b.systems[k]!.spec.canonical?.start.every((v) => v === 0)).toBe(true);
+    const cfg = databaseCfg(config);
+    const sys = bundleSystems(b, cfg)[k]!;
+    for (const seed of b.seeds) {
+      const f = sys.realize(seedToDataSet(seed, cfg), cfg);
+      expect(inFigureSpace(f, cfg)).toBe(true);
+      expect(Math.abs(Math.min(f[0]!, f[2]!))).toBeLessThan(cfg.figureSpace.tol); // the first bar starts on the axis (held still to solver.exactTol)
+    }
+  });
+
   it('every system has every dataset under every structural setup (nothing left to score)', () => {
     const db = unpack(b.scores);
-    const sys = [...BUILTIN_SYSTEMS, ...bundleSystems(b, cfg)];
-    for (const s of setups) expect(missing(db, s, sys, b.seeds)).toHaveLength(0);
+    // a built-in whose drawing leaves the figure space (config figureSpace: no negative
+    // coordinates) is banned: it has NO scores at all, never a partial set
+    const allowed = (s: (typeof BUILTIN_SYSTEMS)[number]): boolean => b.seeds.every((seed) => inFigureSpace(s.realize(seedToDataSet(seed, cfg), cfg), cfg));
+    const banned = BUILTIN_SYSTEMS.filter((s) => !allowed(s));
+    expect(banned.map((s) => s.id)).toContain('mirrored-bars'); // the bars hanging below the axis
+    const sys = [...BUILTIN_SYSTEMS.filter(allowed), ...bundleSystems(b, cfg)];
+    for (const s of setups) {
+      expect(missing(db, s, sys, b.seeds)).toHaveLength(0);
+      for (const x of banned) expect(db.setups[structuralSignature(s)]!.entries[x.id], x.id).toBeUndefined();
+    }
+    // and every bundled system's reference drawing is in the figure space
+    for (const x of b.systems) expect(inFigureSpace(x.figure, cfg), x.label).toBe(true);
   }, 60_000);
 
   it('stored cells recombine to the score of the system drawn afresh', () => {
@@ -73,16 +136,16 @@ describe('database: the bundle', () => {
     const sys = bundleSystems(b, cfg);
     const picks = [sys[0]!, sys[Math.floor(sys.length / 2)]!, sys[sys.length - 1]!, BUILTIN_SYSTEMS[0]!];
     for (const s of picks)
-      for (const seed of b.seeds.slice(0, 2)) {
-        const d = seedToDataSet(seed, cfg);
-        const fig = s.realize(d, cfg);
+      for (const seed of b.seeds.slice(0, 2))
         for (const c of setups) {
+          // each setup's own data family: the same seed is another dataset there
+          const d = seedToDataSet(seed, c);
+          const fig = s.realize(d, c);
           const fresh = recombine(rawTermsFor(fig, d, c), linearWeights(c));
           const stored = recombine(db.setups[structuralSignature(c)]!.entries[s.id]![seed]!, linearWeights(c));
           expect(Math.abs(stored - fresh)).toBeLessThan(1e-4 * Math.max(1, Math.abs(fresh)));
         }
-      }
-  }, 120_000);
+  }, 300_000);
 
   it('the swapped bar chart stands upright ON the axis: its tilt reads still, its rule holds lower y exactly', () => {
     // 2026-12-13: with tilt's flicker at verticality gone, the swapped bar chart (x = values,
@@ -95,8 +158,8 @@ describe('database: the bundle', () => {
     for (const seed of b.seeds.slice(0, 3)) {
       const f = def.realize(seedToDataSet(seed, cfg), cfg);
       for (let i = 0; i < 12; i++) {
-        expect(Math.abs(Math.min(f[4 * i + 1]!, f[4 * i + 3]!))).toBeLessThan(1e-6); // on the axis
-        expect(Math.abs(f[4 * i + 2]! - f[4 * i]!)).toBeLessThan(1e-6); // upright
+        expect(Math.abs(Math.min(f[4 * i + 1]!, f[4 * i + 3]!))).toBeLessThan(1e-4); // on the axis (held still to solver.exactTol)
+        expect(Math.abs(f[4 * i + 2]! - f[4 * i]!)).toBeLessThan(1e-5); // upright (the solver holds tilt to exactTol, not to float precision)
       }
     }
     // most systems hold every constant exactly; the rest have no rule that does

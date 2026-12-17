@@ -10,6 +10,92 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 17: 100 datasets, two data families, visibility switch, rank bins, plain names (2026-12-16)
+User: visibility "as something we can turn off and on"; "a choice of datasets" (today's and
+well-spaced: "pick a minimum difference … so they can be randomly chosen" and the flopped chart
+is not penalized); penalties (meaningless variation, ink on page) at 2 as "the default view for
+the score sheet"; "increase the dataset to 100"; "bin the results using statistical reasoning …
+then rank by bin"; α adjustable in the viewer, no margin; "intuitive names" for the systems.
+- Scoring option itemVisibility (core toggle, salience.occlusion.on): a structural switch, so the
+  bundle stores both settings.
+- Data families: dataInit.distribution 'spaced' = uniform values no two closer than
+  dataInit.minGap (0.05) of the range (≥ 4 page units drawn: the flopped chart's V = 1 on 30/30).
+  config systems.database.families ['logUniform', 'spaced']; database.familyCfg/familyOf; a family
+  is part of the setup signature (dataInit is), structuralSetups crosses switches × families (48
+  setups); scoreSystemsSteps draws once per (family, seed). Database tab: "data" chooser.
+- View: systems.database.view = { meaninglessVariationStrength: 2, onPageStrength: 2 }, applied by
+  the Database tab while "penalties at 2" is ticked (default); the Evolve page is unchanged.
+- Bins (core/systems/bins.ts, core/stats.ts): leader binning — bin 1 = best mean + every system not
+  shown worse by a one-sided paired t-test (H0: leader − X ≤ margin = 0), Holm-corrected at α
+  (systems.database.bins, 0.05); repeat on the rest. RankRow.bin; the tab's first column is the bin,
+  the Default column the bin under Default; α on a log slider 0.001–0.2 (re-bins instantly).
+- Names (core/systems/names.ts): read off the reference drawing's geometry (parallel or not, along/
+  across tracks of start, end, length, position vs values/order): "vertical bars", "raised …",
+  "hanging …", "horizontal flopped bars", "staircase bars", "dot plot", "spokes", "fan",
+  "leaning sticks on a baseline (angle = value)", …; foundDefinition names bundle systems so.
+- Storage: bundle scores in a column form (persistence/scoreDb packColumns, version 2): each term of
+  each setup table is a column over (system × seed), identical columns stored once, float32 base64
+  (the 10-dataset bundle: 4.6 MB → 0.44 MB; 96 columns → 17 distinct).
+- datasets 10 → 100.
+
+### ✅ WORKBENCH step 16: the flopped bar chart; one row per system (2026-12-16)
+User: "I'm still not seeing the flopped version--- bar lengths (along the X axis)= ordinal rank, bar
+starting height (along the Y axis) = value", and "a bunch of reduplications, e.g. of a bar graph,
+where one starts at X=0, one starts at x=1".
+- The flopped chart (left x still at 0, length = label order, height = values read as near
+  distance / upper y) was in the step-15 bundle but drawn with its order lengths from 45 (bars
+  52.5…135, off the page). Three causes, each fixed where it arises:
+  1. canonicalize: the spec's own free drawing fell left of the axis, so the at-axis exact drawing
+     was its banned mirror. Now its reflection (|·|) is tried as a start too, and a screen that lands
+     outside the figure space (by more than systems.enumerate.screenSpaceTol = 1) tries the next
+     start instead of being polished and banned.
+  2. betterRepresentative: among exact drawings of one system key, order starting on the axis now
+     beats a higher score elsewhere (the start-45 spec had scored higher).
+  3. idealize construct: near distance is blind to sign, so on 2 of 10 datasets the per-segment
+     construction landed the bars at y = −value (system banned). A segment that holds but leaves the
+     figure space is no longer accepted while another start remains; it stays the fallback. Drawings
+     already inside are unchanged bit for bit. define.realizeInSpace also re-solves from the
+     reflected drawing when a solver drawing leaves the space.
+  Result: outOfSpace specs 535 → 35; bundle 471 systems (was 440); the flopped chart ranks #304 of
+  480 under Default (0.895). Against db bars (1.850): agreement bonus 0.05 vs 1.15, sales 0.52 vs
+  0.81, order 0.49 vs 0.87, item visibility V = 0.66 (bars at nearly equal heights cover each other).
+- Duplicates: the built-in Bar chart, Dot plot and Spokes ARE bundle systems (same system key read
+  off their drawing of the reference dataset); the built-in recipe draws the first bar on the axis,
+  the canonical drawing one order step off it. database.bundleTwins finds them; the Database tab
+  ranks each once, under the canonical drawing, named and tagged as the built-in ("Bar chart ranks
+  #…" points at it).
+- Tests: the enumeration shard test now takes ≈ 240 s alone (timeout 420 s); bundle tests check
+  "on the axis" to the solver's exact tolerance rather than to 1e-6.
+
+### ✅ WORKBENCH step 15: no negative coordinates; a reader must find each item (2026-12-16)
+User: "we're getting a lot of noisy variation from allowing negative x/y values … i propose we just
+don't allow negative x,y values", and a collapsed figure (every segment on one horizontal line, the
+short ones inside the long ones) that "should be caught by the threshold".
+- Diagnosis: the threshold judges each READING's spread; a collapsed figure's readings all spread
+  widely, so it passes. Not caused by dropping the rescale: under k = 1 (PR #9 bundle) collapsed
+  systems already sat ≈ 0.20 below bars; before this step the worst (#17, 1.700) sat 0.15 below.
+- Item visibility (core/occlusion.ts, config salience.occlusion, CONCEPT "A reader must find each
+  item"): per item, the exposed fraction e_i of its own ink (cover ½ at one stroke width w = 2,
+  k = 4); found if half exposed OR ≥ 5 units exposed (pass/fail, either-or); every salience × V =
+  mean found. V = 1 to float precision for bars, floating bars, dots, short bars. One Value node over
+  the 48 leaves, differentiated on the canonically oriented figure: exchange-bit-exact (value and
+  gradient). The system READER (extract.readCfg) reads roles with it OFF — reading through it made
+  partly hidden systems vanish from the enumeration instead of ranking low.
+- Figure space (config figureSpace.nonNegative, tol 1e-3; figure.inFigureSpace): enumeration
+  canonical drawings must be non-negative (535 of 1,055 uncanonical specs had exact drawings only
+  with negative coordinates — report field outOfSpace); the database bans any system whose drawing
+  on some dataset goes negative (72 enumerated systems; built-ins mirrored-bars and dial), and the
+  Database tab leaves banned built-ins/library systems out. The score, page and evolver are
+  unchanged. Test data are strictly positive (10–1000).
+- Off-switch: occlusion.on = false is the old objective bit for bit; fixtures.gradedObjective and
+  noOcclusion carry it; pin files and angle/solver tests on fans, dials and pile-ups run with it off.
+- Rebuilt bundle: 440 systems + 9 built-ins, 10 datasets. Default: db vertical bars 1.850, db
+  horizontal bars 1.848, built-in Bar chart #3 1.843; then mid-anchored bars 1.687. Swapped bars
+  fell #5 → #37 (1.551; bunched small values overlap). Collapsed systems now at the very bottom
+  (≤ 0.12). Penalties at 2: db vertical bars #1 in 36/36 variants, the built-in #2 or #3.
+- Known: spokes (quarter-turn fan, small values) V ≈ 0.39 — short spokes lost in the hub; the
+  hopSession contract tests time out at 30 s here, as on main.
+
 ### ✅ WORKBENCH step 14: the agreement bonus stops docking short bars (2026-12-15)
 After step 13, swapped-bar systems led bars by +0.03, entirely through the agreement bonus: its
 per-item ink gate ‖disp‖²/(‖disp‖²+θ_ink²), θ_ink = 5, docked a bar chart's SHORT bars (small

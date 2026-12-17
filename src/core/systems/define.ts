@@ -14,7 +14,7 @@
 import type { Config } from '../../config';
 import { N_PARAMS } from '../../config';
 import type { DataSet } from '../data';
-import type { Figure } from '../figure';
+import { inFigureSpace, type Figure } from '../figure';
 import { extractParts } from './extract';
 import { idealize } from './idealize';
 import type { ConstantReading, Correspondence, RepSystem } from './system';
@@ -114,6 +114,22 @@ export function systemFromDefinition(def: SystemDefinition): RepSystem {
     constants: def.parts.constants,
     free: def.parts.free,
     entailed: def.parts.entailed,
-    realize: (data, cfg) => idealize(def.parts, data, cfg, template).figure,
+    realize: (data, cfg) => realizeInSpace(def.parts, data, cfg, template),
   };
+}
+
+/**
+ * Draw `parts` for `data` by the solver from `template`, inside the figure space where it can be.
+ * The solver finishes near where it starts, and a reading that is blind to sign (a near distance,
+ * a length) lets it land on the mirror side for some data: the flopped bar chart (values → near
+ * distance) drew its bars at y = −value on two datasets and was banned from the database
+ * (2026-12-16). When the figure space bans negative coordinates and the drawing has some, the
+ * solver is run again from that drawing reflected into the allowed quadrant (every coordinate
+ * |·|); the reflected drawing is kept if it lies inside. A drawing already inside is unchanged.
+ */
+export function realizeInSpace(parts: SystemParts, data: DataSet, cfg: Config, template: Figure): Figure {
+  const fig = idealize(parts, data, cfg, template).figure;
+  if (!cfg.figureSpace?.nonNegative || inFigureSpace(fig, cfg)) return fig;
+  const again = idealize(parts, data, cfg, fig.map(Math.abs)).figure;
+  return inFigureSpace(again, cfg) ? again : fig;
 }
