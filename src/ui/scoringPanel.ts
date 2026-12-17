@@ -39,6 +39,9 @@ export interface ScoringPanelState {
   live: ScoringValues;
   /** Every weight set (built-in presets first, then saved / learned). Defaults to the built-ins. */
   sets?: readonly WeightSet[];
+  /** Show the pending marks and hint (default true). Off on tabs that score under the pending
+   *  values at once, where "applies on Reset" would be false. */
+  showPending?: boolean;
 }
 
 export interface ScoringPanelCallbacks {
@@ -103,7 +106,7 @@ export function mountScoringPanel(root: HTMLElement, cb: ScoringPanelCallbacks):
       <h3>Scoring</h3>
       <span class="pendhint" data-sc="pending" hidden>pending — applies on Reset / new seed</span>
     </summary>
-    <div class="rhint muted">the choices built into the score — they apply to the next run</div>
+    <div class="rhint muted">the choices built into the score — <span data-sc="when">they apply to the next run</span></div>
     <div class="rgroup scpresets">
       <span class="rgname muted">preset</span>
       ${presetChips}
@@ -167,7 +170,7 @@ export function mountScoringPanel(root: HTMLElement, cb: ScoringPanelCallbacks):
 }
 
 export function updateScoringPanel(root: HTMLElement, s: ScoringPanelState): void {
-  const pendingIds = new Set(differingActive(s.pending, s.live));
+  const pendingIds = new Set(s.showPending === false ? [] : differingActive(s.pending, s.live));
   for (const o of SCORING_OPTIONS) {
     const row = root.querySelector<HTMLElement>(`[data-row="${o.id}"]`);
     if (!row) continue;
@@ -212,6 +215,8 @@ export function updateScoringPanel(root: HTMLElement, s: ScoringPanelState): voi
   }
   root.querySelector<HTMLElement>('[data-sc="custom"]')!.hidden = preset !== null;
   root.querySelector<HTMLElement>('[data-sc="pending"]')!.hidden = pendingIds.size === 0;
+  root.querySelector<HTMLElement>('[data-sc="when"]')!.textContent =
+    s.showPending === false ? 'changes apply here at once' : 'they apply to the next run';
   const warn = root.querySelector<HTMLElement>('[data-sc="warn"]')!;
   const warnings = scoringWarnings(s.pending);
   warn.hidden = warnings.length === 0;

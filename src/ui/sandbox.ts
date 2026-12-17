@@ -23,6 +23,7 @@ import {
   inkWeightOf,
 } from '../configReaders';
 import type { DataSet } from '../core/data';
+import { mountDataSeedControl } from './dataSeedControl';
 import { N_SEGMENTS, segBase, type Figure } from '../core/figure';
 import { frameFromConfig } from '../core/frame';
 import { RECIPES, getRecipe, randomFigure } from '../core/recipes';
@@ -44,12 +45,11 @@ import { renderScorePanel } from './scorePanel';
 import { compareTerms, summarizeGap, fmtSigned, hitTest, dragHandle, setCoord, type Handle } from './sandboxModel';
 
 export interface SandboxDeps {
-  /** The dataset to score against (the app's current data seed). */
-  getData(): DataSet;
   /** The scoring setup to score under (the pending Scoring-panel values). */
   getCfg(): Config;
-  /** The figure currently shown on the Evolve tab, if any (for "Start from: Evolve figure"). */
-  getEvolveFigure(): Figure | null;
+  /** The figure currently shown on the Evolve tab and the data seed it was made for, if any
+   *  (for "Start from: Evolve figure" — the sandbox switches to that dataset too). */
+  getEvolveFigure(): { figure: Figure; dataSeed: number } | null;
   /** The shared system library ("Add to Systems"). */
   library: SystemLibrary;
   /** The shared counterexample gallery ("Save to gallery"). */
@@ -59,8 +59,9 @@ export interface SandboxDeps {
 export interface SandboxApi {
   /** Re-score and redraw (call when the data or scoring setup may have changed, or on tab show). */
   refresh(): void;
-  /** Replace the figure (pushes an undo step). */
-  setFigure(f: Figure): void;
+  /** Replace the figure (pushes an undo step). With a data seed, the sandbox first switches to
+   *  that dataset, so a figure handed over from another tab is scored on the data it was made for. */
+  setFigure(f: Figure, dataSeed?: number): void;
   /** The current figure (a copy). */
   figure(): Figure;
   /** Show a one-line note under the figure's system (e.g. why the data differs from a claim's). */
@@ -81,6 +82,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
   root.innerHTML = `
     <section class="figpane sbxpane">
       <div class="sbxbar">
+        <span class="sbxdata"></span>
         <label>Start from <select class="sbxstart">${options}</select></label>
         <button class="sbxload" title="Replace the figure with this starting point">Load</button>
         <span class="spacer"></span>
@@ -168,17 +170,24 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
   const relaxBtn = q<HTMLButtonElement>('.sbxrelax');
   const relaxN = q<HTMLInputElement>('.sbxrelaxn');
   const nameIn = q<HTMLInputElement>('.sbxsysname');
+  // the sandbox's OWN dataset (dataSeedControl): changing it re-scores this tab only
+  const dataCtl = mountDataSeedControl(q<HTMLElement>('.sbxdata'), deps.getCfg().seeds.data, () => {
+    stopRelax();
+    dirty = true;
+    renderConstraints();
+    render();
+  });
 
   // coordinate table: 12 rows × 4 inputs, built once; values refreshed when not being edited
   coordBody.innerHTML = Array.from({ length: N_SEGMENTS }, (_, i) => {
-    const label = deps.getData().labels[i] ?? String(i);
+    const label = dataCtl.data().labels[i] ?? String(i);
     const cells = COORD_NAMES.map(
       (_n, k) => `<td><input class="seedinput sbxcoord" type="number" step="any" data-seg="${i}" data-k="${k}"></td>`,
     ).join('');
     return `<tr><td class="dlabel">${label}</td>${cells}</tr>`;
   }).join('');
 
-  let fig: Figure = getRecipe('bars')!.build(deps.getData(), deps.getCfg());
+  let fig: Figure = getRecipe('bars')!.build(dataCtl.data(), deps.getCfg());
   const undo: Figure[] = [];
   const redo: Figure[] = [];
   let view: Viewport = fitView(fig, deps.getCfg());
@@ -222,7 +231,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
 
   function render(): void {
     if (!root.isConnected || root.hidden) return;
-    const data = deps.getData();
+    const data = dataCtl.data();
     const cfg = deps.getCfg();
     renderCanvas(canvas, fig, view, {
       labels: data.labels,
@@ -322,7 +331,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
   // ── controls ────────────────────────────────────────────────────────────────────
   q<HTMLButtonElement>('.sbxload').addEventListener('click', () => {
     const v = startSel.value;
-    const data = deps.getData();
+    const data = dataCtl.data();
     const cfg = deps.getCfg();
     if (v.startsWith('recipe:')) {
       const r = getRecipe(v.slice('recipe:'.length));
@@ -331,13 +340,16 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
       setFigure(randomFigure(Math.floor(Math.random() * 1_000_000) + 1, cfg));
     } else if (v === 'evolve') {
       const f = deps.getEvolveFigure();
-      if (f) setFigure(f);
+      if (f) {
+        dataCtl.set(f.dataSeed);
+        setFigure(f.figure);
+      }
     }
     applyHold();
   });
   q<HTMLButtonElement>('.sbxideal').addEventListener('click', () => {
     stopRelax();
-    const data = deps.getData();
+    const data = dataCtl.data();
     const cfg = deps.getCfg();
     const before = scoreExact(fig, data, cfg).total;
     const p = refineParts(fig, data, cfg);
@@ -370,7 +382,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
       stopRelax('Stopped.');
       return;
     }
-    const data = deps.getData();
+    const data = dataCtl.data();
     const cfg = deps.getCfg();
     const n = Math.max(10, Math.min(20000, Math.round(Number(relaxN.value) || 500)));
     const before = scoreExact(fig, data, cfg).total;
@@ -401,7 +413,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
   });
 
   q<HTMLButtonElement>('.sbxaddsys').addEventListener('click', () => {
-    const data = deps.getData();
+    const data = dataCtl.data();
     const cfg = deps.getCfg();
     const def = defineSystem(fig, data, cfg, nameIn.value);
     deps.library.add(def);
@@ -474,7 +486,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
   function applyHold(): void {
     const cs = active();
     if (!cs.length) return;
-    const r = holdConstraints(cs, fig, deps.getData(), deps.getCfg());
+    const r = holdConstraints(cs, fig, dataCtl.data(), deps.getCfg());
     fig = r.figure;
     dirty = true;
     consMsg.textContent = r.worst <= 1 ? '' : `Could not satisfy every constraint exactly (worst miss ${r.worst.toFixed(1)}× the agreement tolerance): some may conflict.`;
@@ -530,7 +542,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
     renderConstraints();
   });
   q<HTMLButtonElement>('.sbxconsfromsys').addEventListener('click', () => {
-    const parts = extractParts(fig, deps.getData(), deps.getCfg());
+    const parts = extractParts(fig, dataCtl.data(), deps.getCfg());
     const next = constraintsFromParts(parts);
     if (!next.length) {
       consMsg.textContent = 'This figure has no system to hold: nothing carries a relation and nothing is held still.';
@@ -553,7 +565,7 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
 
   // ── save to gallery (core/gallery/gallery.ts) ────────────────────────────────────────────────
   q<HTMLButtonElement>('.sbxgalsave').addEventListener('click', () => {
-    const data = deps.getData();
+    const data = dataCtl.data();
     const cfg = deps.getCfg();
     const nameEl = q<HTMLInputElement>('.sbxgalname');
     const noteEl = q<HTMLTextAreaElement>('.sbxgalnote');
@@ -571,7 +583,10 @@ export function mountSandbox(root: HTMLElement, deps: SandboxDeps): SandboxApi {
       renderConstraints();
       render();
     },
-    setFigure: (f) => setFigure(f),
+    setFigure: (f, dataSeed) => {
+      if (dataSeed !== undefined) dataCtl.set(dataSeed);
+      setFigure(f);
+    },
     figure: () => Float64Array.from(fig),
     note: (msg) => {
       sysMsg.textContent = msg;

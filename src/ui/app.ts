@@ -142,11 +142,11 @@ export function startApp(
   root.innerHTML = `
     <header class="topbar">
       <div class="title">Diagram Evolver <span class="muted">— random segments → a faithful diagram, by score alone</span></div>
-      <div class="controls" id="controls"></div>
     </header>
     <nav class="tabbar" id="tabbar" role="tablist"></nav>
     <main class="main" data-tab="evolve">
       <section class="figpane">
+        <div class="controls" id="controls"></div>
         <canvas id="figcanvas"></canvas>
         <div class="trajstrip" id="trajstrip"></div>
         <div class="caption muted" id="figcaption"></div>
@@ -509,6 +509,19 @@ export function startApp(
     saveWeightSets(userSets);
     store.set({}); // re-render the panel chips and the rankings
   };
+  // The panel's PENDING marks compare its values with the RUNNING evolution, so they mean
+  // something only on Evolve: every other tab that shows the panel scores under its values at
+  // once. The tab switcher (below) keeps activeTab current and re-renders the panel on a switch.
+  let activeTab: TabId = 'evolve';
+  function renderScoringPanel(): void {
+    const s = store.get();
+    updateScoringPanel(scoringRoot, {
+      pending: s.scoring,
+      live: readScoringValues(s.session.cfg),
+      sets: allWeightSets(),
+      showPending: activeTab === 'evolve',
+    });
+  }
   mountScoringPanel(scoringRoot, {
     onSetValue: (id, value) => setScoring(completeValues({ ...store.get().scoring, [id]: value })),
     onApplyPreset: (presetId) => {
@@ -557,7 +570,7 @@ export function startApp(
     });
     // pending = the stored values; live = read back from the SESSION's snapshotted cfg
     const liveScoring = readScoringValues(s.session.cfg);
-    updateScoringPanel(scoringRoot, { pending: s.scoring, live: liveScoring, sets: allWeightSets() });
+    renderScoringPanel();
     updateScoreExplainer(explainerRoot, liveScoring);
     updateOptimizerPod(optimizerRoot, {
       pending: s.optimizer,
@@ -687,11 +700,13 @@ export function startApp(
     return pendingCfgMemo.cfg;
   };
   /** The figure the Evolve canvas is showing right now (loaded, reference, or the selection). */
-  const evolveFigure = (): Float64Array | null => {
+  /** The figure shown on the Evolve tab and the data seed it was made for. */
+  const evolveFigure = (): { figure: Float64Array; dataSeed: number } | null => {
     const s = store.get();
-    if (s.loaded) return s.loaded.figure;
-    if (s.selectedId === REFERENCE_ID && reference) return reference.figure;
-    return s.session.detail(s.selectedId)?.figure ?? null;
+    if (s.loaded) return { figure: s.loaded.figure, dataSeed: s.loaded.dataSeed };
+    if (s.selectedId === REFERENCE_ID && reference) return { figure: reference.figure, dataSeed: s.dataSeed };
+    const f = s.session.detail(s.selectedId)?.figure;
+    return f ? { figure: f, dataSeed: s.dataSeed } : null;
   };
   const sandboxRoot = root.querySelector('#sandboxtab') as HTMLElement;
   // ONE system library shared by the Systems, Sandbox and Competition tabs
@@ -699,7 +714,6 @@ export function startApp(
   // ONE counterexample gallery: the repo's claims + yours (Sandbox saves, Gallery tab judges)
   const gallery = createGalleryStore();
   const sandbox: SandboxApi = mountSandbox(sandboxRoot, {
-    getData: () => liveData,
     getCfg: pendingCfg,
     getEvolveFigure: evolveFigure,
     library,
@@ -708,18 +722,17 @@ export function startApp(
   // late-bound: the Systems tab's "Open in Sandbox" needs the tab switcher, built just below
   let selectTab: (id: TabId) => void = () => {};
   const systemsTab = mountSystemsTab(root.querySelector('#systemstab') as HTMLElement, {
-    getData: () => liveData,
     getCfg: pendingCfg,
-    openInSandbox: (f) => {
-      sandbox.setFigure(f);
+    openInSandbox: (f, dataSeed) => {
+      sandbox.setFigure(f, dataSeed);
       selectTab('sandbox');
     },
     library,
   });
   const databaseTab = mountDatabaseTab(root.querySelector('#databasetab') as HTMLElement, {
     getCfg: pendingCfg,
-    openInSandbox: (f) => {
-      sandbox.setFigure(f);
+    openInSandbox: (f, dataSeed) => {
+      sandbox.setFigure(f, dataSeed);
       selectTab('sandbox');
     },
     library,
@@ -732,11 +745,9 @@ export function startApp(
     saveWeightSet: (set) => setUserSets([...userSets, set]),
   });
   const competitionTab = mountCompetitionTab(root.querySelector('#competitiontab') as HTMLElement, {
-    getData: () => liveData,
     getCfg: pendingCfg,
-    getMaxSteps: () => store.get().maxSteps,
-    openInSandbox: (f) => {
-      sandbox.setFigure(f);
+    openInSandbox: (f, dataSeed) => {
+      sandbox.setFigure(f, dataSeed);
       selectTab('sandbox');
     },
     library,
@@ -744,16 +755,14 @@ export function startApp(
   (root.querySelector('#tosandbox') as HTMLButtonElement).addEventListener('click', () => {
     const f = evolveFigure();
     if (!f) return;
-    sandbox.setFigure(f);
+    sandbox.setFigure(f.figure, f.dataSeed);
     selectTab('sandbox');
   });
   const galleryTab = mountGalleryTab(root.querySelector('#gallerytab') as HTMLElement, {
     getCfg: pendingCfg,
     gallery,
     openInSandbox: (f, dataSeed) => {
-      sandbox.setFigure(f);
-      if (dataSeed !== liveData.seed)
-        sandbox.note(`This claim is about data seed ${dataSeed}; it is shown here on data seed ${liveData.seed}. Set the data seed to ${dataSeed} to see it on its own data.`);
+      sandbox.setFigure(f, dataSeed); // the sandbox switches to the claim's own data
       selectTab('sandbox');
     },
   });
@@ -782,6 +791,8 @@ export function startApp(
       },
     ],
     (id) => {
+      activeTab = id;
+      renderScoringPanel();
       if (id === 'sandbox') sandbox.refresh();
       if (id === 'systems') systemsTab.refresh();
       if (id === 'database') databaseTab.refresh();

@@ -10,6 +10,21 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ UI: every control in the tab that uses it (2026-12-17, Gabriel: "all controls within each appropriate tab")
+- The run controls (Run/Pause/Step/Reset, figure + data seed, max steps, plateau eps, Star, Load
+  file) moved from the app header into a strip at the top of the Evolve tab; the header holds only
+  the title.
+- Sandbox, Systems and Competition each OWN a dataset (`ui/dataSeedControl.ts`): a data seed field
+  + 🎲 in the tab. Changing one never restarts the evolution or moves another tab. Hand-offs carry
+  their data: "Open in Sandbox" from Evolve, Systems, Competition, Database and Gallery passes the
+  figure's data seed and the Sandbox switches to it (replaces the old "set the data seed" note).
+  Competition starts on its stored competition's seed and reads each kept figure on the seed it
+  competed on. Database and Gallery have no data seed (their datasets are fixed per row/claim).
+- Competition's "steps each" defaults from config, no longer from the Evolve tab's max steps.
+- The Scoring panel's pending marks + "applies on Reset" hint show on Evolve only
+  (`ScoringPanelState.showPending`): every other tab scores under the panel's values at once.
+- Tests: app.test.ts "every control lives in the tab that uses it" (7).
+
 ### 🔄 WORKBENCH step 18: system families; endpoint readings and the slope graph (2026-12-17)
 
 - **Families** (Gabriel: "a rigorous way of sorting these into families"): `core/systems/families.ts`.
