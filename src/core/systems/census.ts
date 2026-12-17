@@ -16,7 +16,8 @@ import type { Config } from '../../config';
 import { seedToDataSet } from '../data';
 import { carriers } from '../measurements/registry';
 import { scoreExact, type Breakdown } from '../score';
-import { termsOf } from '../terms';
+import { termsOf, termsOfRaw } from '../terms';
+import { linearWeights, rank, structuralSignature, type ScoreDbData } from './scoreDb';
 import type { RepSystem } from './system';
 
 export interface CensusOptions {
@@ -35,6 +36,10 @@ export interface RankingRow {
   /** Fraction of datasets on which this system had the highest total (ties shared). */
   winRate: number;
   meanRank: number;
+  /** Half-width of the 95% interval of `mean` (reports built from the score database). */
+  pm?: number;
+  /** The system's rank bin in the whole database (reports built from the score database). */
+  bin?: number;
 }
 
 export interface GapRow {
@@ -88,7 +93,7 @@ export function* censusSteps(opts: CensusOptions): Generator<CensusProgress, Cen
   const readSum = systems.map(() => new Map<string, { label: string; sum: number }>());
 
   for (let d = 0; d < dataSeeds.length; d++) {
-    const data = seedToDataSet(dataSeeds[d]!);
+    const data = seedToDataSet(dataSeeds[d]!, cfg); // the cfg's data family
     const bds = systems.map((s) => scoreExact(s.realize(data, cfg), data, cfg));
     const t = bds.map((b) => b.total);
     t.forEach((x, i) => totals[i]!.push(x));
@@ -176,4 +181,65 @@ export function distinctiveReadings(rep: CensusReport, margin = 0.1): { key: str
     .map(([key, e]) => ({ key, label: e.label, rivals: e.rivals, meanGap: e.sum / nR }))
     .filter((x) => x.rivals > 0)
     .sort((a, b) => b.rivals - a.rivals || b.meanGap - a.meanGap);
+}
+
+/**
+ * The census from the SCORE DATABASE (Gabriel 2026-12-17: the Systems tab takes its scoring options
+ * and its score data from the database): the ranking (mean, sd, ±95%, wins among these systems)
+ * and the per-term separation, recombined from the stored raw terms under cfg's linear weights —
+ * the very numbers the Database tab ranks by. Reading × relation gaps are not stored, so
+ * `readings` is empty; a census run on the same setup and datasets supplies them. Only datasets
+ * every system has been scored on count. `binOf` gives each system's bin in the whole database.
+ */
+export function censusFromDb(db: ScoreDbData, opts: CensusOptions & { binOf?: ReadonlyMap<string, number> }): CensusReport {
+  const { systems, dataSeeds, cfg } = opts;
+  if (systems.length === 0) throw new Error('census: no systems');
+  const baselineId = opts.baselineId ?? systems[0]!.id;
+  if (!systems.some((s) => s.id === baselineId)) throw new Error(`census: baseline ${baselineId} is not among the systems`);
+  const t = db.setups[structuralSignature(cfg)];
+  const seeds = dataSeeds.filter((seed) => systems.every((s) => t?.entries[s.id]?.[seed]));
+  if (!seeds.length) throw new Error('census: no dataset is scored for every system under this setup');
+  const w = linearWeights(cfg);
+  const rows = rank(db, cfg, systems, seeds, w);
+  // mean rank among these systems
+  const rankSum = new Map(systems.map((s) => [s.id, 0]));
+  const terms = new Map(systems.map((s) => [s.id, seeds.map((seed) => termsOfRaw(t!.entries[s.id]![seed]!, w))]));
+  seeds.forEach((_, d) => {
+    const tot = systems.map((s) => terms.get(s.id)![d]!.reduce((a, x) => a + x.value, 0));
+    systems.forEach((s, i) => rankSum.set(s.id, rankSum.get(s.id)! + 1 + tot.filter((y) => y > tot[i]!).length));
+  });
+  const n = seeds.length;
+  const ranking: RankingRow[] = rows.map((r) => ({
+    systemId: r.systemId,
+    name: r.name,
+    mean: r.mean,
+    sd: r.sd,
+    winRate: r.winRate,
+    meanRank: rankSum.get(r.systemId)! / n,
+    pm: r.pm,
+    ...(opts.binOf?.has(r.systemId) ? { bin: opts.binOf.get(r.systemId)! } : {}),
+  }));
+  const baseMean = ranking.find((r) => r.systemId === baselineId)!.mean;
+  const base = terms.get(baselineId)!;
+  const separation: RivalSeparation[] = systems
+    .filter((s) => s.id !== baselineId)
+    .map((s) => {
+      const sum = new Map<string, { label: string; sum: number }>();
+      terms.get(s.id)!.forEach((ts, d) => {
+        const b = new Map(base[d]!.map((x) => [x.key, x]));
+        for (const x of ts) {
+          const e = sum.get(x.key) ?? { label: x.label, sum: 0 };
+          e.sum += (b.get(x.key)?.value ?? 0) - x.value;
+          sum.set(x.key, e);
+        }
+      });
+      return {
+        rivalId: s.id,
+        name: s.name,
+        totalGap: baseMean - ranking.find((r) => r.systemId === s.id)!.mean,
+        terms: [...sum.entries()].map(([key, e]) => ({ key, label: e.label, gap: e.sum / n })).filter((g) => Math.abs(g.gap) > 1e-12),
+        readings: [],
+      };
+    });
+  return { datasets: n, baselineId, ranking, separation };
 }

@@ -322,6 +322,9 @@
       .sysopen { align-self: flex-start; font-size: 11px; padding: 2px 8px; margin-top: 4px; }
       .sysctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
       .sysctl select { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; }
+      .sysctl select.dbfamily { max-width: 100%; text-overflow: ellipsis; }
+      .dbviewctl label:first-child { max-width: 100%; display: flex; gap: 6px; align-items: center; min-width: 0; }
+      .dbviewctl label:first-child select { min-width: 0; flex: 1; }
       .sysprogress { font-size: 11px; margin: 6px 0; }
       .sysresult h4 { margin: 12px 0 4px; font-size: 12px; }
       .sysnote2 { font-size: 10px; margin-bottom: 4px; }

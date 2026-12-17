@@ -101,6 +101,7 @@ import { createGalleryStore } from './galleryStore';
 import { mountGalleryTab } from './galleryTab';
 import { mountSystemsTab } from './systemsTab';
 import { mountDatabaseTab } from './databaseTab';
+import { createSystemScores } from './systemScores';
 import { mountCompetitionTab } from './competitionTab';
 import { mountTabs, tabFromHash, type TabId } from './tabs';
 
@@ -703,6 +704,12 @@ export function startApp(
   });
   // late-bound: the Systems tab's "Open in Sandbox" needs the tab switcher, built just below
   let selectTab: (id: TabId) => void = () => {};
+  const cfgForValues = (values: ScoringValues): Config => {
+    const st = store.get();
+    return sessionCfg({ disabledCarriers: st.disabledCarriers, scoring: completeValues(values), optimizer: st.optimizer });
+  };
+  // ONE source of system scores (setup, view, score data) for the Systems and Database tabs
+  const systemScores = createSystemScores({ getCfg: pendingCfg, library, getWeightSets: () => allWeightSets(), cfgForValues });
   const systemsTab = mountSystemsTab(root.querySelector('#systemstab') as HTMLElement, {
     getData: () => liveData,
     getCfg: pendingCfg,
@@ -711,6 +718,7 @@ export function startApp(
       selectTab('sandbox');
     },
     library,
+    scores: systemScores,
   });
   const databaseTab = mountDatabaseTab(root.querySelector('#databasetab') as HTMLElement, {
     getCfg: pendingCfg,
@@ -719,11 +727,8 @@ export function startApp(
       selectTab('sandbox');
     },
     library,
-    getWeightSets: () => allWeightSets(),
-    cfgForValues: (values) => {
-      const st = store.get();
-      return sessionCfg({ disabledCarriers: st.disabledCarriers, scoring: completeValues(values), optimizer: st.optimizer });
-    },
+    scores: systemScores,
+    cfgForValues,
     currentValues: () => store.get().scoring,
     saveWeightSet: (set) => setUserSets([...userSets, set]),
   });

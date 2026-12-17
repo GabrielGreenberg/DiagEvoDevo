@@ -10,6 +10,27 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 18: the Systems tab scores from the database (2026-12-17)
+User: "the systems tab should get all its scoring options, and the score data, from the database,
+so they can be freely compared". Before, it scored on its own: the app's switched-on readings,
+seeds 1..n of the app's data family, the Scoring panel without the view, no bins.
+- ui/systemScores.ts: ONE object for both tabs — the view (data family, penalties at 2, bins α),
+  the setup it stands for (databaseCfg + family + view strengths), the bundle under your own
+  scores, the background fill, which systems are ranked (twins, figure-space ban) and the ranking.
+  The Database tab is now a view of it; mountScoreView draws the same three controls on both tabs,
+  bound to the one view (a change on one tab shows on the other).
+- Systems tab: cards are described under that setup (database readings, whatever the app has on);
+  a card's score is its database row (mean, ±95%, bin; a built-in that is a bundled system is that
+  row). Compare reports from the stored scores (census.censusFromDb: ranking, wins and term gaps
+  recombined from raw terms, terms.termsOfRaw); the per-reading gaps, not stored, are then scored
+  by the census on the same setup, datasets and drawings. The dataset-count box is gone (the
+  datasets are the database's). A system the database bans (draws below/left of the axes) is
+  marked "not ranked" and refused by Compare.
+- census.censusSteps now reads datasets in the cfg's data family (seedToDataSet(seed, cfg)).
+- Tests: termsOfRaw = termsOf under every preset and random weights; censusFromDb = runCensus on
+  ranking and term gaps in both families; app tests pin card score = Database row, the shared view,
+  and Compare's means = the cards'.
+
 ### ✅ WORKBENCH step 17: 100 datasets, two data families, visibility switch, rank bins, plain names (2026-12-16)
 User: visibility "as something we can turn off and on"; "a choice of datasets" (today's and
 well-spaced: "pick a minimum difference … so they can be randomly chosen" and the flopped chart
