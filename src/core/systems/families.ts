@@ -112,7 +112,10 @@ export function familyLabel(key: string): string {
     if (c === 'order' && L === 'values' && at === 'order') return 'staircase bars';
     if (c === 'values' && L === 'order' && at === 'still') return 'flopped bars';
     if (c === 'values' && L === 'order' && at === 'values') return 'flopped staircase bars';
-    if (L === 'still' && ((c === 'order' && at === 'values') || (c === 'values' && at === 'order'))) return 'dot and tick plots';
+    // equal marks placed by rank one way and value the other: the value runs along the marks
+    // (vertical ticks stepping up) or across them (horizontal ticks stacked by value)
+    if (L === 'still' && c === 'order' && at === 'values') return 'dot and tick plots (ticks along the value)';
+    if (L === 'still' && c === 'values' && at === 'order') return 'dot and tick plots (ticks across the value)';
     return `parallel segments${said([['position', c!], ['length', L!], ['start', at!]])}`;
   }
   if (kind === 'rails') {

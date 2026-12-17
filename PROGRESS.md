@@ -10,6 +10,33 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### 🔄 WORKBENCH step 18: system families; endpoint readings and the slope graph (2026-12-17)
+
+- **Families** (Gabriel: "a rigorous way of sorting these into families"): `core/systems/families.ts`.
+  A system's family is what the data controls in its drawings, read in the figure's own geometry
+  (names.ts shapeOf): parallel segments → position across · length · placement along; angled →
+  angle · length · anchoring; strung between two axes → what each end follows. A quantity counts
+  as following the values / order / held still only if it does in EVERY drawing on the first
+  `systems.database.familySeeds` (5) datasets. Style left out: orientation, where still parts sit.
+  Within a family, x/y twins = drawings equal under x ↔ y on every family dataset. Stored per
+  bundle system (`npm run database -- --families <bundle>`; the merge does it too). 451 systems →
+  52 families, 424 twin classes (old bundle). Database tab: "group by family" (default on), one
+  row per family (its best system), "+n more" opens the rest, x↔y twins tagged.
+- **Vertical vs horizontal bars (gap 0.007)**: the bars ARE exact x/y twins; the score is not
+  swap-symmetric only through fr·mid angle — bearings are counter-clockwise, so the swap reverses
+  how the mid angle accidentally tracks rank, and meaningless variation charges it differently.
+- **Endpoint readings** (Gabriel: slope graph, "we'd want the symmetric version"): four
+  cross-selected parts (types.ts CrossPart) — left-end y, right-end y, lower-end x, upper-end x:
+  the endpoint picked by one projection, read in the other, through the paths.ts soft-selection
+  blend (bit-exact under endpoint exchange; a tie reads the midpoint). Census: 32 live of 64.
+  Off by default in the app (config carriers.disabled; a saved readings set gets readings added
+  after it was saved switched off — prefs knownCarriers), ON in the database (13 readings).
+- **Slope graph**: exactly drawable over left x, right x held still + left-end y = rank, right-end
+  y = value (score 1.45 on dataset 1); NOT drawable over lower/upper y (test). Named "slope graph".
+- BestAssignment now draws only from the active census (it used to throw on a disabled reading).
+- Next: re-enumerate over 13 readings (34,250 specs, was 6,200) and rebuild the bundle — run on
+  Gabriel's Mac.
+
 ### ✅ WORKBENCH step 17: 100 datasets, two data families, visibility switch, rank bins, plain names (2026-12-16)
 User: visibility "as something we can turn off and on"; "a choice of datasets" (today's and
 well-spaced: "pick a minimum difference … so they can be randomly chosen" and the flopped chart

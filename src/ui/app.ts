@@ -51,7 +51,7 @@ import {
 import { seedToDataSet } from '../core/data';
 import { scoreExact } from '../core/score';
 import { frameFromConfig } from '../core/frame';
-import { canonicalDisabledIds } from '../core/measurements/registry';
+import { allCarriers, canonicalDisabledIds } from '../core/measurements/registry';
 import { createSession } from '../optim/session';
 import { createHopSession, HopSession } from '../optim/hopSession';
 import { parseImport } from '../persistence/store';
@@ -71,6 +71,8 @@ import {
   savePlateauRelEps,
   loadDisabledCarriers,
   saveDisabledCarriers,
+  loadKnownCarriers,
+  startingDisabled,
   loadScoringValues,
   saveScoringValues,
   loadOptimizer,
@@ -205,7 +207,9 @@ export function startApp(
   // Canonicalize at the boundary (registry.canonicalDisabledIds): stored/config ids may be
   // merged-away ALIASES (the census filter is lenient) or stale garbage — the strip keys chips by
   // canonical id, so the pending set must be canonical or the chips would lie about the census.
-  const initialDisabled = canonicalDisabledIds(loadDisabledCarriers() ?? config.carriers.disabled);
+  // a reading added since the set was stored starts as the config says (prefs.startingDisabled)
+  const knownIds = allCarriers(config).flatMap((c) => [c.id, ...c.aliases]);
+  const initialDisabled = canonicalDisabledIds(startingDisabled(loadDisabledCarriers(), loadKnownCarriers(), config.carriers.disabled));
   // scoring values: stored overrides (legacy per-control keys migrated inside) > config defaults
   const initialScoring = loadScoringValues() ?? defaultScoringValues();
   const initialOptimizer = loadOptimizer() ?? config.optimizer;
@@ -482,7 +486,7 @@ export function startApp(
     onToggleCarrier: (id) => {
       const cur = store.get().disabledCarriers;
       const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-      saveDisabledCarriers(next); // persist FIRST: survives Reset, new seeds, and reloads
+      saveDisabledCarriers(next, knownIds); // persist FIRST: survives Reset, new seeds, and reloads
       store.set({ disabledCarriers: next }); // pending only — the live session is untouched
     },
   });
