@@ -26,6 +26,15 @@ import bundled from './database.json';
 const cfg = databaseCfg(config);
 const setups: Config[] = structuralSetups(config).map((x) => x.cfg);
 
+/** A system whose key holds every correspondence and every still reading of `key` (it may hold
+ *  more: a reading added to the database since — the endpoint readings, 2026-12-17 — that the
+ *  drawing also carries or holds still joins its key). */
+const holds = (key: string) => (s: { key: string }): boolean => {
+  const [carry, still] = key.split('|').map((p) => p.split(','));
+  const [sc, ss] = s.key.split('|').map((p) => new Set(p.split(',')));
+  return carry!.every((t) => sc!.has(t)) && still!.every((t) => ss!.has(t));
+};
+
 describe('database: readings', () => {
   it('databaseCfg switches on exactly the database readings, from any starting set', () => {
     expect(carriers(cfg).map((c) => c.id).sort()).toEqual([...config.systems.database.readings].sort());
@@ -102,8 +111,7 @@ describe('database: the bundle', () => {
   it('the flopped bar chart (bars along x from the axis, length = label order, height = values) is in, drawn from the axis', () => {
     // its near-distance reading is blind to sign: the solver used to land some datasets' bars at
     // y = −value (banned), and the representative started its order lengths at 45 (2026-12-16)
-    const key = 'order+frame.hi.projPar,order+page.displacement.magnitude,sales+frame.hi.projPerp,sales+frame.lo.magnitude|frame.lo.projPar,page.displacement.angle';
-    const k = b.systems.findIndex((s) => s.key === key);
+    const k = b.systems.findIndex(holds('order+frame.hi.projPar,order+page.displacement.magnitude,sales+frame.hi.projPerp,sales+frame.lo.magnitude|frame.lo.projPar,page.displacement.angle'));
     expect(k).toBeGreaterThanOrEqual(0);
     expect(b.systems[k]!.spec.canonical?.start.every((v) => v === 0)).toBe(true);
     const cfg = databaseCfg(config);
@@ -151,7 +159,7 @@ describe('database: the bundle', () => {
     // 2026-12-13: with tilt's flicker at verticality gone, the swapped bar chart (x = values,
     // length = label order) reads back with lower y AND tilt still, and is represented by a rule
     // that fixes both outright — not one that leaves the baseline to fall near the axis.
-    const sw = b.systems.find((s) => s.key === 'order+frame.hi.projPerp,order+page.displacement.magnitude,sales+frame.hi.projPar,sales+frame.lo.magnitude|frame.lo.projPerp,page.displacement.angle');
+    const sw = b.systems.find(holds('order+frame.hi.projPerp,order+page.displacement.magnitude,sales+frame.hi.projPar,sales+frame.lo.magnitude|frame.lo.projPerp,page.displacement.angle'));
     expect(sw).toBeDefined();
     expect(sw!.loose!).toBeLessThanOrEqual(config.systems.solver.exactTol);
     const def = bundleSystems({ ...b, systems: [sw!] }, cfg)[0]!;
