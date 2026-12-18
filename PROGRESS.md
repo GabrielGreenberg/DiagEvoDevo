@@ -10,6 +10,21 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ WORKBENCH step 20: end readings are charged once (2026-12-18)
+Gabriel: the slope graph's end-x charge is an artifact — "fix the artifact. In a principled way";
+the meaningless variation in tilt is real. Chose "Count each visible fact once".
+- Finding: under penalties at 2 the slope graph paid ≈ 0.12 for lower-end x / upper-end x (each
+  ink ≈ 0.39: they jump between the rails whenever a line's tilt flips / ↔ \\). Bars paid ≈ 0.02
+  for the same kind of artifact (a vertical bar's ends tie on x, so left/right-end y are muddled).
+- The four cross-selected ends are functions of left/right x, lower/upper y and the tilt's sense
+  (test: read exactly, they equal the matching base reading on 30 random figures). They are now
+  DERIVED (`Measurement.derived`, `Carrier.derived`); the data-ink penalty leaves them out of its
+  mean entirely (`config.dataInk.derived = 'exempt'`; 'charged' = the old rule). They still carry.
+- Tests: `core/penalties/derivedInk.test.ts` — switching the derived readings on moves the
+  penalty by exactly 0 (exact + differentiable paths, random figures, slope graphs); under
+  'charged' the same switch moves it on 12/12 figures; slope graph reward unchanged.
+- Database bundle rescored (every setup's signature changes).
+
 ### ✅ WORKBENCH step 19: the Systems tab scores from the database (2026-12-17)
 User: "the systems tab should get all its scoring options, and the score data, from the database,
 so they can be freely compared". Before, it scored on its own: the app's switched-on readings,

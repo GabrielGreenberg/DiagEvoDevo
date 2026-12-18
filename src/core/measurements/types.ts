@@ -67,6 +67,14 @@ export interface Measurement {
   /** ANGLE readings only (undefined otherwise): 'axial' for the doubled-angle tilt,
    *  'bearing' for point bearings. Routes eq-pairing and the angular reader-resolution scales. */
   readonly angleKind: AngleKind | undefined;
+  /** DERIVED readings (2026-12-18): a reading that is a FUNCTION of other census readings, so it
+   *  can show no variation they do not already show. The cross-selected ends are derived: once a
+   *  segment's left x, right x, lower y, upper y and its tilt's sense (/ or \\) are fixed, so are
+   *  left-end y, right-end y, lower-end x and upper-end x. A derived reading may CARRY a relation
+   *  like any other, but the data-ink penalty does not charge it (config dataInk.derived): its
+   *  variation is charged once, through the readings it is made of — otherwise a slope graph's
+   *  tiny tilt flips (/ ↔ \\) read as full rail-width jumps in lower-end x. */
+  readonly derived: boolean;
   /** Plain-number path (display / exact metrics): the length-12 reading vector. */
   /** `epsSort` overrides the reader's tie width (config.census.epsSort) — 0 reads the ink exactly
    *  (true min/max/|·|); the system solver draws that way. Omitted: the reader's own readings. */

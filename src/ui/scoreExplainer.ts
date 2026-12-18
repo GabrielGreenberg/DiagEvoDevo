@@ -85,7 +85,7 @@ export function explainScore(v: ScoringValues): ExplainStep[] {
   const penalties: string[] = [];
   if (v.meaninglessVariation === true) {
     penalties.push(
-      `Meaningless variation (strength ${n(v.meaninglessVariationStrength)}): a reading that varies visibly but tracks nothing costs points, so unused properties such as baselines and tilts are pushed to stay constant.`,
+      `Meaningless variation (strength ${n(v.meaninglessVariationStrength)}): a reading that varies visibly but tracks nothing costs points, so unused properties such as baselines and tilts are pushed to stay constant. End readings (such as the height of a line’s left end) are not charged, because they only repeat what other readings show.`,
     );
   }
   if (v.onPage === true) {

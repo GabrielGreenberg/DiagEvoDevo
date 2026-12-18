@@ -25,6 +25,8 @@ export type PenaltyName = 'spuriousness' | 'frozenDof' | 'economy' | 'offPageInk
 export interface CellQValue {
   readonly id: string;
   readonly salience: Value;
+  /** A derived reading (Carrier.derived): exempt from the data-ink charge under dataInk.derived = 'exempt'. */
+  readonly derived: boolean;
   /** relation key → q ∈ [0,1] (salience-gated, rung-normalized cell). */
   readonly q: ReadonlyMap<string, Value>;
 }
@@ -33,6 +35,7 @@ export interface CellQValue {
 export interface CellQExact {
   readonly id: string;
   readonly salience: number;
+  readonly derived: boolean;
   readonly q: ReadonlyMap<string, number>;
 }
 
