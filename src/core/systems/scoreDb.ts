@@ -37,6 +37,9 @@ export type LinearWeights = Record<string, number>;
 export interface RawTerms {
   rel: Record<string, number>;
   raw: Record<string, number>;
+  /** The BASELINE per relation (Breakdown.relations[].carried: "carried at least once"). Not a term
+   *  of the total; absent in tables scored before 2026-12-18. */
+  carried?: Record<string, number>;
 }
 
 /** The keys of every linear weight, in display order. */
@@ -102,12 +105,16 @@ export function structuralSignature(cfg: Config): string {
 /** Split a breakdown scored under dbScoringCfg into unweighted parts. */
 export function rawTermsOf(bd: Breakdown): RawTerms {
   const rel: Record<string, number> = {};
-  for (const r of bd.relations) rel[r.key] = r.aggregated;
+  const carried: Record<string, number> = {};
+  for (const r of bd.relations) {
+    rel[r.key] = r.aggregated;
+    carried[r.key] = r.carried ?? 0;
+  }
   const raw: Record<string, number> = {};
   raw['bonus:coincidence'] = bd.bonuses.relationCoin.reduce((a, r) => a + r.value, 0);
   raw['bonus:inkedFraction'] = bd.bonuses.inkedFraction ? bd.bonuses.inkedFraction.relations.reduce((a, r) => a + r.value, 0) : 0;
   for (const p of bd.penalties) raw[`pen:${p.name}`] = p.value;
-  return { rel, raw };
+  return { rel, raw, carried };
 }
 
 /** The total under linear weights w (exactly Breakdown.total under withLinearWeights(cfg, w)). */
@@ -122,6 +129,15 @@ export function recombine(t: RawTerms, w: LinearWeights): number {
     if (wk === 0) continue;
     s += k.startsWith('pen:') ? -wk * v : wk * v;
   }
+  return s;
+}
+
+/** The baseline of one cell: Σ_R carried(R) — how many relations it carries — or NaN when the
+ *  table predates the baseline. */
+export function baselineOf(t: RawTerms): number {
+  if (!t.carried) return NaN;
+  let s = 0;
+  for (const k of Object.keys(t.carried).sort()) s += t.carried[k]!;
   return s;
 }
 
@@ -162,6 +178,9 @@ export interface RankRow {
    *  per-dataset difference (same datasets, so dataset difficulty cancels) contains 0. Gabriel
    *  (2026-12-13): "we can't read too much off of fine order here" — near-ties show as ties. */
   tiesNext: boolean;
+  /** Mean baseline over the datasets (Σ_R carried(R): how many relations it carries at least once);
+   *  NaN when its table predates the baseline. */
+  baseline: number;
   /** Rank bin (bins.ts leaderBins, config systems.database.bins): systems in one bin cannot be
    *  told apart from its leader on these datasets; every system in bin k+1 is shown worse than the
    *  leader of bin k. */
@@ -217,6 +236,22 @@ export function* fillSteps(
   }
 }
 
+/** How rank() reads the stored cells. */
+export interface RankOptions {
+  /** 'score' (default): the total; 'baseline': only Σ_R carried(R) ("carried at least once"). */
+  by?: 'score' | 'baseline';
+  /** Leave out systems whose mean baseline is below this FRACTION of the relations (a system
+   *  whose table predates the baseline is kept: it cannot be judged). */
+  minBaseline?: number | undefined;
+}
+
+/** The baseline rule a setup asks for (config systems.database.baseline): the fraction of the
+ *  relations a system must carry on average to be ranked, or undefined when it is not required. */
+export function baselineRule(cfg: Config): number | undefined {
+  const b = cfg.systems.database.baseline;
+  return b?.required ? b.min : undefined;
+}
+
 /** Rank systems from the database under cfg (its structural setup AND its linear weights, or the
  *  override `w`). Systems with no entries are left out. */
 export function rank(
@@ -225,17 +260,32 @@ export function rank(
   systems: readonly RepSystem[],
   seeds: readonly number[],
   w: LinearWeights = linearWeights(cfg),
+  opts: RankOptions = {},
 ): RankRow[] {
   const t = db.setups[structuralSignature(cfg)];
   if (!t) return [];
   const totals = new Map<string, Map<number, number>>();
+  const baselines = new Map<string, number>();
   for (const s of systems) {
     const m = new Map<number, number>();
+    let bSum = 0;
+    let bN = 0;
+    let nRel = 0;
     for (const seed of seeds) {
       const r = t.entries[s.id]?.[seed];
-      if (r) m.set(seed, recombine(r, w));
+      if (!r) continue;
+      const b = baselineOf(r);
+      nRel = r.carried ? Object.keys(r.carried).length : 0;
+      bSum += b;
+      bN++;
+      m.set(seed, opts.by === 'baseline' ? b : recombine(r, w));
     }
-    if (m.size) totals.set(s.id, m);
+    if (!m.size) continue;
+    const baseline = bSum / bN;
+    if (opts.minBaseline !== undefined && nRel > 0 && baseline < opts.minBaseline * nRel) continue; // NaN (unknown) stays
+    if (opts.by === 'baseline' && Number.isNaN(baseline)) continue; // nothing to rank it by
+    totals.set(s.id, m);
+    baselines.set(s.id, baseline);
   }
   const ids = [...totals.keys()];
   const common = seeds.filter((seed) => ids.every((id) => totals.get(id)!.has(seed)));
@@ -258,6 +308,7 @@ export function rank(
         sd,
         winRate: common.length ? wins.get(id)! / common.length : 0,
         pm: halfWidth95(v),
+        baseline: baselines.get(id)!,
         tiesNext: false,
         bin: 0,
       };

@@ -225,6 +225,7 @@ export function renderScorePanel(root: HTMLElement, d: ScorePanelData): void {
       <div class="bignum" title="how faithfully the figure shows the values and the label order: 0% for a random scribble, 100% for perfect"><span class="biglabel">quality</span><span class="bigval">${(100 * b.quality).toFixed(0)}%</span></div>
       <div class="bignum" title="how many of the distinct readings fit the data well (grade ≥ ${MATCH})"><span class="biglabel">tracking</span><span class="bigval">${trackingIds.size}/${b.distinctCarriers}</span></div>
       <div class="bignum" title="the number the evolver climbs: faithfulness plus bonuses minus penalties"><span class="biglabel">total</span><span class="bigval">${b.total.toFixed(3)}</span></div>
+      ${b.baseline === undefined ? '' : `<div class="bignum" title="the baseline: how many of the ${b.maxReward} data relations some visible reading carries perfectly or nearly so on every rung of the ladder (config strict.pass) — carried at least once"><span class="biglabel">baseline</span><span class="bigval">${b.baseline.toFixed(2)}/${b.maxReward}</span></div>`}
     </div>
     <div class="qualtrack"><span class="qualbar" style="width:${(100 * Math.max(0, Math.min(1, b.quality))).toFixed(1)}%"></span></div>
     <div class="comphdr muted">${b.distinctCarriers} distinct readings (out of ${b.censusSize} raw measurements, with duplicates merged). Faded rows vary too little to see.</div>
