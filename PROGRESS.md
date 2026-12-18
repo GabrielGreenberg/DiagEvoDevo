@@ -10,6 +10,23 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ Case studies (2026-12-17, Gabriel: "a sequence of examples with different scoring analyses … for a presentation")
+- `core/cases/cases.ts`: a CASE = fixed figures (recipes, so not only database systems) × named
+  scoring SETUPS (a patch on a built-in preset, written through scoringOptions; a penalty a setup
+  switches on is at `config.cases.penaltyStrength` = 2). Scores always come from the current
+  theory: the display dataset (seeds.data) term by term, plus mean ± 95% over `config.cases.datasets`
+  (100). Readings: the database's (databaseCfg).
+- Case 1 `bar-spacing`: even / random (± `cases.barSpacing.jitter` of a step, fixed seed) /
+  log-compressed (∝ log(1 + c·i), c = `cases.barSpacing.logCompression`) bar charts, under Neutral
+  and Neutral + meaningless variation. FINDING: the score is blind to spacing. Neutral 1.964 for all
+  three (means of 100); + meaningless variation: even 1.718, random 1.717, log 1.732 (log slightly
+  BETTER: fr·mid angle varies less). Label order is ordinal, so any order-preserving x reads
+  perfectly (q = 1), and the penalty only charges readings that carry nothing.
+- The data-ink penalty now reports its per-reading PARTS (penalties/registry `partsExact`,
+  `PenaltyTermExact.parts`; valueExact = mean of the parts, so the explanation cannot drift).
+- Case studies tab (ui/casesTab.ts) and `npm run cases` (case-studies/<id>.md + SVGs + a dated
+  record in case-studies/records/), from the same evaluation.
+
 ### ✅ WORKBENCH step 19: the Systems tab scores from the database (2026-12-17)
 User: "the systems tab should get all its scoring options, and the score data, from the database,
 so they can be freely compared". Before, it scored on its own: the app's switched-on readings,

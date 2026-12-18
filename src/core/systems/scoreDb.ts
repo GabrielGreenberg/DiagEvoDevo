@@ -82,6 +82,7 @@ const NON_SCORING = new Set([
   'optimizer',
   'stepsPerFrame',
   'ui',
+  'cases', // which figures a case study draws and how many datasets it averages (core/cases)
 ]);
 
 /** The structural signature: everything the static score (and a system's redraw) reads, except
