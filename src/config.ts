@@ -486,6 +486,16 @@ export const config = {
     offPageInk: 0.5,
   },
 
+  // ── Which readings the data-ink (meaningless-variation) penalty charges ──
+  // 'exempt' (2026-12-18, Gabriel: fix the slope graph's end-x artifact in a principled way): a
+  // DERIVED reading (Measurement.derived — the cross-selected ends, functions of left/right x,
+  // lower/upper y and the tilt's sense) may carry relations but is not charged and leaves the
+  // penalty's mean: each visible fact is charged once, through the readings it is made of.
+  // 'charged' is the rule before 2026-12-18 (every active carrier charged and counted).
+  dataInk: {
+    derived: 'exempt' as 'exempt' | 'charged',
+  },
+
   // ── The page bounds (W3.1: the reader's finite page; consumed by penalties.offPageInk) ──
   // CENTERED on the frame origin (user decision 2026-07-13): a mirrored RATIO encoding must pass
   // through the true zero, so a positive-quadrant page would break direction symmetry BY GEOMETRY

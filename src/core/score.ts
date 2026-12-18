@@ -295,6 +295,7 @@ export function scoreValue(
   const cellQ: CellQValue[] = [...cells.values()].map((s) => ({
     id: s.carrier.id,
     salience: s.salience,
+    derived: s.carrier.derived,
     q: s.q,
   }));
   const ctx: PenaltyContext = {
@@ -482,6 +483,7 @@ export function scoreExact(
   const cellQ: CellQExact[] = [...cells.values()].map((s) => ({
     id: s.carrier.id,
     salience: s.salience,
+    derived: s.carrier.derived,
     q: s.q,
   }));
   const ctx: PenaltyContext = {

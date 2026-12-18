@@ -16,6 +16,13 @@
 // The per-carrier q values are COMPUTED IN score.ts and passed via PenaltyContext.cells /
 // .cellsExact — the deepest correct layer: the penalty must see exactly the cells the reward saw,
 // and must never recompute them. Standalone contexts without cells score 0.
+//
+// DERIVED readings (Carrier.derived, 2026-12-18 — Gabriel: fix the slope graph's end-x artifact
+// "in a principled way"): each visible fact is charged ONCE. A derived reading is a function of
+// other census readings (the cross-selected ends: of left/right x, lower/upper y and the tilt's
+// sense), so its variation is already charged through them. Under config dataInk.derived =
+// 'exempt' derived cells leave the mean entirely — numerator AND denominator — so switching a
+// derived reading on can neither add a charge nor dilute anyone else's. 'charged' is the old rule.
 
 import type { Value } from '../autograd/engine';
 import { val, sub, mul } from '../autograd/engine';
@@ -24,12 +31,18 @@ import { lseMean, lseMeanN } from '../fidelity/ladder';
 import type { Figure } from '../figure';
 import type { Penalty, PenaltyContext } from './registry';
 
+/** The cells the data-ink mean runs over: every cell, minus derived ones under dataInk.derived = 'exempt'. */
+export function chargedCells<C extends { readonly derived: boolean }>(cells: readonly C[] | undefined, ctx: PenaltyContext): readonly C[] {
+  if (!cells) return [];
+  return ctx.cfg.dataInk.derived === 'exempt' ? cells.filter((c) => !c.derived) : cells;
+}
+
 export const spuriousness: Penalty = {
   name: 'spuriousness',
   weight: (cfg) => cfg.penalties.spuriousness,
   value(_leaves: Value[], ctx: PenaltyContext): Value {
-    const cells = ctx.cells;
-    if (!cells || cells.length === 0) return val(0);
+    const cells = chargedCells(ctx.cells, ctx);
+    if (cells.length === 0) return val(0);
     const beta = ctx.cfg.aggregation.beta;
     const terms = cells.map((cell) =>
       mul(cell.salience, sub(val(1), lseMean([...cell.q.values()], beta))),
@@ -37,8 +50,8 @@ export const spuriousness: Penalty = {
     return mean(terms);
   },
   valueExact(_figure: Figure, ctx: PenaltyContext): number {
-    const cells = ctx.cellsExact;
-    if (!cells || cells.length === 0) return 0;
+    const cells = chargedCells(ctx.cellsExact, ctx);
+    if (cells.length === 0) return 0;
     const beta = ctx.cfg.aggregation.beta;
     let s = 0;
     for (const cell of cells) s += cell.salience * (1 - lseMeanN([...cell.q.values()], beta));
