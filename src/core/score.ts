@@ -61,6 +61,7 @@ import {
   rewardExact,
   maxRewardFor,
   thetaFor,
+  passMark,
   type RungName,
 } from './fidelity/rungs';
 import {
@@ -345,6 +346,11 @@ export interface RelationBreakdown {
   dataType: ScaleType;
   aggregated: number; // the aggregate ∈ [0,1] (LSE; softmax mean when matchBonus=false) — this relation's reward share
   carriers: CarrierScore[]; // sorted by q, best first
+  /** The BASELINE: is this relation "carried at least once"? 1 − Πₘ(1 − salienceₘ·Π_r passMark(f_r)),
+   *  the smooth OR over readings that pass every rung of the data type (config.strict's step on
+   *  the RAW fidelities, so it reads the same under the Evolver and the System score). ∈ [0,1).
+   *  Absent in breakdowns saved before 2026-12-18. */
+  carried?: number;
   /** LOOKS mode only: Σ_i c_i — the relation's effective look count (a same-look cluster of k
    *  carriers contributes ≈ 1). Absent at the default 'carriers' unit. */
   effectiveLooks?: number;
@@ -355,6 +361,9 @@ export type { CoincidencePair, InkedFractionBreakdown, BonusBreakdown } from './
 export interface Breakdown {
   total: number; // reward + bonuses.coincidence + bonuses.inkedFraction − penalty (each at weight ≠ 0)
   reward: number; // Σ_R relation(R) ∈ [0, #relations]
+  /** Σ_R carried(R) ∈ [0, #relations]: how many relations some reading carries perfectly. Exact
+   *  path only (a report, not an objective term). Absent in breakdowns saved before 2026-12-18. */
+  baseline?: number;
   penalty: number;
   maxReward: number; // #relations (each relation aggregate contributes ≤ 1)
   quality: number; // reward / maxReward ∈ [0,1] (~0 for random figures: chance floors removed; bonus EXCLUDED)
@@ -433,10 +442,14 @@ export function scoreExact(
     const rows: CarrierScore[] = [];
     const qs: number[] = [];
     const looksWN = useLooks ? looksWeightsFor(cands) : undefined;
+    let noneCarries = 1; // the baseline's Πₘ(1 − passₘ), config.strict
     for (let ci = 0; ci < cands.length; ci++) {
       const car = cands[ci]!;
       const cell = cells.get(car.id)!;
       const re = rewardExact(cell.c, rel.datavec, rel.type, cfg, car.unitClass, cell.w, car.measurement.angleKind);
+      let passes = cell.salience;
+      for (const g of re.rungs) passes *= passMark(g.f, cfg);
+      noneCarries *= 1 - passes;
       const q = cell.salience * (re.total / maxRung);
       cell.q.set(rel.key, q);
       qs.push(q);
@@ -459,6 +472,7 @@ export function scoreExact(
       key: rel.key,
       dataType: rel.type,
       aggregated,
+      carried: cands.length ? 1 - noneCarries : 0,
       carriers: rows,
     };
     if (looksWN !== undefined) {
@@ -469,6 +483,8 @@ export function scoreExact(
     relations.push(relEntry);
     reward += aggregated;
   }
+  let baseline = 0;
+  for (const r of relations) baseline += r.carried ?? 0;
 
   // BONUSES — exact twin of the scoreValue loop; each writes its own breakdown fields.
   const bonuses = emptyBonusBreakdown();
@@ -501,6 +517,7 @@ export function scoreExact(
   return {
     total,
     reward,
+    baseline,
     penalty: pen.total,
     maxReward,
     quality: maxReward > 0 ? reward / maxReward : 0,
