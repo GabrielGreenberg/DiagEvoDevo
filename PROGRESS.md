@@ -23,7 +23,11 @@ the meaningless variation in tilt is real. Chose "Count each visible fact once".
 - Tests: `core/penalties/derivedInk.test.ts` — switching the derived readings on moves the
   penalty by exactly 0 (exact + differentiable paths, random figures, slope graphs); under
   'charged' the same switch moves it on 12/12 figures; slope graph reward unchanged.
-- Database bundle rescored (every setup's signature changes).
+- Database bundle rescored here (every setup's signature changes; 4 cloud shards, ~45 min, via
+  an enum report rebuilt from the old bundle). Penalties at 2, exact systems, families:
+  log-spread — slope graphs #19 → #15 (1.232 → 1.304); bars #1 either way (db vertical bars 1.672,
+  built-in Bar chart 1.667 — the built-in's 0.03 lead over its db twin is gone). Spaced — slope
+  graphs #29 → #26 (1.151 → 1.230); Bar chart #1.
 
 ### ✅ WORKBENCH step 19: the Systems tab scores from the database (2026-12-17)
 User: "the systems tab should get all its scoring options, and the score data, from the database,
