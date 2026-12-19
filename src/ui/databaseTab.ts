@@ -134,11 +134,16 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const byId = new Map(sys.map((s) => [s.id, s]));
     const { rows, def } = ranking();
     const total = sys.length;
-    const scored = rows.filter((r) => r.n === seeds().length).length;
+    // scored = every dataset stored, ranked or not (a system below the baseline is scored, then left out)
+    const todo = new Set(missing(db(), cfg, sys, seeds()).map((m) => m.system.id));
+    const scored = sys.filter((s) => !todo.has(s.id)).length;
+    const ranked = new Set(rows.map((r) => r.systemId));
+    const below = sys.filter((s) => !todo.has(s.id) && !ranked.has(s.id)).length;
     const nSetups = Object.keys(db().setups).length;
     rankInfo.textContent =
       `${scored.toLocaleString()} of ${total.toLocaleString()} systems scored on all ${seeds().length} datasets under this scoring setup` +
       (scores.filling() ? ', scoring more…' : '.') +
+      (below ? ` ${below.toLocaleString()} below the baseline (some relation not carried at least once) left out.` : '') +
       ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.` +
       (scores.view().exactOnly && scores.looseCount() ? ` ${scores.looseCount().toLocaleString()} loose systems hidden.` : '');
     scoreAllBtn.hidden = scored >= total || scores.filling()?.all === true;
