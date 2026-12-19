@@ -56,7 +56,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
       <div class="muted dbinfo"></div>
       <div class="dbviewslot"></div>
       <div class="sysctl"><label>find <input class="dbfilter" type="search" placeholder="e.g. length, tilt, Bar"></label> <label title="One row per family: what the data controls in the drawings (length, position, angle; what is held still), whichever way the figure points and wherever its still parts sit. The row shows the family's best system; open it for the rest. x↔y twin: the same drawings with x and y swapped."><input type="checkbox" class="dbgroup" checked> group by family</label> <label title="Show only systems whose drawings hold every reading exactly, the held-still ones included. A loose system's key says a reading is held still, but its best drawing lets it drift (e.g. a tilt said to be still that wanders a little), so its score is for a drawing its key does not describe. Built-ins and your systems are always shown. The Systems tab ranks under the same choice."><input type="checkbox" class="dbexact"> exact systems only</label> <span class="muted dbbars"></span></div>
-      <div class="syswide"><table class="sbxterms dbtable"><thead><tr><th title="Rank bin: the systems in one bin cannot be told apart from the bin's leader on these datasets (one-sided paired t-test, Holm-corrected at 5%); every system in the next bin is shown worse than this bin's leader.">bin</th><th></th><th>system</th><th>mean score</th><th title="95% interval of the mean over the datasets. ≈ before a rank: not reliably different from the system above.">± (95%)</th><th>wins</th><th title="bin under the Default scoring setup (in this view)">Default</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="syswide"><table class="sbxterms dbtable"><thead><tr><th title="Rank bin: the systems in one bin cannot be told apart from the bin's leader on these datasets (one-sided paired t-test, Holm-corrected at 5%); every system in the next bin is shown worse than this bin's leader.">bin</th><th></th><th>system</th><th title="Baseline: how many data relations the system carries at least once (a near-perfect, visible reading), averaged over the datasets. 2.00 = carries both on every dataset.">baseline</th><th>mean score</th><th title="95% interval of the mean over the datasets. ≈ before a rank: not reliably different from the system above.">± (95%)</th><th>wins</th><th title="bin under the Default scoring setup (in this view)">Default</th><th></th></tr></thead><tbody></tbody></table></div>
       <div class="sysctl"><button class="dbmore">Show more</button></div>
     </section>
     <aside class="sidepane">
@@ -134,11 +134,16 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
     const byId = new Map(sys.map((s) => [s.id, s]));
     const { rows, def } = ranking();
     const total = sys.length;
-    const scored = rows.filter((r) => r.n === seeds().length).length;
+    // scored = every dataset stored, ranked or not (a system below the baseline is scored, then left out)
+    const todo = new Set(missing(db(), cfg, sys, seeds()).map((m) => m.system.id));
+    const scored = sys.filter((s) => !todo.has(s.id)).length;
+    const ranked = new Set(rows.map((r) => r.systemId));
+    const below = sys.filter((s) => !todo.has(s.id) && !ranked.has(s.id)).length;
     const nSetups = Object.keys(db().setups).length;
     rankInfo.textContent =
       `${scored.toLocaleString()} of ${total.toLocaleString()} systems scored on all ${seeds().length} datasets under this scoring setup` +
       (scores.filling() ? ', scoring more…' : '.') +
+      (below ? ` ${below.toLocaleString()} below the baseline (some relation not carried at least once) left out.` : '') +
       ` The database holds ${nSetups} scoring setup${nSetups === 1 ? '' : 's'}.` +
       (scores.view().exactOnly && scores.looseCount() ? ` ${scores.looseCount().toLocaleString()} loose systems hidden.` : '');
     scoreAllBtn.hidden = scored >= total || scores.filling()?.all === true;
@@ -194,7 +199,7 @@ export function mountDatabaseTab(root: HTMLElement, deps: DatabaseDeps): Databas
             ? `<div class="dbfam"><b>${esc(familyLabel(fam.key))}</b>${fam.size > 1 ? ` <button class="dbfamtoggle" data-fam="${esc(fam.key)}" title="${opened.has(fam.key) ? 'Hide' : 'Show'} the other systems of this family">${opened.has(fam.key) ? '−' : '+'}${fam.size - 1} more</button>` : ''}</div>`
             : '';
         const cls = [r.systemId === rowOf('bars') ? 'sysbaseline' : '', fam && !fam.leader ? 'dbmember' : ''].filter(Boolean).join(' ');
-        return `<tr data-id="${esc(r.systemId)}"${cls ? ` class="${cls}"` : ''}><td class="num" title="position ${i + 1} by mean score">${r.bin}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${famCell}${esc(r.name)}${fam?.twin ? ' <span class="systag" title="The same drawings as a system above with x and y swapped">x↔y twin</span>' : ''}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
+        return `<tr data-id="${esc(r.systemId)}"${cls ? ` class="${cls}"` : ''}><td class="num" title="position ${i + 1} by mean score">${r.bin}</td><td><canvas class="dbthumb" data-id="${esc(r.systemId)}" title="Click to enlarge"></canvas></td><td>${famCell}${esc(r.name)}${fam?.twin ? ' <span class="systag" title="The same drawings as a system above with x and y swapped">x↔y twin</span>' : ''}${builtin ? ' <span class="systag">built-in</span>' : lib.has(r.systemId) ? ' <span class="systag">yours</span>' : ''}${r.n < seeds().length ? ` <span class="muted">(${r.n})</span>` : ''}${specLine(byId.get(r.systemId))}</td><td class="num">${Number.isNaN(r.baseline) ? '<span class="muted" title="scored before the baseline existed">–</span>' : r.baseline.toFixed(2)}</td><td class="num">${r.mean.toFixed(3)}</td><td class="num" title="spread across datasets (SD) ${r.sd.toFixed(3)}">±${r.pm.toFixed(3)}</td><td class="num">${(100 * r.winRate).toFixed(0)}%</td><td class="num">${move}</td><td><button class="dbopen" data-id="${esc(r.systemId)}">Sandbox</button>${add}</td></tr>`;
       })
       .join('');
     const frame = frameFromConfig(cfg);

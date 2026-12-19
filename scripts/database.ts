@@ -6,6 +6,9 @@
 //                                                                     every dataset, score it
 //   npm run database -- --enum enum.json --merge scores-*.json --out src/core/systems/database.json
 //   npm run database -- --enum enum.json --limit 20                   a quick timing sample
+//   npm run database -- --from-bundle src/core/systems/database.json --shard k/4 --out scores-k.json
+//                       (and --merge … with --from-bundle) rescore the bundle's own systems: no
+//                       enumeration (a scoring change that alters every setup's signature)
 //
 // Each system is drawn once per dataset and scored under every distinct structural setup the
 // Scoring panel's switches can reach (core/systems/database.ts structuralSetups — 6 today; every
@@ -44,9 +47,17 @@ if (famFile) {
   writeFileSync(famFile, JSON.stringify(b));
   process.exit(0);
 }
+// --from-bundle FILE: rescore the systems an existing bundle holds (same templates, no
+// enumeration) — for a scoring change that alters every setup's signature
+const fromBundle = (f: string): EnumerationReport => {
+  const b = JSON.parse(readFileSync(f, 'utf8')) as DatabaseBundle;
+  const e = b.enumeration;
+  return { dataSeed: e.dataSeed, readings: b.readings, specCount: e.specCount, specsTried: e.specCount, feasible: e.feasible, uncanonical: e.uncanonical, outOfSpace: e.outOfSpace ?? 0, systems: b.systems.map(({ family: _f, ...s }) => ({ ...s, total: 0 })) };
+};
 const enumFile = arg('enum');
-if (!enumFile) throw new Error('--enum <merged enumeration report> is required');
-const rep = JSON.parse(readFileSync(enumFile, 'utf8')) as EnumerationReport;
+const bundleFile = arg('from-bundle');
+if (!enumFile && !bundleFile) throw new Error('--enum <merged enumeration report> (or --from-bundle <bundle>) is required');
+const rep = enumFile ? (JSON.parse(readFileSync(enumFile, 'utf8')) as EnumerationReport) : fromBundle(bundleFile!);
 const cfg = databaseCfg(config);
 if (rep.readings.slice().sort().join() !== cfg.systems.database.readings.slice().sort().join())
   throw new Error('the enumeration was not run over the database readings (npm run enumerate -- --database)');
@@ -55,7 +66,7 @@ const setups = structuralSetups(config).map((x) => x.cfg);
 const out = arg('out');
 
 if (argv.includes('--merge')) {
-  const files = argv.slice(argv.indexOf('--merge') + 1).filter((f, i, a) => !f.startsWith('--') && a[i - 1] !== '--out' && a[i - 1] !== '--enum');
+  const files = argv.slice(argv.indexOf('--merge') + 1).filter((f, i, a) => !f.startsWith('--') && a[i - 1] !== '--out' && a[i - 1] !== '--enum' && a[i - 1] !== '--from-bundle');
   const db: ScoreDbData = emptyDb();
   for (const f of files) importScoreDb(db, readFileSync(f, 'utf8'));
   // systems the shards banned (a drawing left the figure space, config figureSpace) have no scores:

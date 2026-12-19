@@ -32,6 +32,27 @@ export const config = {
     w_ratio: 4.0,
   },
 
+  // ── SYSTEM score vs EVOLVER score (2026-12-17, Gabriel) ────────────────────────────────────
+  // Two named scores share every term below. The EVOLVER score (strict.on = false, the default)
+  // grades each ladder rung by its fidelity f ∈ [0,1], so the evolver is pulled toward accuracy.
+  // The SYSTEM score (strict.on = true; the Database and Systems tabs) is for systems made by a
+  // production rule: only near-perfect answers count. Each rung's fidelity is replaced by a steep
+  // smooth step BEFORE anything reads it,
+  //     credit_r = σ(k·(f_r − pass)),
+  // so a reading earns a rung only when it is perfect or nearly so, and every downstream term
+  // (relation credit, "extra matching readings", bonuses, the data-ink penalty) sees the stepped
+  // cells. Visibility (salience, item visibility) is NOT stepped: it multiplies as before.
+  //   pass      — measured on the 13-reading database's exact systems (scratch probe 2026-12-18):
+  //               an ordinal rung is either 1 or ≤ 0.97 (one swapped pair of 12), interval/ratio
+  //               rungs of carrying readings sit at ≥ 0.999, and affine near-misses at ratio ≈ 0.90.
+  //               0.98 separates them.
+  //   sharpness — k = 1000: credit 0.007 at f = 0.975, 0.5 at 0.98, 0.99995 at 0.99; f = 0.97 earns
+  //               e^-10. The step is smooth only so gradients exist; it is meant as pass/fail.
+  // The same step defines a relation's BASELINE (Breakdown.relations[].carried), reported under
+  // both scores: "carried at least once" = 1 − Πₘ(1 − salienceₘ·Π_r credit_r), the smooth OR over
+  // readings that pass EVERY rung of the relation's data type.
+  strict: { on: false, pass: 0.98, sharpness: 1000 },
+
   // ── Ladder surrogate parameters ──────────────────────────────────────────
   // T: dimensionless logistic temperature for the differentiable F_ord surrogate. The margin is
   // normalized by spread(c) (floored at the legibility scale, see `legibility`), so T is scale-free
@@ -832,6 +853,15 @@ export const config = {
       // you untick it (Gabriel 2026-12-16: meaningless variation and ink on page at 2)
       view: { meaninglessVariationStrength: 2, onPageStrength: 2 } as Record<string, number>,
       show: 100, // rows shown in the Database tab's ranking at once
+      // THE SYSTEM SCORE (config.strict; Gabriel 2026-12-17): the Database and Systems tabs score
+      // systems with only near-perfect readings counting, and a system must reach the BASELINE —
+      // every relation "carried at least once" — to be ranked at all.
+      //   systemScore — the tabs open on the System score (untick for the graded Evolver score)
+      //   baseline.required — leave out systems that do not reach the baseline (a tab checkbox)
+      //   baseline.min — reaching it: the mean over the datasets of Σ_R carried(R), as a fraction
+      //                  of the relations (0.99 of 2 = 1.98: a relation may miss on ~1 dataset in 100)
+      systemScore: true,
+      baseline: { required: true, min: 0.99 },
       // FAMILIES (core/systems/families.ts): a system's family is what the data controls in its
       // drawings on the first `familySeeds` datasets — a quantity counts as following the data only
       // if it does in every one of them (Gabriel 2026-12-17: sort the stylistic duplicates)

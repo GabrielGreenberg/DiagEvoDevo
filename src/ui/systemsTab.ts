@@ -119,9 +119,12 @@ export function mountSystemsTab(root: HTMLElement, deps: SystemsDeps): SystemsAp
     const at = rows.findIndex((r) => r.systemId === scores.rowOf(s.id));
     const r = rows[at];
     const n = scores.seeds().length;
+    const b = scores.baselineOf(s.id);
+    if (!r && b.n >= n && !b.reaches)
+      return `<span class="systotal muted" title="The baseline: every data relation carried at least once by a near-perfect, visible reading. Systems below it are not ranked (untick &quot;only systems that reach the baseline&quot; to rank them).">not ranked: below the baseline (carries ${b.baseline.toFixed(2)} relations on average)</span>`;
     if (!r || r.n < n) return `<span class="systotal muted">scoring… (${r?.n ?? 0} of ${n} datasets)</span>`;
     const nBins = rows[rows.length - 1]!.bin;
-    return `<span class="systotal muted" title="Database score: mean over ${n} datasets, 95% interval, rank bin (position ${at + 1} of ${rows.length.toLocaleString()} by mean)">score ${r.mean.toFixed(3)} ±${r.pm.toFixed(3)} · bin ${r.bin} of ${nBins}</span>`;
+    return `<span class="systotal muted" title="Database score: mean over ${n} datasets, 95% interval, rank bin (position ${at + 1} of ${rows.length.toLocaleString()} by mean)">${Number.isNaN(r.baseline) ? '' : `baseline ${r.baseline.toFixed(2)} · `}score ${r.mean.toFixed(3)} ±${r.pm.toFixed(3)} · bin ${r.bin} of ${nBins}</span>`;
   }
 
   function renderCards(): void {

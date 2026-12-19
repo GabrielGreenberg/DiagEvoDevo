@@ -16,7 +16,9 @@ export interface PackedTable {
   createdAt: number;
   rel: string[];
   raw: string[];
-  /** systemId → seed → [rel values…, raw values…] */
+  /** Baseline keys (RawTerms.carried); absent in tables packed before 2026-12-18. */
+  carried?: string[];
+  /** systemId → seed → [rel values…, raw values…, carried values…] */
   cells: Record<string, Record<string, number[]>>;
 }
 export interface PackedScoreDb {
@@ -33,12 +35,13 @@ export function pack(db: ScoreDbData, digits?: number): PackedScoreDb {
       const first = Object.values(t.entries).flatMap((e) => Object.values(e))[0];
       const rel = first ? Object.keys(first.rel).sort() : [];
       const raw = first ? Object.keys(first.raw).sort() : [];
+      const carried = first?.carried ? Object.keys(first.carried).sort() : [];
       const cells: PackedTable['cells'] = {};
       for (const [sys, bySeed] of Object.entries(t.entries)) {
         cells[sys] = {};
-        for (const [seed, r] of Object.entries(bySeed)) cells[sys]![seed] = [...rel.map((k) => r.rel[k] ?? 0), ...raw.map((k) => r.raw[k] ?? 0)].map((x) => (digits ? Number(x.toPrecision(digits)) : x));
+        for (const [seed, r] of Object.entries(bySeed)) cells[sys]![seed] = [...rel.map((k) => r.rel[k] ?? 0), ...raw.map((k) => r.raw[k] ?? 0), ...carried.map((k) => r.carried?.[k] ?? 0)].map((x) => (digits ? Number(x.toPrecision(digits)) : x));
       }
-      return { signature: t.signature, createdAt: t.createdAt, rel, raw, cells };
+      return { signature: t.signature, createdAt: t.createdAt, rel, raw, ...(carried.length ? { carried } : {}), cells };
     }),
   };
 }
@@ -55,7 +58,7 @@ export interface ColumnScoreDb {
   /** Distinct columns: base64 of Float32Array(systems.length × seeds.length), system-major; NaN =
    *  no cell (a system not scored). */
   columns: string[];
-  tables: { signature: string; createdAt: number; rel: string[]; raw: string[]; /** column index per rel then raw key */ cols: number[] }[];
+  tables: { signature: string; createdAt: number; rel: string[]; raw: string[]; /** baseline keys (absent before 2026-12-18) */ carried?: string[]; /** column index per rel, raw, then carried key */ cols: number[] }[];
 }
 
 const toB64 = (a: Float32Array): string => {
@@ -89,11 +92,12 @@ export function packColumns(db: ScoreDbData): ColumnScoreDb {
     const first = Object.values(t.entries).flatMap((e) => Object.values(e))[0];
     const rel = first ? Object.keys(first.rel).sort() : [];
     const raw = first ? Object.keys(first.raw).sort() : [];
-    const cols = [...rel.map((k) => ['rel', k] as const), ...raw.map((k) => ['raw', k] as const)].map(([part, k]) => {
+    const carried = first?.carried ? Object.keys(first.carried).sort() : [];
+    const cols = [...rel.map((k) => ['rel', k] as const), ...raw.map((k) => ['raw', k] as const), ...carried.map((k) => ['carried', k] as const)].map(([part, k]) => {
       const a = new Float32Array(systems.length * seeds.length).fill(NaN);
       systems.forEach((sys, i) => seeds.forEach((seed, j) => {
         const r = t.entries[sys]?.[seed];
-        if (r) a[i * seeds.length + j] = r[part][k] ?? 0;
+        if (r) a[i * seeds.length + j] = r[part]?.[k] ?? 0;
       }));
       const b64 = toB64(a);
       let c = index.get(b64);
@@ -104,7 +108,7 @@ export function packColumns(db: ScoreDbData): ColumnScoreDb {
       }
       return c;
     });
-    tables.push({ signature: t.signature, createdAt: t.createdAt, rel, raw, cols });
+    tables.push({ signature: t.signature, createdAt: t.createdAt, rel, raw, ...(carried.length ? { carried } : {}), cols });
   }
   return { version: 2, systems, seeds, columns, tables };
 }
@@ -158,6 +162,11 @@ function buildTable(t: ColumnScoreDb['tables'][number], col: (k: number) => Floa
       const r: RawTerms = { rel: {}, raw: {} };
       t.rel.forEach((k, q) => (r.rel[k] = cols[q]![at]!));
       t.raw.forEach((k, q) => (r.raw[k] = cols[nr + q]![at]!));
+      if (t.carried?.length) {
+        const c: Record<string, number> = {};
+        t.carried.forEach((k, q) => (c[k] = cols[nr + t.raw.length + q]![at]!));
+        r.carried = c;
+      }
       (table.entries[sys] ??= {})[seed] = r;
     });
   });
@@ -171,7 +180,8 @@ export function unpack(p: unknown): ScoreDbData {
   if (!pk || pk.version !== 1 || !Array.isArray(pk.tables)) return db;
   for (const t of pk.tables) {
     if (!t || typeof t.signature !== 'string' || !Array.isArray(t.rel) || !Array.isArray(t.raw) || !t.cells) continue;
-    const n = t.rel.length + t.raw.length;
+    const carried = Array.isArray(t.carried) ? t.carried : [];
+    const n = t.rel.length + t.raw.length + carried.length;
     const table: SetupTable = { signature: t.signature, createdAt: Number(t.createdAt) || 0, entries: {} };
     for (const [sys, bySeed] of Object.entries(t.cells)) {
       for (const [seed, arr] of Object.entries(bySeed ?? {})) {
@@ -179,6 +189,11 @@ export function unpack(p: unknown): ScoreDbData {
         const r: RawTerms = { rel: {}, raw: {} };
         t.rel.forEach((k, i) => (r.rel[k] = arr[i]!));
         t.raw.forEach((k, i) => (r.raw[k] = arr[t.rel.length + i]!));
+        if (carried.length) {
+          const c: Record<string, number> = {};
+          carried.forEach((k, i) => (c[k] = arr[t.rel.length + t.raw.length + i]!));
+          r.carried = c;
+        }
         (table.entries[sys] ??= {})[seed] = r;
       }
     }
