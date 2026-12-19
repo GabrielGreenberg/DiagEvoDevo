@@ -131,6 +131,7 @@ function makeMeasurement(anchor: Anchor, part: Part, reading: Reading, stamp: Sc
     stamp,
     unitClass: unitClassOf(reading),
     angleKind: angleKindOf(part, reading),
+    derived: isCrossPart(part),
     extract(f: Figure, frame: PositedFrame = frameFromConfig(), page: Page = pageFromConfig(), epsSort?: number) {
       const dir = anchorDir(anchor, page.direction, frame.direction);
       const out = new Float64Array(N_ITEMS);
@@ -242,6 +243,9 @@ export interface Carrier {
   readonly aliases: readonly string[];
   /** The canonical member's extraction paths (all members extract the SAME vector by construction). */
   readonly measurement: Measurement;
+  /** A function of other readings (Measurement.derived): may carry, is never charged as data ink.
+   *  Every member of a class agrees (cross parts only merge with the same cross part). */
+  readonly derived: boolean;
 }
 
 /** The extensional-equivalence class key of a cell under the configured geometry (structural).
@@ -315,6 +319,7 @@ export function allCarriers(cfg: Config = config): Carrier[] {
       unitClass: canonical.unitClass,
       aliases: members.filter((m) => m !== canonical).map((m) => m.id),
       measurement: canonical,
+      derived: canonical.derived,
     });
   }
   return out;

@@ -282,7 +282,7 @@ export const SCORING_OPTIONS: readonly ScoringOption[] = [
   ...weightedTerm({
     id: 'meaninglessVariation',
     label: 'Penalty for meaningless variation',
-    help: 'Charges for any reading that varies visibly across the segments without tracking the data, such as bars with ragged baselines or random tilts. Pushes unused properties to stay constant.',
+    help: 'Charges for any reading that varies visibly across the segments without tracking the data, such as bars with ragged baselines or random tilts. Pushes unused properties to stay constant. End readings (the height of a line’s left end, the x of its lower end, …) are never charged: they only repeat what the other readings already show, so each visible fact is charged once.',
     strengthLabel: 'Meaningless-variation penalty strength',
     strengthHelp: 'How much each visibly-varying but meaningless reading costs.',
     section: 'core',

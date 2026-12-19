@@ -936,6 +936,19 @@ rendered as pick-up-sticks, and v1's reward structure actively *resisted* ground
 frozen carrier was lost mean-reward). No chart form is hard-coded — bars, dots, and dials
 all quiet their meaningless variation.
 
+**Each visible fact is charged once (derived readings, 2026-12-18).** Some census readings are
+*functions of other readings*: the cross-selected ends (left-end y, right-end y, lower-end x,
+upper-end x) are fixed once a segment's left x, right x, lower y, upper y and its tilt's sense
+(/ or \\) are fixed. Such a **derived** reading (`Measurement.derived`) can show no variation the
+readings it is made of do not already show, so the data-ink mean runs over the non-derived
+carriers only — numerator and denominator (`config.dataInk.derived = 'exempt'`). A derived reading
+still CARRIES relations like any other (a slope graph's left-end y = rank). Without the rule a
+slope graph paid twice for its tilts: a tiny tilt flip / ↔ \\ reads as a full rail-width jump in
+lower-end x, though the reader sees only the small tilt change (already charged on tilt). Leaving
+derived carriers out of the denominator also means switching them on can neither add a charge nor
+dilute anyone else's. (Open: the mean over carriers still dilutes when non-derived readings are
+added; a per-reading sum is the alternative.)
+
 - **Frozen degrees of freedom** (`frozenDof`: `Var(lower y) + circularVar(θ_ax)` — the
   shared-baseline and common-orientation pressures in exchange-invariant vocabulary; §3's
   no-consult rule binds even zero-weighted terms) and
