@@ -24,7 +24,11 @@ the smooth step on "every single thing you could be carrying". CONCEPT §6 "Two 
 - scripts/database.ts --from-bundle: rescore the bundle's own systems without enumerating.
 - Measured (10 datasets, penalties at 2, exact systems): 310 of 821 reach the baseline; System
   score top: built-in bars 1.514, vertical bars 1.495, horizontal bars 1.495, leaning sticks 1.452.
-- Tests: core/systemScore.test.ts (16). Bundle rebuild pending (every signature changed).
+- Tests: core/systemScore.test.ts (16); app tests updated for the baseline column and cut.
+- Bundle rescored on Gabriel's Mac (`--from-bundle`, 11 shards, ~15 min): 1,113 systems × 100
+  datasets × 96 setups, 77 MB (GitHub warns over 50 MB; 100 MB is the hard limit — another
+  doubling of setups will not fit). Default view: 251 of 826 shown systems reach the baseline.
+  The merge step needs a larger Node heap (shard files ~1.9 GB).
 
 ### ✅ WORKBENCH step 19: the Systems tab scores from the database (2026-12-17)
 User: "the systems tab should get all its scoring options, and the score data, from the database,
