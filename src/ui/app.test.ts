@@ -1490,7 +1490,7 @@ describe('app: the Systems tab (cards + census)', () => {
     await dbReady(root);
     const barsRow = (): HTMLElement => q<HTMLElement>(root, `.dbtable tr[data-id="${dbTwins().get('bars') ?? 'bars'}"]`);
     const cell = (n: number): string => barsRow().querySelector(`td:nth-child(${n})`)!.textContent!;
-    const dbLine = (): string => `score ${cell(4)} ${cell(5)} · bin ${cell(1)} of `;
+    const dbLine = (): string => `baseline ${cell(4)} · score ${cell(5)} ${cell(6)} · bin ${cell(1)} of `;
     const card = (): string => q<HTMLElement>(root, '.syscard[data-id="bars"] .systotal').textContent!;
     const fromDb = dbLine();
     open(root);
@@ -1795,7 +1795,7 @@ describe('app: systems from figures (read, idealize, relax, save)', () => {
 const dbOpen = (root: HTMLElement): void => q<HTMLButtonElement>(root, '[data-tab-btn="database"]').click();
 const dbInfo = (root: HTMLElement): string => q<HTMLElement>(root, '#databasetab .sysrankinfo').textContent!;
 const dbNames = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(3)')].map((t) => t.textContent!);
-const dbMeans = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(4)')].map((t) => t.textContent!);
+const dbMeans = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(5)')].map((t) => t.textContent!);
 /** Built-ins the Database tab ranks as their own rows: those drawing inside the figure space (no
  *  negative coordinates) that are not a bundle system already (bundleTwins: ranked as that row). */
 const dbBuiltins = (): number => {
@@ -1847,6 +1847,11 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     expect(fams.size).toBeGreaterThan(10);
     expect(q<HTMLElement>(root, '.dbbars').textContent).toMatch(/^Bar chart is in bin \d+ of /);
     expect(q<HTMLElement>(root, '#databasetab .sidepane').contains(q<HTMLElement>(root, '#scoringpanel'))).toBe(true);
+    // the baseline rule (on by default): every ranked row carries every relation at least once,
+    // and the tab says how many systems it left out
+    const base = [...root.querySelectorAll<HTMLElement>('.dbtable tbody tr td:nth-child(4)')].map((t) => Number(t.textContent));
+    for (const b of base) expect(b).toBeGreaterThanOrEqual(config.systems.database.baseline.min * 2 - 0.005);
+    expect(dbInfo(root)).toMatch(/ [\d,]+ below the baseline \(some relation not carried at least once\) left out\./);
     // the means are sorted best first
     const m = dbMeans(root).map(Number);
     for (let i = 1; i < m.length; i++) expect(m[i]!).toBeLessThanOrEqual(m[i - 1]!);
@@ -1898,7 +1903,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
     const labels = leaders.map((r) => r.querySelector('.dbfam b')!.textContent);
     expect(new Set(labels).size).toBe(labels.length); // one row per family
     // a family's leader is its best member: means descend down the leaders
-    const means = leaders.map((r) => Number(r.querySelector('td:nth-child(4)')!.textContent));
+    const means = leaders.map((r) => Number(r.querySelector('td:nth-child(5)')!.textContent));
     for (let i = 1; i < means.length; i++) expect(means[i]!).toBeLessThanOrEqual(means[i - 1]!);
     // the bars family: open it — its members follow, no better than the leader, one of them a twin
     const bars = leaders.find((r) => r.querySelector('.dbfam b')!.textContent === 'bars')!;
@@ -1998,7 +2003,7 @@ describe('app: the Database tab (every complete system, ranked)', () => {
       await dbReady(root);
       dbSetNum(root, 'bestDominance', 4); // a number, not a switch: not in the bundle
       const want = new RegExp(`^${(dbBuiltins() + dbTwins().size + 2).toLocaleString()} of ${dbTotal().toLocaleString()} systems scored on all`);
-      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(`${want.source}.* under this scoring setup\\. The database holds ${((bundledDb as unknown as { scores: { tables: unknown[] } }).scores.tables.length + 1)} scoring setups`)), { timeout: 400_000, interval: 200 });
+      await vi.waitFor(() => expect(dbInfo(root)).toMatch(new RegExp(`${want.source}.* under this scoring setup\\.( [\\d,]+ below the baseline[^.]*\\.)? The database holds ${((bundledDb as unknown as { scores: { tables: unknown[] } }).scores.tables.length + 1)} scoring setups`)), { timeout: 400_000, interval: 200 });
       expect(root.querySelector('#databasetab .dbscoreall')!.hasAttribute('hidden')).toBe(false);
       root.remove();
       const again = mount();
