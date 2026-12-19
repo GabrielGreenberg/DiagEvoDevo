@@ -5,7 +5,9 @@
 // object, shared by the Database tab and the Systems tab, holds
 //
 //   • the VIEW: which data family, whether the database's view strengths apply ("penalties at 2"),
-//     and the bins' α — set from either tab, seen by both;
+//     the bins' α, the System or Evolver score, and the baseline rule (only systems that carry
+//     every relation at least once; or rank by that baseline alone) — set from either tab, seen
+//     by both;
 //   • the SCORING SETUP that view stands for: the Scoring panel's options over the database
 //     readings (databaseCfg), in the chosen family, with the view's strengths;
 //   • the SCORE DATA: the bundled database (read-only) under your own scores (localStorage), and
@@ -22,10 +24,10 @@ import { readScoringValues, type ScoringValues } from '../scoringOptions';
 import { seedToDataSet } from '../core/data';
 import type { Figure } from '../core/figure';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
-import { bundleDefinitions, bundleTwins, databaseCfg, databaseSeeds, drawsInFigureSpace, familyCfg, isDatabaseBundle, systemFamily, type DatabaseBundle, type DataFamily } from '../core/systems/database';
+import { bundleDefinitions, bundleTwins, databaseCfg, scoreKindCfg, databaseSeeds, drawsInFigureSpace, familyCfg, isDatabaseBundle, systemFamily, type DatabaseBundle, type DataFamily } from '../core/systems/database';
 import type { FamilyInfo } from '../core/systems/families';
 import { systemFromDefinition, type SystemDefinition } from '../core/systems/define';
-import { emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankRow, type ScoreDbData, type SetupTable } from '../core/systems/scoreDb';
+import { baselineOf, baselineRule, emptyDb, fillSteps, linearWeights, missing, rank, structuralSignature, type RankOptions, type RankRow, type ScoreDbData, type SetupTable } from '../core/systems/scoreDb';
 import type { RepSystem } from '../core/systems/system';
 import { defineLazyTable, loadScoreDb, saveScoreDb, unpack } from '../persistence/scoreDb';
 import type { WeightSet } from '../weightSets';
@@ -53,6 +55,14 @@ export interface ScoreView {
   /** Rank only EXACT systems (config systems.database.exactOnly): a bundled system whose
    *  held-still readings drift in its drawing is left out; built-ins and yours always stay. */
   exactOnly: boolean;
+  /** The SYSTEM score (config.strict on: only near-perfect readings count; config
+   *  systems.database.systemScore) or the graded EVOLVER score. */
+  systemScore: boolean;
+  /** Rank only systems that reach the BASELINE — every relation carried at least once
+   *  (config systems.database.baseline). */
+  baselineRequired: boolean;
+  /** Rank by the baseline alone ("carried at least once"), not the full score. */
+  byBaseline: boolean;
 }
 
 export interface SystemScores {
@@ -88,6 +98,9 @@ export interface SystemScores {
   mine(): ScoreDbData;
   /** Forget the merged view after `mine` changed (an import). */
   reloadMine(): void;
+  /** A system's mean baseline under the setup now (Σ_R carried over its stored datasets; NaN if
+   *  none are stored or they predate the baseline), and whether it reaches the baseline rule. */
+  baselineOf(id: string): { baseline: number; n: number; reaches: boolean };
   /** The ranking under the setup now, and each system's bin under Default (same view). */
   ranking(): { rows: RankRow[]; def: Map<string, number> };
   /** Every weight set with the setup it stands for (in the view's family, its own strengths). */
@@ -107,14 +120,24 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
     for (const f of subs) f();
   };
   const cfg0 = deps.getCfg();
-  let view: ScoreView = { family: cfg0.systems.database.families[0]!, penaltiesAt2: true, alpha: cfg0.systems.database.bins.alpha, exactOnly: cfg0.systems.database.exactOnly };
+  const db00 = cfg0.systems.database;
+  let view: ScoreView = {
+    family: db00.families[0]!,
+    penaltiesAt2: true,
+    alpha: db00.bins.alpha,
+    exactOnly: db00.exactOnly,
+    systemScore: db00.systemScore,
+    baselineRequired: db00.baseline.required,
+    byBaseline: false,
+  };
 
   const viewed = (cfg: Config, withStrengths = true): Config => {
     const fc = familyCfg(cfg, view.family);
-    const v = withStrengths && view.penaltiesAt2 ? familyCfg(databaseCfg(deps.cfgForValues({ ...readScoringValues(fc), ...fc.systems.database.view })), view.family) : fc;
+    const v = scoreKindCfg(withStrengths && view.penaltiesAt2 ? familyCfg(databaseCfg(deps.cfgForValues({ ...readScoringValues(fc), ...fc.systems.database.view })), view.family) : fc, view.systemScore);
     const db0 = v.systems.database;
-    return { ...v, systems: { ...v.systems, database: { ...db0, bins: { ...db0.bins, alpha: view.alpha } } } };
+    return { ...v, systems: { ...v.systems, database: { ...db0, bins: { ...db0.bins, alpha: view.alpha }, baseline: { ...db0.baseline, required: view.baselineRequired } } } };
   };
+  const rankOpts = (cfg: Config): RankOptions => ({ by: view.byBaseline ? 'baseline' : 'score', minBaseline: baselineRule(cfg) });
   const cfgNow = (): Config => viewed(databaseCfg(deps.getCfg()));
 
   // ── the bundle (read-only) and your scores (localStorage), kept apart ───────────────────
@@ -258,12 +281,12 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
   // fill writes into ONE setup's table, so each ranking is keyed by its own setup's write count:
   // filling a new setup leaves the Default bins alone.
   const written = new Map<string, number>(); // structural signature → cells written by the fill
-  type RankKey = { db: ScoreDbData; sig: string; w: string; n: number; v: number; alpha: number; exact: boolean };
+  type RankKey = { db: ScoreDbData; sig: string; w: string; n: number; v: number; alpha: number; exact: boolean; opts: string };
   const keyOf = (d: ScoreDbData, cfg: Config, n: number): RankKey => {
     const sig = structuralSignature(cfg);
-    return { db: d, sig, w: JSON.stringify(linearWeights(cfg)), n, v: written.get(sig) ?? 0, alpha: view.alpha, exact: view.exactOnly };
+    return { db: d, sig, w: JSON.stringify(linearWeights(cfg)), n, v: written.get(sig) ?? 0, alpha: view.alpha, exact: view.exactOnly, opts: JSON.stringify(rankOpts(cfg)) };
   };
-  const sameKey = (a: RankKey, b: RankKey): boolean => a.db === b.db && a.sig === b.sig && a.w === b.w && a.n === b.n && a.v === b.v && a.alpha === b.alpha && a.exact === b.exact;
+  const sameKey = (a: RankKey, b: RankKey): boolean => a.db === b.db && a.sig === b.sig && a.w === b.w && a.n === b.n && a.v === b.v && a.alpha === b.alpha && a.exact === b.exact && a.opts === b.opts;
   let rankMemo: { rowsKey: RankKey; rows: RankRow[]; defKey: RankKey; def: Map<string, number> } | null = null;
   const ranking = (): { rows: RankRow[]; def: Map<string, number> } => {
     const cfg = cfgNow();
@@ -272,11 +295,21 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
     const d = db();
     const rowsKey = keyOf(d, cfg, sys.length);
     const defKey = keyOf(d, dcfg, sys.length);
-    const rows = rankMemo && sameKey(rankMemo.rowsKey, rowsKey) ? rankMemo.rows : rank(d, cfg, sys, seeds());
+    const rows = rankMemo && sameKey(rankMemo.rowsKey, rowsKey) ? rankMemo.rows : rank(d, cfg, sys, seeds(), linearWeights(cfg), rankOpts(cfg));
     // the BIN of each system under the Default setup (seen in the same view)
-    const def = rankMemo && sameKey(rankMemo.defKey, defKey) ? rankMemo.def : new Map(rank(d, dcfg, sys, seeds()).map((r) => [r.systemId, r.bin]));
+    const def = rankMemo && sameKey(rankMemo.defKey, defKey) ? rankMemo.def : new Map(rank(d, dcfg, sys, seeds(), linearWeights(dcfg), rankOpts(dcfg)).map((r) => [r.systemId, r.bin]));
     rankMemo = { rowsKey, rows, defKey, def };
     return rankMemo;
+  };
+
+  const baselineOfId = (id: string): { baseline: number; n: number; reaches: boolean } => {
+    const cfg = cfgNow();
+    const t = db().setups[structuralSignature(cfg)]?.entries[rowOf(id)];
+    const cells = seeds().map((seed) => t?.[seed]).filter((x): x is NonNullable<typeof x> => !!x);
+    const baseline = cells.length ? cells.reduce((a, r) => a + baselineOf(r), 0) / cells.length : NaN;
+    const nRel = cells[0]?.carried ? Object.keys(cells[0].carried).length : 0;
+    const min = baselineRule(cfg);
+    return { baseline, n: cells.length, reaches: min === undefined || Number.isNaN(baseline) || baseline >= min * nRel };
   };
 
   // ── background scoring of what the setup is missing ─────────────────────────────────────
@@ -401,6 +434,7 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
       rankMemo = null;
       notify();
     },
+    baselineOf: baselineOfId,
     ranking,
     setCfgs,
     ensureFilled,
@@ -421,17 +455,24 @@ const A_HI = 0.2;
 const alphaOf = (k: number): number => Number((A_LO * Math.pow(A_HI / A_LO, k / 100)).toPrecision(2));
 const sliderOf = (alpha: number): number => Math.round((100 * Math.log(alpha / A_LO)) / Math.log(A_HI / A_LO));
 
-/** Fill `el` with the view's controls (data family, penalties at 2, bins α) and keep them in step
+/** Fill `el` with the view's controls (data family, penalties at 2, System/Evolver score, the
+ *  baseline rule, bins α) and keep them in step
  *  with the shared view: a change on one tab shows on the other. */
 export function mountScoreView(el: HTMLElement, scores: SystemScores, families: readonly DataFamily[], labels: Record<DataFamily, string>): void {
   el.classList.add('sysctl', 'dbviewctl');
-  el.innerHTML = `<label title="Which datasets the systems are scored on (the same seeds, two kinds of data)">data <select class="dbfamily">${families.map((f) => `<option value="${escHtml(f)}">${escHtml(labels[f])}</option>`).join('')}</select></label> <label title="The database's default view: these two penalty strengths at 2, whatever the Scoring panel says. Untick to rank under the Scoring panel exactly."><input type="checkbox" class="dbview"> penalties at 2 (meaningless variation, ink on page)</label> <label title="Bins: the chance, per round, of wrongly calling any system worse than the bin's leader (Holm-corrected). Lower: fewer, wider bins; higher: more, finer bins.">bins α <input type="range" class="dbalpha" min="0" max="100" step="1"> <span class="dbalphav"></span></label>`;
+  el.innerHTML = `<label title="Which datasets the systems are scored on (the same seeds, two kinds of data)">data <select class="dbfamily">${families.map((f) => `<option value="${escHtml(f)}">${escHtml(labels[f])}</option>`).join('')}</select></label> <label title="The database's default view: these two penalty strengths at 2, whatever the Scoring panel says. Untick to rank under the Scoring panel exactly."><input type="checkbox" class="dbview"> penalties at 2 (meaningless variation, ink on page)</label> <label title="System score: a reading counts only when it is perfect or nearly so (every rung of the ladder at ${scores.cfg().strict.pass} or better), for systems made by a production rule. Evolver score: readings are graded by how accurate they are, as the evolver sees them."><select class="dbscore"><option value="system">System score</option><option value="evolver">Evolver score</option></select></label> <label title="The baseline: each data relation carried at least once by a near-perfect, visible reading. Systems that do not carry every relation are left out of the ranking."><input type="checkbox" class="dbbase"> only systems that reach the baseline</label> <label title="Rank by the baseline alone (how many relations are carried at least once), instead of the full score."><input type="checkbox" class="dbbyb"> rank by baseline only</label> <label title="Bins: the chance, per round, of wrongly calling any system worse than the bin's leader (Holm-corrected). Lower: fewer, wider bins; higher: more, finer bins.">bins α <input type="range" class="dbalpha" min="0" max="100" step="1"> <span class="dbalphav"></span></label>`;
   const familySel = el.querySelector('.dbfamily') as HTMLSelectElement;
   const viewBox = el.querySelector('.dbview') as HTMLInputElement;
   const alphaIn = el.querySelector('.dbalpha') as HTMLInputElement;
   const alphaOut = el.querySelector('.dbalphav') as HTMLElement;
+  const scoreSel = el.querySelector('.dbscore') as HTMLSelectElement;
+  const baseBox = el.querySelector('.dbbase') as HTMLInputElement;
+  const byBox = el.querySelector('.dbbyb') as HTMLInputElement;
   const sync = (): void => {
     const v = scores.view();
+    scoreSel.value = v.systemScore ? 'system' : 'evolver';
+    baseBox.checked = v.baselineRequired;
+    byBox.checked = v.byBaseline;
     familySel.value = v.family;
     viewBox.checked = v.penaltiesAt2;
     if (alphaOf(Number(alphaIn.value)) !== v.alpha) alphaIn.value = String(sliderOf(v.alpha));
@@ -441,5 +482,8 @@ export function mountScoreView(el: HTMLElement, scores: SystemScores, families: 
   scores.subscribe(sync);
   familySel.addEventListener('change', () => scores.setView({ family: familySel.value as DataFamily }));
   viewBox.addEventListener('change', () => scores.setView({ penaltiesAt2: viewBox.checked }));
+  scoreSel.addEventListener('change', () => scores.setView({ systemScore: scoreSel.value === 'system' }));
+  baseBox.addEventListener('change', () => scores.setView({ baselineRequired: baseBox.checked }));
+  byBox.addEventListener('change', () => scores.setView({ byBaseline: byBox.checked }));
   alphaIn.addEventListener('input', () => scores.setView({ alpha: alphaOf(Number(alphaIn.value)) }));
 }

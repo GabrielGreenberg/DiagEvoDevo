@@ -16,9 +16,9 @@
 // fIntCirc (Mardia circular–linear R², wrap/rotation-invariant), fRatio (unchanged: circular-
 // appropriate as-is — see RATIO_RUNG)}; length carriers are untouched.
 
-import { Value, val, add, mul } from '../autograd/engine';
+import { Value, val, add, mul, sub, sigmoid } from '../autograd/engine';
 import { ScaleType, scaleLeq } from '../scale';
-import type { Config } from '../../config';
+import { config as DEFAULTS, type Config } from '../../config';
 import type { AngleKind, UnitClass } from '../measurements/types';
 import {
   tauSym,
@@ -135,6 +135,28 @@ export function maxRewardFor(dataType: ScaleType, cfg: Config): number {
   return rungsForData(dataType).reduce((s, r) => s + r.weight(cfg), 0);
 }
 
+// ── rung credit: graded (EVOLVER score) or pass/fail (SYSTEM score; config.strict) ──────────────
+
+/** The pass mark of one rung's fidelity: σ(k·(f − pass)) (config.strict). Defined whether or not
+ *  the System score is on — the baseline ("carried at least once") always uses it. */
+export function passMark(f: number, cfg: Config): number {
+  const s = cfg.strict ?? DEFAULTS.strict; // snapshots older than the knob: the default step
+  return 1 / (1 + Math.exp(-s.sharpness * (f - s.pass)));
+}
+
+/** What a rung's fidelity earns (exact): f itself under the Evolver score; its pass mark under the
+ *  System score. Snapshots older than config.strict read as the Evolver score. */
+export function rungCredit(f: number, cfg: Config): number {
+  return cfg.strict?.on ? passMark(f, cfg) : f;
+}
+
+/** Differentiable twin of rungCredit. Under the Evolver score it returns f itself (same node:
+ *  the graded tape is unchanged). */
+export function rungCreditValue(f: Value, cfg: Config): Value {
+  if (!cfg.strict?.on) return f;
+  return sigmoid(mul(val(cfg.strict.sharpness), sub(f, val(cfg.strict.pass))));
+}
+
 export interface RungValue {
   name: RungName;
   f: Value; // the differentiable fidelity ∈ [0,1]
@@ -164,7 +186,7 @@ export function rewardValue(
   const rungs: RungValue[] = [];
   for (const r of rs) {
     const f = r.fDiff(c, v, cfg, unit, w, angleKind);
-    total = add(total, mul(val(r.weight(cfg)), f));
+    total = add(total, mul(val(r.weight(cfg)), rungCreditValue(f, cfg)));
     rungs.push({ name: r.name, f });
   }
   return { total, rungs };
@@ -195,7 +217,7 @@ export function rewardExact(
   const rungs: RungExact[] = [];
   for (const r of rs) {
     const f = r.fExact(c, v, cfg, unit, w, angleKind);
-    total += r.weight(cfg) * f;
+    total += r.weight(cfg) * rungCredit(f, cfg);
     rungs.push({ name: r.name, f });
   }
   return { total, rungs };

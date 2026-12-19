@@ -420,6 +420,31 @@ Each rung's failure names a chart pathology: wrong order (bottom); right order/w
 spacing = log-or-√ scale (miss interval); right spacing/wrong zero = truncated baseline
 (miss ratio). Dropping the shared baseline is exactly the demotion from ratio to interval.
 
+### Two scores: Evolver and System (2026-12-17)
+
+The ladder above is the **Evolver score**: each rung earns its fidelity f ∈ [0,1], so accuracy is
+rewarded by degree and the evolver can climb toward it. Systems in the database are different
+objects: each is a *production rule* (data → drawing), so a reading either answers perfectly or it
+does not, and partial accuracy is not a virtue to reward. The **System score** (`config.strict`)
+replaces every rung's fidelity by a steep smooth step before anything reads it,
+
+    credit_r = σ(k·(f_r − pass)),   pass = 0.98, k = 1000,
+
+so a reading earns a rung only when it is perfect or nearly so. Everything downstream (relation
+aggregation, extra matching readings, bonuses, the data-ink penalty) sees the stepped cells;
+visibility (salience, item visibility) is not stepped. The pass grade was measured on the exact
+database systems: ordinal rungs are 1 or ≤ 0.97 (one swapped pair of 12), carrying interval/ratio
+rungs sit at ≥ 0.999, affine near-misses at ratio ≈ 0.90.
+
+The **baseline** — "carried at least once" — is reported under both scores:
+
+    carried(R) = 1 − Πₘ (1 − salienceₘ · Π_r σ(k·(f_{m,r} − pass)))
+
+the smooth OR over readings that pass *every* rung of R's data type. Σ_R carried(R) counts the
+relations the figure carries perfectly. In the Database and Systems tabs a system must reach the
+baseline (mean ≥ 0.99 of the relations, `systems.database.baseline`) to be ranked; the ranking can
+also be read by the baseline alone.
+
 ### Weight calibration (open problem, flagged)
 `F_int` (an r²) and `F_ratio` (an exp-of-variance) are not on a common natural unit, so
 `w_ord, w_int, w_ratio` do real work; they stay in `config`. The preferred principled

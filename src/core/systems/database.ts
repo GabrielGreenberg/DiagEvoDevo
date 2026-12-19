@@ -33,6 +33,9 @@ export const familyOf = (cfg: Config): DataFamily => cfg.dataInit.distribution;
 /** cfg drawing its datasets from `family` (part of the score database's signature: the same seed
  *  is a different dataset in another family). */
 export const familyCfg = (cfg: Config, family: DataFamily): Config => (familyOf(cfg) === family ? cfg : { ...cfg, dataInit: { ...cfg.dataInit, distribution: family } });
+/** cfg under the SYSTEM score (true: config.strict on — only near-perfect readings count) or the
+ *  graded EVOLVER score (false). Part of the score database's signature. */
+export const scoreKindCfg = (cfg: Config, system: boolean): Config => (!!cfg.strict?.on === system ? cfg : { ...cfg, strict: { ...cfg.strict, on: system } });
 /** In words, for the Database tab. */
 export const FAMILY_LABELS: Record<DataFamily, string> = {
   logUniform: 'spread out (log-uniform 10–1000: small values bunch together)',
@@ -188,20 +191,22 @@ export function isDatabaseBundle(x: unknown): x is DatabaseBundle {
 
 /**
  * One representative setup per DISTINCT structural signature reachable with the Scoring panel's
- * on/off and choice options (numbers at their defaults): every combination is applied, and those
- * that differ only in linear weights (bonus/penalty on/off and strengths) collapse to one. These are
- * the setups the bundle stores, so every toggle combination ranks without scoring anything.
+ * on/off and choice options (numbers at their defaults), under both the System and the Evolver
+ * score, in every data family: every combination is applied, and those that differ only in linear
+ * weights (bonus/penalty on/off and strengths) collapse to one. These are the setups the bundle
+ * stores, so every toggle combination ranks without scoring anything.
  */
 export function structuralSetups(cfg: Config, families: readonly DataFamily[] = cfg.systems.database.families): { signature: string; values: Record<string, OptionValue>; family: DataFamily; cfg: Config }[] {
   const switches = SCORING_OPTIONS.filter((o) => o.kind.type !== 'number');
   const out = new Map<string, { signature: string; values: Record<string, OptionValue>; family: DataFamily; cfg: Config }>();
   const rec = (i: number, v: Record<string, OptionValue>): void => {
     if (i === switches.length) {
-      for (const family of families) {
-        const c = familyCfg(databaseCfg(applyScoringValues(cfg, v)), family);
-        const signature = structuralSignature(c);
-        if (!out.has(signature)) out.set(signature, { signature, values: { ...v }, family, cfg: c });
-      }
+      for (const family of families)
+        for (const system of [true, false]) {
+          const c = scoreKindCfg(familyCfg(databaseCfg(applyScoringValues(cfg, v)), family), system);
+          const signature = structuralSignature(c);
+          if (!out.has(signature)) out.set(signature, { signature, values: { ...v }, family, cfg: c });
+        }
       return;
     }
     const o = switches[i]!;

@@ -10,6 +10,26 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### 🔄 WORKBENCH step 20: two scores — Evolver and System; the baseline (2026-12-18)
+Gabriel: "two different scoring systems … for scoring the systems … ignore all systems that don't
+give perfect answers"; a baseline "carried at least once" a system must reach to be considered;
+the smooth step on "every single thing you could be carrying". CONCEPT §6 "Two scores".
+- config.strict {on, pass 0.98, sharpness 1000}: rungs.ts rungCredit/rungCreditValue step every
+  rung under the System score (Evolver = strict off, the old objective bit-exactly).
+- Breakdown.relations[].carried + Breakdown.baseline (exact path); RawTerms.carried, stored in
+  both packed forms; recombine ignores it. rank(…, opts {by, minBaseline}); RankRow.baseline.
+- structuralSetups stores both scores (96 setups); the view gains System/Evolver, "only systems
+  that reach the baseline" (default on) and "rank by baseline only". Database: baseline column;
+  Systems cards: baseline or "below the baseline"; score panel: baseline n/2.
+- scripts/database.ts --from-bundle: rescore the bundle's own systems without enumerating.
+- Measured (10 datasets, penalties at 2, exact systems): 310 of 821 reach the baseline; System
+  score top: built-in bars 1.514, vertical bars 1.495, horizontal bars 1.495, leaning sticks 1.452.
+- Tests: core/systemScore.test.ts (16); app tests updated for the baseline column and cut.
+- Bundle rescored on Gabriel's Mac (`--from-bundle`, 11 shards, ~15 min): 1,113 systems × 100
+  datasets × 96 setups, 77 MB (GitHub warns over 50 MB; 100 MB is the hard limit — another
+  doubling of setups will not fit). Default view: 251 of 826 shown systems reach the baseline.
+  The merge step needs a larger Node heap (shard files ~1.9 GB).
+
 ### ✅ WORKBENCH step 19: the Systems tab scores from the database (2026-12-17)
 User: "the systems tab should get all its scoring options, and the score data, from the database,
 so they can be freely compared". Before, it scored on its own: the app's switched-on readings,
