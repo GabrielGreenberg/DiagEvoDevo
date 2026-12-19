@@ -12,7 +12,7 @@ import { scoreExact } from '../score';
 import { defaultSeeds } from '../systems/census';
 import { databaseCfg } from '../systems/database';
 import { CASES, CASE_SETUPS, caseCell, caseView, evaluateCase, evenSpacing, jitteredSpacing, logSpacing, respacedBars, setupCfg } from './cases';
-import { caseMarkdown, figureSvg } from './report';
+import { caseHtml, caseMarkdown, figureSvg } from './report';
 
 const xs = (f: Float64Array): number[] => Array.from({ length: N_ITEMS }, (_, i) => f[segBase(i)]!);
 
@@ -169,5 +169,25 @@ describe('case studies: the numbers', () => {
     const view = caseView(c, d1, config);
     const svg = figureSvg(c.figures[0]!.build(d1, config), config, view);
     expect(svg.match(/<line /g)!.length).toBe(N_ITEMS + 2); // the bars + two axes
+  });
+
+  it('the HTML page is self-contained: every figure drawn inline, every number shown, the analysis dated, no outside files', () => {
+    const base = { ...config, cases: { ...config.cases, datasets: 3 } };
+    const c = CASES[0]!;
+    const r = evaluateCase(c, base);
+    const svgs = Object.fromEntries(c.figures.map((f) => [f.id, `<svg data-fig="${f.id}"></svg>`]));
+    const html = caseHtml(c, r, { date: 'D', commit: 'C' }, svgs);
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    for (const f of c.figures) {
+      expect(html).toContain(`<svg data-fig="${f.id}">`);
+      for (const s of c.setups) {
+        expect(html).toContain(r.display[f.id]![s.id]!.total.toFixed(3));
+        expect(html).toContain(r.means[f.id]![s.id]!.mean.toFixed(3));
+      }
+    }
+    if (c.analysis) expect(html).toContain(`Written ${c.analysis.asOf}`);
+    expect(html).not.toMatch(/<(img|link|script)\b|src=|href=/);
+    // text is escaped (a title with markup cannot break the page)
+    expect(caseHtml({ ...c, title: '<b>x</b>' }, r, { date: 'D', commit: 'C' }, svgs)).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 });

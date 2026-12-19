@@ -24,8 +24,9 @@ CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the buil
   perfectly (q = 1), and the penalty only charges readings that carry nothing.
 - The data-ink penalty now reports its per-reading PARTS (penalties/registry `partsExact`,
   `PenaltyTermExact.parts`; valueExact = mean of the parts, so the explanation cannot drift).
-- Case studies tab (ui/casesTab.ts) and `npm run cases` (case-studies/<id>.md + SVGs + a dated
-  record in case-studies/records/), from the same evaluation.
+- Case studies tab (ui/casesTab.ts) and `npm run cases` (case-studies/<id>.md, a self-contained
+  <id>.html page for viewing and printing, SVGs, and a dated record in case-studies/records/), from
+  the same evaluation. A case may carry a dated `analysis` (prose) that both write-ups print.
 
 ### ✅ WORKBENCH step 19: the Systems tab scores from the database (2026-12-17)
 User: "the systems tab should get all its scoring options, and the score data, from the database,

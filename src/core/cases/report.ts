@@ -79,5 +79,92 @@ export function caseMarkdown(c: CaseStudy, r: CaseResult, meta: ReportMeta): str
       L.push('');
     }
   }
+  if (c.analysis) {
+    L.push('## Analysis', '', `_Written ${c.analysis.asOf}, about the numbers as they were then._`, '');
+    for (const sec of c.analysis.sections) L.push(`### ${sec.heading}`, '', ...sec.paragraphs.flatMap((p) => [p, '']));
+  }
   return L.join('\n');
+}
+
+// ── HTML ────────────────────────────────────────────────────────────────────────────────────────
+
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const PAGE_CSS = `
+  :root { --ink: #1d2230; --muted: #667085; --line: #e4e7ec; --accent: #1f4e9c; --bg: #f7f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 18px 0 6px; }
+  .stamp { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  .question { font-size: 18px; background: #fff; border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; }
+  .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .fig { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .fig svg { width: 100%; height: auto; display: block; margin: 6px 0; }
+  .fig .name { font-weight: 600; }
+  .fig .note { color: var(--muted); font-size: 13px; }
+  .setups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .setup { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; min-width: 100%; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: bottom; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.total td { font-weight: 700; border-top: 2px solid var(--line); }
+  .pm { color: var(--muted); font-size: 12px; }
+  .small { color: var(--muted); font-size: 13px; }
+  .analysis { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 18px 12px; }
+  @media print { body { background: #fff; } main { padding: 0; } h2 { break-after: avoid; } .fig, .setup, table { break-inside: avoid; } }
+`;
+
+/** The case study as ONE self-contained HTML page (drawings inline as SVG; no external files), for
+ *  viewing anywhere and printing to PDF. `svgs` maps figure id → its drawing (figureSvg). */
+export function caseHtml(c: CaseStudy, r: CaseResult, meta: Omit<ReportMeta, 'image'>, svgs: Readonly<Record<string, string>>): string {
+  const H: string[] = [];
+  H.push(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(c.title)}</title><style>${PAGE_CSS}</style></head><body><main>`);
+  H.push(`<h1>${esc(c.title)}</h1><div class="stamp">Scores generated ${esc(meta.date)} from commit ${esc(meta.commit)}, under the theory as it stood then. Drawings on dataset ${r.displaySeed}; means over ${r.datasets.length} datasets.</div>`);
+  H.push(`<div class="question">${esc(c.question)}</div>`);
+  H.push(`<h2>The figures</h2><div class="figs">${c.figures.map((f) => `<div class="fig"><div class="name">${esc(f.label)}</div>${svgs[f.id] ?? ''}<div class="note">${esc(f.note)}</div></div>`).join('')}</div>`);
+  H.push(`<h2>The scoring setups</h2><div class="setups">${c.setups.map((s) => `<div class="setup"><b>${esc(s.label)}</b><br>${esc(s.help)}</div>`).join('')}</div>`);
+  // headline table: mean over the datasets per setup (the claim), dataset-1 score beside it
+  H.push('<h2>Scores</h2><div class="tablewrap"><table><tr><th>Figure</th>');
+  for (const s of c.setups) H.push(`<th class="num">${esc(s.label)}<br><span class="pm">mean of ${r.datasets.length} ± 95%</span></th>`);
+  for (const s of c.setups) H.push(`<th class="num">${esc(s.label)}<br><span class="pm">dataset ${r.displaySeed}</span></th>`);
+  H.push('</tr>');
+  for (const f of c.figures) {
+    H.push(`<tr><td>${esc(f.label)}</td>`);
+    for (const s of c.setups) {
+      const m = r.means[f.id]?.[s.id];
+      H.push(m ? `<td class="num">${f3(m.mean)} <span class="pm">± ${m.pm.toFixed(3)}</span></td>` : '<td class="num">…</td>');
+    }
+    for (const s of c.setups) H.push(`<td class="num">${f3(r.display[f.id]![s.id]!.total)}</td>`);
+    H.push('</tr>');
+  }
+  H.push(`</table></div><p class="small">± is the 95% interval of the mean over the datasets.</p>`);
+  H.push(`<h2>Where each score comes from</h2><p class="small">Term by term on dataset ${r.displaySeed}; the terms sum to the total.</p>`);
+  for (const s of c.setups) {
+    const cells = c.figures.map((f) => r.display[f.id]![s.id]!);
+    const keys = [...new Set(cells.flatMap((x) => x.terms.filter((t) => Math.abs(t.value) >= 5e-4).map((t) => t.key)))];
+    const label = new Map(cells.flatMap((x) => x.terms.map((t) => [t.key, t.label] as const)));
+    H.push(`<h3>${esc(s.label)}</h3><div class="tablewrap"><table><tr><th>Term</th>${c.figures.map((f) => `<th class="num">${esc(f.label)}</th>`).join('')}</tr>`);
+    for (const k of keys) H.push(`<tr><td>${esc(label.get(k) ?? k)}</td>${cells.map((x) => `<td class="num">${signed(x.terms.find((t) => t.key === k)?.value ?? 0)}</td>`).join('')}</tr>`);
+    H.push(`<tr class="total"><td>Total</td>${cells.map((x) => `<td class="num">${f3(x.total)}</td>`).join('')}</tr></table></div>`);
+    if (cells.some((x) => x.charged.length)) {
+      // the costliest readings across the case, one row each, so the figures compare reading by reading
+      const ids = [...new Set(cells.flatMap((x) => x.charged.slice(0, 4).map((y) => y.id)))];
+      const name = new Map(cells.flatMap((x) => x.charged.map((y) => [y.id, y.label] as const)));
+      H.push(`<p class="small">What the meaningless-variation penalty charges, by reading:</p><div class="tablewrap"><table><tr><th>Reading</th>${c.figures.map((f) => `<th class="num">${esc(f.label)}</th>`).join('')}</tr>`);
+      for (const id of ids) H.push(`<tr><td>${esc(name.get(id) ?? id)}</td>${cells.map((x) => `<td class="num">${signed(-(x.charged.find((y) => y.id === id)?.cost ?? 0))}</td>`).join('')}</tr>`);
+      H.push('</table></div>');
+    }
+  }
+  if (c.analysis) {
+    H.push(`<h2>Analysis</h2><div class="analysis"><p class="small">Written ${esc(c.analysis.asOf)}, about the numbers as they were then.</p>`);
+    for (const sec of c.analysis.sections) H.push(`<h3>${esc(sec.heading)}</h3>${sec.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}`);
+    H.push('</div>');
+  }
+  H.push(`<p class="small" style="margin-top:28px">Generated by <code>npm run cases</code>. The same case is live in the app’s Case studies tab.</p></main></body></html>`);
+  return H.join('');
 }

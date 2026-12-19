@@ -56,6 +56,9 @@ export interface CaseStudy {
   readonly question: string;
   readonly figures: readonly CaseFigure[];
   readonly setups: readonly CaseSetup[];
+  /** What the case showed when it was written up: prose, dated, because the numbers it explains
+   *  are recomputed and can move away from it (the write-ups print the date beside it). */
+  readonly analysis?: { readonly asOf: string; readonly sections: readonly { readonly heading: string; readonly paragraphs: readonly string[] }[] };
 }
 
 // ── setups ──────────────────────────────────────────────────────────────────────────────────────
@@ -142,6 +145,31 @@ const BAR_SPACING: CaseStudy = {
     },
   ],
   setups: CASE_SETUPS,
+  analysis: {
+    asOf: '2026-12-17',
+    sections: [
+      {
+        heading: 'What it shows',
+        paragraphs: [
+          'The score cannot tell the three charts apart. Under Neutral all three score 1.964 (mean of 100 datasets), identical to three decimals. Adding the meaningless-variation penalty does not separate them in favour of even spacing either: the log-compressed chart comes out slightly ahead (1.732 against 1.718, a gap larger than the noise).',
+        ],
+      },
+      {
+        heading: 'Why',
+        paragraphs: [
+          'Label order is read only as an order. A bar’s x position carries the label order perfectly as long as the bars stay in sequence; the gaps between them don’t matter, so every order-preserving spacing gets full credit.',
+          'The penalty charges readings that carry nothing, not readings that carry something unevenly. In all three charts x position fully “uses up” its variation on the label order, so uneven gaps cost nothing. The penalty lands on other readings, such as the distance and angle of each bar seen from the frame origin, which are almost the same in all three.',
+          'The log-compressed chart edges ahead because pushing the right-hand bars together makes their angles from the origin vary a little less, so that reading is charged less.',
+        ],
+      },
+      {
+        heading: 'What it means for the theory',
+        paragraphs: [
+          'Even spacing is a convention the score does not yet explain. The Database gets even spacing by building it into how every system is drawn (order readings at evenly spaced levels), not because the score rewards it. For the score to prefer even spacing, it would need something like an expectation that equal steps in an ordered relation look like equal steps on the page: reading positions at the interval level, or charging the gaps as meaningless variation when they track nothing.',
+        ],
+      },
+    ],
+  },
 };
 
 /** Every case study, in presentation order. */

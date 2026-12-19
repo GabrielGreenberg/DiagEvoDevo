@@ -1,6 +1,7 @@
 // scripts/cases.ts — write every CASE STUDY (core/cases) as a stand-alone write-up
 //
-//   npm run cases                 every case → case-studies/<id>.md, <id>-<figure>.svg, and a
+//   npm run cases                 every case → case-studies/<id>.md, <id>.html (one self-contained
+//                                 page), <id>-<figure>.svg, and a
 //                                 dated record case-studies/records/<id>-<date>.json
 //   npm run cases -- --case <id>  one case
 //
@@ -11,7 +12,7 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { config } from '../src/config';
 import { CASES, caseView, evaluateCase, setupCfg } from '../src/core/cases/cases';
-import { caseMarkdown, figureSvg } from '../src/core/cases/report';
+import { caseHtml, caseMarkdown, figureSvg } from '../src/core/cases/report';
 import { seedToDataSet } from '../src/core/data';
 
 declare const process: { argv: string[] };
@@ -35,8 +36,10 @@ for (const c of CASES.filter((x) => !only || x.id === only)) {
   const cfg = setupCfg(c.setups[0]!);
   const d = seedToDataSet(config.seeds.data, cfg);
   const view = caseView(c, d, cfg);
-  for (const f of c.figures) writeFileSync(`${dir}/${c.id}-${f.id}.svg`, figureSvg(f.build(d, cfg), cfg, view));
+  const svgs = Object.fromEntries(c.figures.map((f) => [f.id, figureSvg(f.build(d, cfg), cfg, view)]));
+  for (const f of c.figures) writeFileSync(`${dir}/${c.id}-${f.id}.svg`, svgs[f.id]!);
   writeFileSync(`${dir}/${c.id}.md`, caseMarkdown(c, r, { date, commit, image: (id) => `${c.id}-${id}.svg` }));
+  writeFileSync(`${dir}/${c.id}.html`, caseHtml(c, r, { date, commit }, svgs));
   writeFileSync(`${dir}/records/${c.id}-${date}.json`, JSON.stringify({ date, commit, ...r }, null, 1));
   console.log(`${c.id}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   for (const f of c.figures)
