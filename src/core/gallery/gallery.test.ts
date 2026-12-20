@@ -76,7 +76,9 @@ describe('gallery: claims and diagnosis', () => {
   it('a tuning diagnosis is exact: its weights make the claim hold', () => {
     // Run on the GRADED visibility gate (salience.sharpness = 1), where the centered-bars claim
     // still fails and needs tuning; under the default threshold every tuning case already holds.
-    const cfg = { ...config, salience: { ...config.salience, sharpness: 1 } };
+    // Also on the per-reading meaningless variation (before 2026-12-20): under 'surplus' the claims
+    // hold without tuning, and the diagnosis needs a failing claim to be exercised.
+    const cfg = { ...config, salience: { ...config.salience, sharpness: 1 }, dataInk: { ...config.dataInk, definition: 'perReading' as const } };
     let tuned = 0;
     for (const e of entries as GalleryEntry[]) {
       const v = evaluateEntry({ ...e, status: 'known-violation' }, cfg, bounds);

@@ -12,6 +12,7 @@ import type { Page, PositedFrame } from '../frame';
 import type { DataSet } from '../data';
 import type { AssignmentMap } from '../assignment';
 import type { Measurement } from '../measurements/types';
+import type { Carrier } from '../measurements/registry';
 import { spuriousness } from './spuriousness';
 import { frozenDof } from './frozenDof';
 import { economy } from './economy';
@@ -24,6 +25,11 @@ export type PenaltyName = 'spuriousness' | 'frozenDof' | 'economy' | 'offPageInk
  *  once per eval and passes them down; the penalty layer never re-extracts or re-scores (v2). */
 export interface CellQValue {
   readonly id: string;
+  readonly carrier: Carrier;
+  /** The reading's 12-vector read on a line (an angle from its widest gap, as its salience reads it). */
+  readonly line: Value[];
+  /** The reading's legibility spread floor (its unit class's; keeps a flat reading's Weber fraction finite). */
+  readonly floor: number;
   readonly salience: Value;
   /** A derived reading (Carrier.derived): exempt from the data-ink charge under dataInk.derived = 'exempt'. */
   readonly derived: boolean;
@@ -34,6 +40,9 @@ export interface CellQValue {
 /** Exact twin of CellQValue (display path). */
 export interface CellQExact {
   readonly id: string;
+  readonly carrier: Carrier;
+  readonly line: ArrayLike<number>;
+  readonly floor: number;
   readonly salience: number;
   readonly derived: boolean;
   readonly q: ReadonlyMap<string, number>;
@@ -60,7 +69,7 @@ export interface Penalty {
   /** Exact display value. */
   valueExact(figure: Figure, ctx: PenaltyContext): number;
   /** Optional: the exact value split over its PARTS (e.g. the data-ink penalty's per-reading ink),
-   *  for explaining a score. The parts' mean is exactly valueExact (pinned by tests). */
+   *  for explaining a score. The parts' SUM is exactly valueExact (pinned by tests). */
   partsExact?(figure: Figure, ctx: PenaltyContext): PenaltyPart[];
 }
 
@@ -68,7 +77,7 @@ export interface Penalty {
 export interface PenaltyPart {
   /** The carrier (reading) id. */
   readonly id: string;
-  /** Its share before averaging (≥ 0): the penalty's value is the mean of the parts. */
+  /** Its share of the penalty's value (≥ 0): the value is the sum of the parts. */
   readonly value: number;
 }
 

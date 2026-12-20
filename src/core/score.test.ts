@@ -172,10 +172,13 @@ describe('score v2: carrier toggles (cfg.carriers.disabled) — the census shrin
   });
 
   it('the data-ink mean renormalizes to the ACTIVE census (M shrinks with N)', () => {
+    // the per-reading rule (dataInk.definition 'perReading'); the 'surplus' rule charges a fixed 4
+    // readings per description instead (penalties/surplus.test.ts "no dilution")
+    const perReading: Config = { ...config, dataInk: { ...config.dataInk, definition: 'perReading' } };
     const off = scoreExact(
       golden,
       data,
-      withOff(['page.displacement.magnitude', 'frame.midpoint.angle']),
+      withOff(['page.displacement.magnitude', 'frame.midpoint.angle'], perReading),
     );
     // Reconstruct ink from the breakdown itself: mean_m s_m·(1 − smoothmax_R q_m(R)) over the 12
     // ACTIVE carriers (order is commensurable with every stamp, so its rows list all of them).

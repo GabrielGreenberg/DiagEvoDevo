@@ -82,7 +82,7 @@ export const GLOSSARY: readonly GlossaryGroup[] = [
       { term: 'look', def: 'The path the eye travels to take one reading. Two readings whose paths lie on the same drawn line are one look, however many numbers it delivers.' },
       { term: 'effective looks', def: 'When readings on the same ink count once: how many separate looks the readings for this item add up to.' },
       { term: 'best reading counts most', def: 'How several readings of the same thing combine: the best one dominates, and each other faithful reading adds a little (a "smooth maximum").' },
-      { term: 'meaningless-variation penalty', def: 'A charge for any reading that varies visibly without tracking the data, such as ragged baselines or random tilts.' },
+      { term: 'meaningless-variation penalty', def: 'A charge for visible variation the data do not fix, such as unevenly spaced bars, ragged baselines or random tilts. Variation that follows from the data, directly or through other readings, is never charged.' },
       { term: 'off-page penalty', def: 'A charge for ink outside the page.' },
       { term: 'agreement bonus (same number / same ink)', def: 'Extra credit when two readings give the same number. "Same ink" also requires them to be measured along the same drawn line, which rules out shrinking segments to dots.' },
     ],

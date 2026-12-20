@@ -23,6 +23,8 @@ import { applyScoringValues, completeValues, SCORING_PRESETS, type OptionValue }
 import { seedToDataSet, type DataSet } from '../data';
 import { segBase, type Figure } from '../figure';
 import { pageGoldenBarChart } from '../fixtures';
+import { getRecipe } from '../recipes';
+import { halfExtent, type Spec } from '../systems/enumerate';
 import { carriers } from '../measurements/registry';
 import { mulberry32 } from '../rng';
 import { scoreExact, type Breakdown } from '../score';
@@ -172,8 +174,177 @@ const BAR_SPACING: CaseStudy = {
   },
 };
 
+// ── case 2: the meaningless-variation test bank ──────────────────────────────────────────────────
+
+/** Fixed noise in [−1, 1] per item. */
+function itemNoise(seed: number): number[] {
+  const rng = mulberry32(seed);
+  return Array.from({ length: N_ITEMS }, () => 2 * rng() - 1);
+}
+
+/** Apply `g` to every segment [x₀, y₀, x₁, y₁]. */
+function mapSegments(f: Figure, g: (i: number, s: readonly number[]) => readonly number[]): Figure {
+  const o = Float64Array.from(f);
+  for (let i = 0; i < N_ITEMS; i++) {
+    const b = segBase(i);
+    const s = g(i, [o[b]!, o[b + 1]!, o[b + 2]!, o[b + 3]!]);
+    for (let k = 0; k < 4; k++) o[b + k] = s[k]!;
+  }
+  return o;
+}
+
+const refBars = (d: DataSet, cfg: Config): Figure => pageGoldenBarChart(d, cfg, 1, cfg.ui.referenceAnchor);
+/** The tallest bar's height. */
+const barSpan = (f: Figure): number => Math.max(...Array.from({ length: N_ITEMS }, (_, i) => f[segBase(i) + 3]!));
+const rankOf = (v: ArrayLike<number>): number[] => {
+  const idx = Array.from({ length: v.length }, (_, i) => i).sort((a, b) => v[a]! - v[b]!);
+  const r = new Array<number>(v.length);
+  idx.forEach((it, k) => (r[it] = k));
+  return r;
+};
+
+/** The slope graph spec in the database: left x and right x held still, left-end y = label order,
+ *  right-end y = values. */
+export const SLOPE_GRAPH_SPEC: Spec = {
+  readings: ['frame.lo.projPar', 'frame.hi.projPar', 'frame.loPar.projPerp', 'frame.hiPar.projPerp'],
+  roles: ['still', 'still', 'order', 'values'],
+};
+
+/** The database's slope graph, by its production rule (the solver's canonical drawing of
+ *  SLOPE_GRAPH_SPEC, built directly — the solver takes ~0.6 s a figure; a test pins the two
+ *  equal): the left ends on the axis at the evenly spaced order levels one step above it, the
+ *  right ends at the far still level, at height valueFill · half-extent · v / max v. */
+export function slopeGraph(d: DataSet, cfg: Config): Figure {
+  const E = cfg.systems.enumerate;
+  const half = halfExtent(cfg);
+  const span = E.orderFill * half;
+  const levels = E.canonical.lengthLevels;
+  const x0 = levels[0]! * span;
+  const x1 = levels[levels.length - 1]! * span;
+  const top = Math.max(...d.values);
+  const k = (E.valueFill * half) / top;
+  const step = span / N_ITEMS;
+  const f = new Float64Array(4 * N_ITEMS);
+  for (let i = 0; i < N_ITEMS; i++) f.set([x0, (i + 1) * step, x1, k * d.values[i]!], segBase(i));
+  return f as Figure;
+}
+
+/** Bars whose bottoms (and tops) move together by up to ± `frac` × the tallest bar. */
+export function jitteredBaseline(d: DataSet, cfg: Config, frac: number): Figure {
+  const f = refBars(d, cfg);
+  const h = frac * barSpan(f);
+  const n = itemNoise(cfg.cases.mvBank.seed);
+  return mapSegments(f, (i, s) => [s[0]!, s[1]! + h + h * n[i]!, s[2]!, s[3]! + h + h * n[i]!]);
+}
+
+/** Bars leaning by up to ± `rad` radians about their foot (length kept). */
+export function leaningBars(d: DataSet, cfg: Config, rad: number): Figure {
+  const n = itemNoise(cfg.cases.mvBank.seed + 1);
+  return mapSegments(refBars(d, cfg), (i, s) => {
+    const L = s[3]! - s[1]!;
+    const a = rad * n[i]!;
+    return [s[0]!, s[1]!, s[0]! + L * Math.sin(a), s[1]! + L * Math.cos(a)];
+  });
+}
+
+const MV_BANK: CaseStudy = {
+  id: 'meaningless-variation',
+  title: 'What counts as meaningless variation?',
+  question:
+    'A bank of figures, each the bar chart, the spokes or the slope graph with one change. Variation the data fix (equal steps for an order, proportion for values, or held still) must cost nothing, also where another reading follows from it; visible variation the data do not fix must cost; variation below the reader’s threshold must not. Does the meaningless-variation penalty sort them correctly?',
+  figures: [
+    { id: 'bars', label: 'Bar chart', note: 'The reference: nothing meaningless. Its bar tops’ distance and bearing from the origin vary, but only because x and height do.', build: refBars },
+    { id: 'spokes', label: 'Spokes', note: 'Needles from the origin: bearing in label order, length ∝ value. The polar twin of the bars; its x and y vary only because bearing and length do.', build: (d, cfg) => getRecipe('spokes')!.build(d, cfg) },
+    { id: 'slope', label: 'Slope graph', note: 'Left end at the label’s rank, right end at the value. Each line’s tilt and length vary only because its two ends do.', build: slopeGraph },
+    { id: 'random-spacing', label: 'Bars, random spacing', note: 'Gaps uneven (inner bars moved up to ± a third of a step), order kept: spacing the label order does not fix.', build: (d, cfg) => respacedBars(d, cfg, jitteredSpacing(cfg.cases.barSpacing.jitter, cfg.cases.barSpacing.jitterSeed)) },
+    { id: 'log-spacing', label: 'Bars, log spacing', note: 'Gaps shrinking left to right, order kept.', build: (d, cfg) => respacedBars(d, cfg, logSpacing(cfg.cases.barSpacing.logCompression)) },
+    {
+      id: 'uneven-spokes',
+      label: 'Spokes, uneven bearings',
+      note: 'Angular steps uneven (inner spokes turned up to ± a third of a step), order kept.',
+      build: (d, cfg) => {
+        const n = itemNoise(cfg.cases.mvBank.seed);
+        const j = cfg.cases.mvBank.bearingJitter;
+        return mapSegments(getRecipe('spokes')!.build(d, cfg), (i, s) => {
+          const r = Math.hypot(s[2]! - s[0]!, s[3]! - s[1]!);
+          const th = 0.1 + 0.12 * (i + (i > 0 && i < N_ITEMS - 1 ? j * n[i]! : 0)); // fixtures.spokeChart's bearings
+          return [s[0]!, s[1]!, s[0]! + r * Math.cos(th), s[1]! + r * Math.sin(th)];
+        });
+      },
+    },
+    { id: 'baseline-small', label: 'Bars, slight baseline wobble', note: 'Bottoms off by up to ± 5% of the tallest bar: below the reader’s threshold for a still reading.', build: (d, cfg) => jitteredBaseline(d, cfg, cfg.cases.mvBank.baselineJitter.small) },
+    { id: 'baseline-large', label: 'Bars, large baseline wobble', note: 'Bottoms off by up to ± 30% of the tallest bar.', build: (d, cfg) => jitteredBaseline(d, cfg, cfg.cases.mvBank.baselineJitter.large) },
+    { id: 'tilt-small', label: 'Bars, slight lean', note: 'Bars leaning up to ± 9°: below the reader’s threshold for tilt (0.7 rad on the doubled angle).', build: (d, cfg) => leaningBars(d, cfg, cfg.cases.mvBank.tiltJitter.small) },
+    { id: 'tilt-large', label: 'Bars, strong lean', note: 'Bars leaning up to ± 40°.', build: (d, cfg) => leaningBars(d, cfg, cfg.cases.mvBank.tiltJitter.large) },
+    {
+      id: 'lift',
+      label: 'Bars, all lifted',
+      note: 'Every bar raised by the same amount: a constant, so nothing new varies.',
+      build: (d, cfg) => {
+        const f = refBars(d, cfg);
+        const h = cfg.cases.mvBank.lift * barSpan(f);
+        return mapSegments(f, (_i, s) => [s[0]!, s[1]! + h, s[2]!, s[3]! + h]);
+      },
+    },
+    {
+      id: 'height-noise',
+      label: 'Bars, heights off by ± 5%',
+      note: 'Each height off by up to ± 5%: right at the reader’s threshold for proportions.',
+      build: (d, cfg) => {
+        const n = itemNoise(cfg.cases.mvBank.seed + 2);
+        return mapSegments(refBars(d, cfg), (i, s) => [s[0]!, s[1]!, s[2]!, s[3]! * (1 + cfg.cases.mvBank.heightNoise * n[i]!)]);
+      },
+    },
+    {
+      id: 'height-sqrt',
+      label: 'Bars, height ∝ √value',
+      note: 'Heights in value order but neither proportional to the values nor equally stepped.',
+      build: (d, cfg) => {
+        const f = refBars(d, cfg);
+        const M = barSpan(f);
+        const vm = Math.max(...d.values);
+        return mapSegments(f, (i, s) => [s[0]!, s[1]!, s[2]!, M * Math.sqrt(d.values[i]! / vm)]);
+      },
+    },
+    {
+      id: 'height-rank',
+      label: 'Bars, height = value rank',
+      note: 'Heights equally stepped by value rank: licensed as the order of the values (the ladder docks the missed proportions).',
+      build: (d, cfg) => {
+        const f = refBars(d, cfg);
+        const M = barSpan(f);
+        const r = rankOf(d.values);
+        return mapSegments(f, (i, s) => [s[0]!, s[1]!, s[2]!, (M * (r[i]! + 1)) / N_ITEMS]);
+      },
+    },
+    {
+      id: 'value-spaced',
+      label: 'Bars, gaps = values',
+      note: 'The gap before each bar is its value (as in a stacked layout). No reading reads gaps, so the spacing is not fixed by any licensed image.',
+      build: (d, cfg) => {
+        const cum = [0];
+        for (let i = 1; i < N_ITEMS; i++) cum.push(cum[i - 1]! + d.values[i]!);
+        return respacedBars(d, cfg, cum.map((x) => x / cum[N_ITEMS - 1]!));
+      },
+    },
+    {
+      id: 'shuffled',
+      label: 'Bars, x shuffled',
+      note: 'Bars at even positions in a scrambled order: x varies and follows nothing.',
+      build: (d, cfg) => {
+        const f = refBars(d, cfg);
+        const perm = rankOf(itemNoise(cfg.cases.mvBank.seed + 3));
+        const x0 = f[segBase(0)]!;
+        const step = (f[segBase(N_ITEMS - 1)]! - x0) / (N_ITEMS - 1);
+        return mapSegments(f, (i, s) => [x0 + perm[i]! * step, s[1]!, x0 + perm[i]! * step, s[3]!]);
+      },
+    },
+  ],
+  setups: [NEUTRAL_PLUS_MV],
+};
+
 /** Every case study, in presentation order. */
-export const CASES: readonly CaseStudy[] = [BAR_SPACING];
+export const CASES: readonly CaseStudy[] = [BAR_SPACING, MV_BANK];
 
 /** One view box for all of a case's figures on a dataset (their joint extent with the frame
  *  origin, plus a margin), so drawings compare at the same scale. */
@@ -218,7 +389,7 @@ export function caseCell(fig: Figure, data: DataSet, cfg: Config): CaseCell {
   const n = mv?.parts?.length ?? 0;
   const charged =
     mv && mv.weight > 0 && n
-      ? mv.parts!.map((p) => ({ id: p.id, label: labels.get(p.id) ?? p.id, cost: (mv.weight * p.value) / n })).sort((a, b) => b.cost - a.cost)
+      ? mv.parts!.map((p) => ({ id: p.id, label: labels.get(p.id) ?? p.id, cost: mv.weight * p.value })).filter((r) => r.cost > 0).sort((a, b) => b.cost - a.cost)
       : [];
   return { total: bd.total, terms: termsOf(bd), charged };
 }

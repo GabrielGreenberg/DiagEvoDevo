@@ -10,6 +10,43 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### 🔄 WORKBENCH step 22: meaningless variation redefined — surplus over what the data fix (2026-12-20)
+Gabriel: "variation that's fixed by the data is never penalized; variation that occurs, not fixed
+by the data, is penalized; variation that comes from being fixed by the data derivatively is not
+penalized" — general, at every measurement level, not fitted to cases. He agreed all five
+recommendations of the audit (Claude Doc "Meaningless variation: audit and proposed definition";
+literature notes in project files meaningless-variation/). CONCEPT §8 "redefined".
+- penalties/surplus.ts: licensed images (order → equal steps; values → affine; or held still);
+  a reading's charge = s · min over images of the surplus gate at Weber fraction w₀ =
+  dataInk.weber (0.05) — order surplus read step to step (Gabriel's choice 4).
+- penalties/descriptions.ts: descriptions = 4-reading sets that fix a segment, found mechanically
+  (generic Jacobian rank, detTol). At the figure each gets a graded FIT (smootherstep on the
+  row-normalized |det|, ½ at conditionTol 0.1 over the band ±conditionBand 0.5, mean over items:
+  exactly 1 when well separated, so the misfit — a constant on the tape — hides no gradient;
+  an odds gate's tiny nonzero misfit broke the gradchecks). spuriousness.ts: penalty = min over
+  descriptions of [mean charge of its 4 readings + (1 − fit)], searched lazily (sorted, early
+  stop). Hard mins; graded fit keeps it continuous (pass/fail made L-BFGS worse). Parts = the best
+  description's 4 readings plus 'description misfit' (parts now SUM to the value; caseCell
+  updated). 'perReading' kept (dataInk.definition), and fixtures.gradedObjective (the pins'
+  objective) uses it.
+- Case study 2 'meaningless-variation' (16 figures; its slope graph is built by the production
+  rule directly, pinned equal to the solver's canonical drawing — the solver cost 0.6 s a figure). Raw penalty, 10 datasets: bars, spokes, slope
+  graph, lifted bars, height = rank, sub-threshold wobble/lean: 0; random/log spacing, shuffled x:
+  0.25 (one free degree of freedom of 4); large wobble 0.16; strong lean 0.07–0.19; √value 0.2;
+  gaps = values 0.13–0.2; uneven spokes 0.01–0.08 (spokes' item visibility ≈ 0.4).
+- Systems: extract.fitScale's ordinal levels are the least-squares EQUAL-STEP fit to the sorted
+  readings (uneven levels are now surplus), and idealize phase 2b keeps the levels at priority
+  weight. Floating / mid-anchored bars redraw with a −0.2 bound: near-end distance also claims
+  order at equal steps, so x can't be even too (follow-up: solve both claims together).
+- Tests: penalties/surplus.test.ts (36): licensed images, descriptions (generic and at-figure),
+  bank verdicts, no dilution, exchange symmetry, exact = differentiable, finite gradients, parts
+  sum, continuity (400-step paths, jumps < 0.02), perReading still charges bars. salienceGate:
+  under surplus both page goldens outrank the trap. Pre-existing on main (unchanged): lookAggregation
+  gradScore leaf 3; hopSession SEEDED DETERMINISM and session.test time out on this machine.
+- Evolver: seed-2 short run still reaches division of labor (ord 1.000, ratio 0.958; old 0.968);
+  per-eval cost value+grad 40 vs 39 ms.
+- NEEDS: database bundle rescore (every setup's signature changes) — on Gabriel's Mac.
+
 ### ✅ WORKBENCH step 21: end readings are charged once (2026-12-18)
 Gabriel: the slope graph's end-x charge is an artifact — "fix the artifact. In a principled way";
 the meaningless variation in tilt is real. Chose "Count each visible fact once".

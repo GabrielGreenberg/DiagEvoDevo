@@ -106,16 +106,25 @@ describe('visibility gate: a consequence pinned as a documented hazard', () => {
   // page golden trails by 0.003. The fix belongs to how
   // redundancy is paid (agreement bonus / repeat credit), not the gate. When that lands, the second
   // assertion fails loudly and this note retires with it.
+  // 2026-12-20: RETIRED under the default 'surplus' meaningless variation (CONCEPT §8) — the page
+  // golden now leads the trap by +0.067 and the mirrored golden leads it too. The hazard stays
+  // pinned on the per-reading rule it was measured under.
   const data = wellSeparatedData();
-  const trap = scoreExact(midAnchorTrap(data), data).total;
+  const perReading = { ...config, dataInk: { ...config.dataInk, definition: 'perReading' as const } };
+  const trap = scoreExact(midAnchorTrap(data), data, perReading).total;
+  it('under surplus meaningless variation both page goldens outrank the trap', () => {
+    const t = scoreExact(midAnchorTrap(data), data).total;
+    expect(scoreExact(pageGoldenBarChart(data, config, 1), data).total - t).toBeGreaterThan(0.05);
+    expect(scoreExact(pageGoldenBarChart(data, config, -1), data).total).toBeGreaterThan(t);
+  });
   it('the page golden still outranks the mid-anchor trap, narrowly', () => {
-    const m = scoreExact(pageGoldenBarChart(data, config, 1), data).total - trap;
+    const m = scoreExact(pageGoldenBarChart(data, config, 1), data, perReading).total - trap;
     // 2026-12-15 (figure-wide ink gate): neither figure's short bars lose agreement credit any
     // more (both rise ≈ +0.08); margin +0.025 — the trap's redundancy is what keeps it close.
     expect(m).toBeGreaterThan(0);
     expect(m).toBeLessThan(0.04);
   });
   it('HAZARD: the mirrored page golden falls just below the trap', () => {
-    expect(scoreExact(pageGoldenBarChart(data, config, -1), data).total).toBeLessThan(trap);
+    expect(scoreExact(pageGoldenBarChart(data, config, -1), data, perReading).total).toBeLessThan(trap);
   });
 });
