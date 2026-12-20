@@ -1,0 +1,628 @@
+{
+ "date": "2026-12-19",
+ "commit": "b5f8cbe",
+ "caseId": "bar-spacing",
+ "displaySeed": 1,
+ "display": {
+  "even": {
+   "neutral": {
+    "total": 1.9805310558432179,
+    "terms": [
+     {
+      "key": "rel:sales",
+      "label": "Values read",
+      "value": 0.98485228776985
+     },
+     {
+      "key": "rel:order",
+      "label": "Label order read",
+      "value": 0.9958589327387922
+     },
+     {
+      "key": "bonus:coincidence",
+      "label": "Agreement bonus",
+      "value": 0
+     },
+     {
+      "key": "bonus:inkedFraction",
+      "label": "Visible-ruler bonus",
+      "value": 0
+     },
+     {
+      "key": "pen:spuriousness",
+      "label": "Meaningless-variation penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:frozenDof",
+      "label": "Uneven-baseline penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:economy",
+      "label": "Economy penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:offPageInk",
+      "label": "Off-page penalty",
+      "value": -0.00018016466542446774
+     }
+    ],
+    "charged": []
+   },
+   "neutral+mv": {
+    "total": 1.7261475315751285,
+    "terms": [
+     {
+      "key": "rel:sales",
+      "label": "Values read",
+      "value": 0.98485228776985
+     },
+     {
+      "key": "rel:order",
+      "label": "Label order read",
+      "value": 0.9958589327387922
+     },
+     {
+      "key": "bonus:coincidence",
+      "label": "Agreement bonus",
+      "value": 0
+     },
+     {
+      "key": "bonus:inkedFraction",
+      "label": "Visible-ruler bonus",
+      "value": 0
+     },
+     {
+      "key": "pen:spuriousness",
+      "label": "Meaningless-variation penalty",
+      "value": -0.2543835242680893
+     },
+     {
+      "key": "pen:frozenDof",
+      "label": "Uneven-baseline penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:economy",
+      "label": "Economy penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:offPageInk",
+      "label": "Off-page penalty",
+      "value": -0.00018016466542446774
+     }
+    ],
+    "charged": [
+     {
+      "id": "frame.hi.magnitude",
+      "label": "fr·far dist",
+      "cost": 0.07044340556646686
+     },
+     {
+      "id": "frame.midpoint.angle",
+      "label": "fr·mid angle",
+      "cost": 0.059614799990553115
+     },
+     {
+      "id": "frame.loPar.projPerp",
+      "label": "left end y",
+      "cost": 0.015033753202307674
+     },
+     {
+      "id": "frame.hiPar.projPerp",
+      "label": "right end y",
+      "cost": 0.015033753202307674
+     },
+     {
+      "id": "frame.hi.projPerp",
+      "label": "upper y",
+      "cost": 0.014187840490096339
+     },
+     {
+      "id": "frame.loPerp.projPar",
+      "label": "lower end x",
+      "cost": 0.013352167848643036
+     },
+     {
+      "id": "frame.hiPerp.projPar",
+      "label": "upper end x",
+      "cost": 0.013352167848643036
+     },
+     {
+      "id": "frame.lo.magnitude",
+      "label": "fr·near dist",
+      "cost": 0.013350871360983209
+     },
+     {
+      "id": "frame.hi.projPar",
+      "label": "right x",
+      "cost": 0.01334322154724853
+     },
+     {
+      "id": "frame.lo.projPar",
+      "label": "left x",
+      "cost": 0.013343144600437748
+     },
+     {
+      "id": "page.displacement.magnitude",
+      "label": "length",
+      "cost": 0.013328398610401266
+     },
+     {
+      "id": "frame.lo.projPerp",
+      "label": "lower y",
+      "cost": 8.075965821458235e-16
+     },
+     {
+      "id": "page.displacement.angle",
+      "label": "tilt",
+      "cost": 3.962006552063717e-100
+     }
+    ]
+   }
+  },
+  "random": {
+   "neutral": {
+    "total": 1.9804016401932938,
+    "terms": [
+     {
+      "key": "rel:sales",
+      "label": "Values read",
+      "value": 0.9847543148741581
+     },
+     {
+      "key": "rel:order",
+      "label": "Label order read",
+      "value": 0.9958257025584608
+     },
+     {
+      "key": "bonus:coincidence",
+      "label": "Agreement bonus",
+      "value": 0
+     },
+     {
+      "key": "bonus:inkedFraction",
+      "label": "Visible-ruler bonus",
+      "value": 0
+     },
+     {
+      "key": "pen:spuriousness",
+      "label": "Meaningless-variation penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:frozenDof",
+      "label": "Uneven-baseline penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:economy",
+      "label": "Economy penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:offPageInk",
+      "label": "Off-page penalty",
+      "value": -0.00017837723932510822
+     }
+    ],
+    "charged": []
+   },
+   "neutral+mv": {
+    "total": 1.727279066050186,
+    "terms": [
+     {
+      "key": "rel:sales",
+      "label": "Values read",
+      "value": 0.9847543148741581
+     },
+     {
+      "key": "rel:order",
+      "label": "Label order read",
+      "value": 0.9958257025584608
+     },
+     {
+      "key": "bonus:coincidence",
+      "label": "Agreement bonus",
+      "value": 0
+     },
+     {
+      "key": "bonus:inkedFraction",
+      "label": "Visible-ruler bonus",
+      "value": 0
+     },
+     {
+      "key": "pen:spuriousness",
+      "label": "Meaningless-variation penalty",
+      "value": -0.2531225741431079
+     },
+     {
+      "key": "pen:frozenDof",
+      "label": "Uneven-baseline penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:economy",
+      "label": "Economy penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:offPageInk",
+      "label": "Off-page penalty",
+      "value": -0.00017837723932510822
+     }
+    ],
+    "charged": [
+     {
+      "id": "frame.hi.magnitude",
+      "label": "fr·far dist",
+      "cost": 0.0696527457371312
+     },
+     {
+      "id": "frame.midpoint.angle",
+      "label": "fr·mid angle",
+      "cost": 0.05914357647108719
+     },
+     {
+      "id": "frame.loPar.projPerp",
+      "label": "left end y",
+      "cost": 0.01503375320230769
+     },
+     {
+      "id": "frame.hiPar.projPerp",
+      "label": "right end y",
+      "cost": 0.01503375320230769
+     },
+     {
+      "id": "frame.hi.projPerp",
+      "label": "upper y",
+      "cost": 0.014187840490096353
+     },
+     {
+      "id": "frame.loPerp.projPar",
+      "label": "lower end x",
+      "cost": 0.013352753395637915
+     },
+     {
+      "id": "frame.hiPerp.projPar",
+      "label": "upper end x",
+      "cost": 0.013352753395637915
+     },
+     {
+      "id": "frame.lo.magnitude",
+      "label": "fr·near dist",
+      "cost": 0.013351204708031104
+     },
+     {
+      "id": "frame.hi.projPar",
+      "label": "right x",
+      "cost": 0.013342995951374696
+     },
+     {
+      "id": "frame.lo.projPar",
+      "label": "left x",
+      "cost": 0.013342798979094034
+     },
+     {
+      "id": "page.displacement.magnitude",
+      "label": "length",
+      "cost": 0.013328398610401264
+     },
+     {
+      "id": "frame.lo.projPerp",
+      "label": "lower y",
+      "cost": 8.075965821458233e-16
+     },
+     {
+      "id": "page.displacement.angle",
+      "label": "tilt",
+      "cost": 3.962006552063716e-100
+     }
+    ]
+   }
+  },
+  "log": {
+   "neutral": {
+    "total": 1.9809088646404727,
+    "terms": [
+     {
+      "key": "rel:sales",
+      "label": "Values read",
+      "value": 0.984868530201881
+     },
+     {
+      "key": "rel:order",
+      "label": "Label order read",
+      "value": 0.9962472184839684
+     },
+     {
+      "key": "bonus:coincidence",
+      "label": "Agreement bonus",
+      "value": 0
+     },
+     {
+      "key": "bonus:inkedFraction",
+      "label": "Visible-ruler bonus",
+      "value": 0
+     },
+     {
+      "key": "pen:spuriousness",
+      "label": "Meaningless-variation penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:frozenDof",
+      "label": "Uneven-baseline penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:economy",
+      "label": "Economy penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:offPageInk",
+      "label": "Off-page penalty",
+      "value": -0.00020688404537663637
+     }
+    ],
+    "charged": []
+   },
+   "neutral+mv": {
+    "total": 1.7308286220909628,
+    "terms": [
+     {
+      "key": "rel:sales",
+      "label": "Values read",
+      "value": 0.984868530201881
+     },
+     {
+      "key": "rel:order",
+      "label": "Label order read",
+      "value": 0.9962472184839684
+     },
+     {
+      "key": "bonus:coincidence",
+      "label": "Agreement bonus",
+      "value": 0
+     },
+     {
+      "key": "bonus:inkedFraction",
+      "label": "Visible-ruler bonus",
+      "value": 0
+     },
+     {
+      "key": "pen:spuriousness",
+      "label": "Meaningless-variation penalty",
+      "value": -0.25008024254950983
+     },
+     {
+      "key": "pen:frozenDof",
+      "label": "Uneven-baseline penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:economy",
+      "label": "Economy penalty",
+      "value": 0
+     },
+     {
+      "key": "pen:offPageInk",
+      "label": "Off-page penalty",
+      "value": -0.00020688404537663637
+     }
+    ],
+    "charged": [
+     {
+      "id": "frame.hi.magnitude",
+      "label": "fr·far dist",
+      "cost": 0.07220449754271899
+     },
+     {
+      "id": "frame.midpoint.angle",
+      "label": "fr·mid angle",
+      "cost": 0.05348370537868355
+     },
+     {
+      "id": "frame.loPar.projPerp",
+      "label": "left end y",
+      "cost": 0.01503375320590315
+     },
+     {
+      "id": "frame.hiPar.projPerp",
+      "label": "right end y",
+      "cost": 0.01503375320590315
+     },
+     {
+      "id": "frame.hi.projPerp",
+      "label": "upper y",
+      "cost": 0.014187840493791784
+     },
+     {
+      "id": "frame.loPerp.projPar",
+      "label": "lower end x",
+      "cost": 0.013365278621659196
+     },
+     {
+      "id": "frame.hiPerp.projPar",
+      "label": "upper end x",
+      "cost": 0.013365278621659196
+     },
+     {
+      "id": "frame.lo.magnitude",
+      "label": "fr·near dist",
+      "cost": 0.013364356985890622
+     },
+     {
+      "id": "frame.hi.projPar",
+      "label": "right x",
+      "cost": 0.013356732347823906
+     },
+     {
+      "id": "frame.lo.projPar",
+      "label": "left x",
+      "cost": 0.013356647531332878
+     },
+     {
+      "id": "page.displacement.magnitude",
+      "label": "length",
+      "cost": 0.013328398614142565
+     },
+     {
+      "id": "frame.lo.projPerp",
+      "label": "lower y",
+      "cost": 8.07596582124309e-16
+     },
+     {
+      "id": "page.displacement.angle",
+      "label": "tilt",
+      "cost": 3.9620065519581685e-100
+     }
+    ]
+   }
+  }
+ },
+ "means": {
+  "even": {
+   "neutral": {
+    "mean": 1.9641363174236781,
+    "pm": 0.002148201620161342,
+    "n": 100
+   },
+   "neutral+mv": {
+    "mean": 1.7179605483303797,
+    "pm": 0.00550310119492343,
+    "n": 100
+   }
+  },
+  "random": {
+   "neutral": {
+    "mean": 1.9640364521831868,
+    "pm": 0.0021615066718267384,
+    "n": 100
+   },
+   "neutral+mv": {
+    "mean": 1.7171658517109476,
+    "pm": 0.005454380786014008,
+    "n": 100
+   }
+  },
+  "log": {
+   "neutral": {
+    "mean": 1.9646839969865113,
+    "pm": 0.0021771710335761795,
+    "n": 100
+   },
+   "neutral+mv": {
+    "mean": 1.7317412961396343,
+    "pm": 0.0057477129702919365,
+    "n": 100
+   }
+  }
+ },
+ "datasets": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  46,
+  47,
+  48,
+  49,
+  50,
+  51,
+  52,
+  53,
+  54,
+  55,
+  56,
+  57,
+  58,
+  59,
+  60,
+  61,
+  62,
+  63,
+  64,
+  65,
+  66,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73,
+  74,
+  75,
+  76,
+  77,
+  78,
+  79,
+  80,
+  81,
+  82,
+  83,
+  84,
+  85,
+  86,
+  87,
+  88,
+  89,
+  90,
+  91,
+  92,
+  93,
+  94,
+  95,
+  96,
+  97,
+  98,
+  99,
+  100
+ ]
+}

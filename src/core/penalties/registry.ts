@@ -59,6 +59,17 @@ export interface Penalty {
   value(leaves: Value[], ctx: PenaltyContext): Value;
   /** Exact display value. */
   valueExact(figure: Figure, ctx: PenaltyContext): number;
+  /** Optional: the exact value split over its PARTS (e.g. the data-ink penalty's per-reading ink),
+   *  for explaining a score. The parts' mean is exactly valueExact (pinned by tests). */
+  partsExact?(figure: Figure, ctx: PenaltyContext): PenaltyPart[];
+}
+
+/** One part of a penalty's exact value (a reading, for the data-ink penalty). */
+export interface PenaltyPart {
+  /** The carrier (reading) id. */
+  readonly id: string;
+  /** Its share before averaging (≥ 0): the penalty's value is the mean of the parts. */
+  readonly value: number;
 }
 
 /** The registered penalties. Order is display order. */
@@ -92,6 +103,8 @@ export interface PenaltyTermExact {
   value: number;
   weight: number;
   weighted: number;
+  /** The value split over its parts, for penalties that define them (Penalty.partsExact). */
+  parts?: PenaltyPart[];
 }
 
 export function totalPenaltyExact(
@@ -105,7 +118,8 @@ export function totalPenaltyExact(
     const weight = p.weight(ctx.cfg);
     const weighted = weight * value;
     total += weighted;
-    terms.push({ name: p.name, value, weight, weighted });
+    const parts = p.partsExact?.(figure, ctx);
+    terms.push(parts ? { name: p.name, value, weight, weighted, parts } : { name: p.name, value, weight, weighted });
   }
   return { total, terms };
 }

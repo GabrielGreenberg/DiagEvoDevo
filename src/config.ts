@@ -614,6 +614,26 @@ export const config = {
     data: 1,
   },
 
+  // ── CASE STUDIES (core/cases; the Case studies tab, `npm run cases`) ──────
+  // Fixed comparisons Gabriel presents (2026-12-17): a few hand-chosen figures scored under a few
+  // named scoring setups, always under the CURRENT theory, so the numbers move as the score does.
+  cases: {
+    // the strength any penalty a case setup switches on is set to (Gabriel 2026-12-16: penalties
+    // at 2, no intermediate values)
+    penaltyStrength: 2,
+    // besides the display dataset (seeds.data), each figure is scored on this many datasets
+    // (seeds 1..n of the data family) for a mean ± 95%
+    datasets: 100,
+    // the bar-spacing case: the same bars, only the x positions change (first and last stay put)
+    barSpacing: {
+      jitter: 0.35, // "a bit random": each inner bar moves up to ± this fraction of one even step
+      jitterSeed: 7, // the jitter is fixed (one figure, not a fresh one per dataset)
+      // "somewhat logarithmically compressed": position_i ∝ log(1 + c·i), c > 0 (larger c,
+      // stronger compression; c → 0 is even spacing)
+      logCompression: 0.5,
+    },
+  },
+
   // ── Gradcheck tolerance (ARCHITECTURE: ‖∇_ad − ∇_fd‖ < ε) ────────────────
   gradcheck: {
     epsFD: 1e-6, // central-difference step h

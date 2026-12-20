@@ -1,0 +1,76 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Does the score care how bars are spaced?</title><style>
+  :root { --ink: #1d2230; --muted: #667085; --line: #e4e7ec; --accent: #1f4e9c; --bg: #f7f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 18px 0 6px; }
+  .stamp { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  .question { font-size: 18px; background: #fff; border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; }
+  .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .fig { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .fig svg { width: 100%; height: auto; display: block; margin: 6px 0; }
+  .fig .name { font-weight: 600; }
+  .fig .note { color: var(--muted); font-size: 13px; }
+  .setups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .setup { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; min-width: 100%; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: bottom; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.total td { font-weight: 700; border-top: 2px solid var(--line); }
+  .pm { color: var(--muted); font-size: 12px; }
+  .small { color: var(--muted); font-size: 13px; }
+  .analysis { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 18px 12px; }
+  @media print { body { background: #fff; } main { padding: 0; } h2 { break-after: avoid; } .fig, .setup, table { break-inside: avoid; } }
+</style></head><body><main><h1>Does the score care how bars are spaced?</h1><div class="stamp">Scores generated 2026-12-19 from commit b5f8cbe, under the theory as it stood then. Drawings on dataset 1; means over 100 datasets.</div><div class="question">Three bar charts with the same bars: evenly spaced, a bit randomly spaced, and logarithmically compressed. Even spacing is what a reader expects of an ordered axis; does the score prefer it, under Neutral and when only the meaningless-variation penalty is added?</div><h2>The figures</h2><div class="figs"><div class="fig"><div class="name">Bar chart, even spacing</div><svg xmlns="http://www.w3.org/2000/svg" width="360" height="370" viewBox="0 0 360 370">
+<rect width="360" height="370" fill="#ffffff"/>
+<line x1="6.00" y1="344.82" x2="354.00" y2="344.82" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="25.18" y1="364.00" x2="25.18" y2="5.90" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="25.18" y1="344.82" x2="25.18" y2="286.03" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="53.33" y1="344.82" x2="53.33" y2="341.50" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="81.48" y1="344.82" x2="81.48" y2="307.66" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="109.63" y1="344.82" x2="109.63" y2="44.74" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="137.78" y1="344.82" x2="137.78" y2="61.75" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="165.93" y1="344.82" x2="165.93" y2="332.87" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="194.07" y1="344.82" x2="194.07" y2="289.76" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="222.22" y1="344.82" x2="222.22" y2="254.32" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="250.37" y1="344.82" x2="250.37" y2="321.55" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="278.52" y1="344.82" x2="278.52" y2="25.09" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="306.67" y1="344.82" x2="306.67" y2="318.17" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="334.82" y1="344.82" x2="334.82" y2="313.72" stroke="#1f4e9c" stroke-width="4"/>
+</svg><div class="note">The reference bar chart: grounded bars, label order left to right, equal gaps.</div></div><div class="fig"><div class="name">Bar chart, random spacing</div><svg xmlns="http://www.w3.org/2000/svg" width="360" height="370" viewBox="0 0 360 370">
+<rect width="360" height="370" fill="#ffffff"/>
+<line x1="6.00" y1="344.82" x2="354.00" y2="344.82" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="25.18" y1="364.00" x2="25.18" y2="5.90" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="25.18" y1="344.82" x2="25.18" y2="286.03" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="44.70" y1="344.82" x2="44.70" y2="341.50" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="90.88" y1="344.82" x2="90.88" y2="307.66" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="113.55" y1="344.82" x2="113.55" y2="44.74" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="138.20" y1="344.82" x2="138.20" y2="61.75" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="164.06" y1="344.82" x2="164.06" y2="332.87" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="193.41" y1="344.82" x2="193.41" y2="289.76" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="217.10" y1="344.82" x2="217.10" y2="254.32" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="251.42" y1="344.82" x2="251.42" y2="321.55" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="283.05" y1="344.82" x2="283.05" y2="25.09" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="301.90" y1="344.82" x2="301.90" y2="318.17" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="334.82" y1="344.82" x2="334.82" y2="313.72" stroke="#1f4e9c" stroke-width="4"/>
+</svg><div class="note">The same bars; each inner bar shifted sideways by up to ± a fixed fraction of a step (config cases.barSpacing.jitter), so gaps are uneven but the order is kept.</div></div><div class="fig"><div class="name">Bar chart, log-compressed spacing</div><svg xmlns="http://www.w3.org/2000/svg" width="360" height="370" viewBox="0 0 360 370">
+<rect width="360" height="370" fill="#ffffff"/>
+<line x1="6.00" y1="344.82" x2="354.00" y2="344.82" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="25.18" y1="364.00" x2="25.18" y2="5.90" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="25.18" y1="344.82" x2="25.18" y2="286.03" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="92.26" y1="344.82" x2="92.26" y2="341.50" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="139.84" y1="344.82" x2="139.84" y2="307.66" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="176.76" y1="344.82" x2="176.76" y2="44.74" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="206.92" y1="344.82" x2="206.92" y2="61.75" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="232.42" y1="344.82" x2="232.42" y2="332.87" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="254.50" y1="344.82" x2="254.50" y2="289.76" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="273.99" y1="344.82" x2="273.99" y2="254.32" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="291.42" y1="344.82" x2="291.42" y2="321.55" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="307.18" y1="344.82" x2="307.18" y2="25.09" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="321.58" y1="344.82" x2="321.58" y2="318.17" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="334.82" y1="344.82" x2="334.82" y2="313.72" stroke="#1f4e9c" stroke-width="4"/>
+</svg><div class="note">The same bars at positions ∝ log(1 + c·i) (config cases.barSpacing.logCompression): gaps shrink steadily from left to right.</div></div></div><h2>The scoring setups</h2><div class="setups"><div class="setup"><b>Neutral</b><br>Faithfulness only: the best reading per relation, graded on order, differences and proportions. No bonuses, no style penalties; ink must stay on the page.</div><div class="setup"><b>Neutral + meaningless variation</b><br>Neutral, plus only the penalty for meaningless variation: any reading that varies visibly without tracking the data costs.</div></div><h2>Scores</h2><div class="tablewrap"><table><tr><th>Figure</th><th class="num">Neutral<br><span class="pm">mean of 100 ± 95%</span></th><th class="num">Neutral + meaningless variation<br><span class="pm">mean of 100 ± 95%</span></th><th class="num">Neutral<br><span class="pm">dataset 1</span></th><th class="num">Neutral + meaningless variation<br><span class="pm">dataset 1</span></th></tr><tr><td>Bar chart, even spacing</td><td class="num">1.964 <span class="pm">± 0.002</span></td><td class="num">1.718 <span class="pm">± 0.006</span></td><td class="num">1.981</td><td class="num">1.726</td></tr><tr><td>Bar chart, random spacing</td><td class="num">1.964 <span class="pm">± 0.002</span></td><td class="num">1.717 <span class="pm">± 0.005</span></td><td class="num">1.980</td><td class="num">1.727</td></tr><tr><td>Bar chart, log-compressed spacing</td><td class="num">1.965 <span class="pm">± 0.002</span></td><td class="num">1.732 <span class="pm">± 0.006</span></td><td class="num">1.981</td><td class="num">1.731</td></tr></table></div><p class="small">± is the 95% interval of the mean over the datasets.</p><h2>Where each score comes from</h2><p class="small">Term by term on dataset 1; the terms sum to the total.</p><h3>Neutral</h3><div class="tablewrap"><table><tr><th>Term</th><th class="num">Bar chart, even spacing</th><th class="num">Bar chart, random spacing</th><th class="num">Bar chart, log-compressed spacing</th></tr><tr><td>Values read</td><td class="num">+0.985</td><td class="num">+0.985</td><td class="num">+0.985</td></tr><tr><td>Label order read</td><td class="num">+0.996</td><td class="num">+0.996</td><td class="num">+0.996</td></tr><tr class="total"><td>Total</td><td class="num">1.981</td><td class="num">1.980</td><td class="num">1.981</td></tr></table></div><h3>Neutral + meaningless variation</h3><div class="tablewrap"><table><tr><th>Term</th><th class="num">Bar chart, even spacing</th><th class="num">Bar chart, random spacing</th><th class="num">Bar chart, log-compressed spacing</th></tr><tr><td>Values read</td><td class="num">+0.985</td><td class="num">+0.985</td><td class="num">+0.985</td></tr><tr><td>Label order read</td><td class="num">+0.996</td><td class="num">+0.996</td><td class="num">+0.996</td></tr><tr><td>Meaningless-variation penalty</td><td class="num">−0.254</td><td class="num">−0.253</td><td class="num">−0.250</td></tr><tr class="total"><td>Total</td><td class="num">1.726</td><td class="num">1.727</td><td class="num">1.731</td></tr></table></div><p class="small">What the meaningless-variation penalty charges, by reading:</p><div class="tablewrap"><table><tr><th>Reading</th><th class="num">Bar chart, even spacing</th><th class="num">Bar chart, random spacing</th><th class="num">Bar chart, log-compressed spacing</th></tr><tr><td>fr·far dist</td><td class="num">−0.070</td><td class="num">−0.070</td><td class="num">−0.072</td></tr><tr><td>fr·mid angle</td><td class="num">−0.060</td><td class="num">−0.059</td><td class="num">−0.053</td></tr><tr><td>left end y</td><td class="num">−0.015</td><td class="num">−0.015</td><td class="num">−0.015</td></tr><tr><td>right end y</td><td class="num">−0.015</td><td class="num">−0.015</td><td class="num">−0.015</td></tr></table></div><h2>Analysis</h2><div class="analysis"><p class="small">Written 2026-12-17, about the numbers as they were then.</p><h3>What it shows</h3><p>The score cannot tell the three charts apart. Under Neutral all three score 1.964 (mean of 100 datasets), identical to three decimals. Adding the meaningless-variation penalty does not separate them in favour of even spacing either: the log-compressed chart comes out slightly ahead (1.732 against 1.718, a gap larger than the noise).</p><h3>Why</h3><p>Label order is read only as an order. A bar’s x position carries the label order perfectly as long as the bars stay in sequence; the gaps between them don’t matter, so every order-preserving spacing gets full credit.</p><p>The penalty charges readings that carry nothing, not readings that carry something unevenly. In all three charts x position fully “uses up” its variation on the label order, so uneven gaps cost nothing. The penalty lands on other readings, such as the distance and angle of each bar seen from the frame origin, which are almost the same in all three.</p><p>The log-compressed chart edges ahead because pushing the right-hand bars together makes their angles from the origin vary a little less, so that reading is charged less.</p><h3>What it means for the theory</h3><p>Even spacing is a convention the score does not yet explain. The Database gets even spacing by building it into how every system is drawn (order readings at evenly spaced levels), not because the score rewards it. For the score to prefer even spacing, it would need something like an expectation that equal steps in an ordered relation look like equal steps on the page: reading positions at the interval level, or charging the gaps as meaningless variation when they track nothing.</p></div><p class="small" style="margin-top:28px">Generated by <code>npm run cases</code>. The same case is live in the app’s Case studies tab.</p></main></body></html>

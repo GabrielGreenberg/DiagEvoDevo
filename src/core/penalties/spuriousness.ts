@@ -29,7 +29,14 @@ import { val, sub, mul } from '../autograd/engine';
 import { mean } from '../autograd/ops';
 import { lseMean, lseMeanN } from '../fidelity/ladder';
 import type { Figure } from '../figure';
-import type { Penalty, PenaltyContext } from './registry';
+import type { Penalty, PenaltyContext, PenaltyPart } from './registry';
+
+/** Each carrier's ink, s_m · (1 − smoothmax_R q_m(R)) — the parts the exact penalty averages. */
+function inkParts(ctx: PenaltyContext): PenaltyPart[] {
+  const cells = chargedCells(ctx.cellsExact, ctx);
+  const beta = ctx.cfg.aggregation.beta;
+  return cells.map((cell) => ({ id: cell.id, value: cell.salience * (1 - lseMeanN([...cell.q.values()], beta)) }));
+}
 
 /** The cells the data-ink mean runs over: every cell, minus derived ones under dataInk.derived = 'exempt'. */
 export function chargedCells<C extends { readonly derived: boolean }>(cells: readonly C[] | undefined, ctx: PenaltyContext): readonly C[] {
@@ -50,11 +57,11 @@ export const spuriousness: Penalty = {
     return mean(terms);
   },
   valueExact(_figure: Figure, ctx: PenaltyContext): number {
-    const cells = chargedCells(ctx.cellsExact, ctx);
-    if (cells.length === 0) return 0;
-    const beta = ctx.cfg.aggregation.beta;
+    const parts = inkParts(ctx);
+    if (parts.length === 0) return 0;
     let s = 0;
-    for (const cell of cells) s += cell.salience * (1 - lseMeanN([...cell.q.values()], beta));
-    return s / cells.length;
+    for (const p of parts) s += p.value;
+    return s / parts.length;
   },
+  partsExact: (_figure: Figure, ctx: PenaltyContext): PenaltyPart[] => inkParts(ctx),
 };

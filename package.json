@@ -38,6 +38,7 @@
     "gallery": "vite-node scripts/gallery.ts",
     "database": "vite-node scripts/database.ts",
     "variants": "vite-node scripts/variants.ts",
+    "cases": "vite-node scripts/cases.ts",
     "gradcheck": "vitest run -t gradcheck"
   },
   "devDependencies": {
