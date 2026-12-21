@@ -24,7 +24,7 @@ export const scoresFileOf = (jsonFile: string): string => jsonFile.replace(/\.js
 const BUNDLED_SCORES = new URL('../core/systems/database.scores.bin', import.meta.url);
 
 async function through(bytes: Uint8Array, stream: GenericTransformStream): Promise<Uint8Array> {
-  const out = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(stream as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
+  const out = new Response(bytes as Uint8Array<ArrayBuffer>).body!.pipeThrough(stream as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 export const gzip = (bytes: Uint8Array): Promise<Uint8Array> => through(bytes, new CompressionStream('gzip'));

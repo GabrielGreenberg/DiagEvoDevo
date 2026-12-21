@@ -24,6 +24,8 @@ squeeze. Gabriel chose "Compressed binary, exact".
   `database.scores.bin` (gzip of the column bytes, CompressionStream — same code in browser and
   node). `loadBundledDatabase` (Database tab, tests, scripts/variants.ts); `bundleFiles` +
   `scoresFileOf` (scripts/database.ts --merge writes both files).
+- src/testServeFiles.ts (vitest setupFiles): under jsdom, Vite points the asset URL at the page's
+  origin; the setup serves those requests from disk so the app tests load the real bundle.
 - Size: 77.4 MB → 2.6 MB + 34.0 MB. The built app's database chunk also drops from 77 MB to
   2.6 MB JS + a 34 MB binary asset.
 - Migration of the current bundle was a straight column copy (no rescoring); an independent
