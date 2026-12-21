@@ -5,6 +5,8 @@
 //   npm run database -- --enum enum.json --shard k/4 --out scores-k.json     (×4) draw each system on
 //                                                                     every dataset, score it
 //   npm run database -- --enum enum.json --merge scores-*.json --out src/core/systems/database.json
+//                       (writes database.json and, beside it, database.scores.bin: the score
+//                       columns, gzipped binary — persistence/databaseBundle.ts)
 //   npm run database -- --enum enum.json --limit 20                   a quick timing sample
 //   npm run database -- --from-bundle src/core/systems/database.json --shard k/4 --out scores-k.json
 //                       (and --merge … with --from-bundle) rescore the bundle's own systems: no
@@ -24,7 +26,8 @@ import { BUILTIN_SYSTEMS } from '../src/core/systems/builtins';
 import { bundleSystems, databaseCfg, databaseSeeds, scoreSystemsSteps, structuralSetups, systemFamily, type DatabaseBundle } from '../src/core/systems/database';
 import type { EnumerationReport } from '../src/core/systems/enumerate';
 import { emptyDb, type ScoreDbData } from '../src/core/systems/scoreDb';
-import { exportScoreDb, importScoreDb, packColumns } from '../src/persistence/scoreDb';
+import { bundleFiles, scoresFileOf } from '../src/persistence/databaseBundle';
+import { exportScoreDb, importScoreDb } from '../src/persistence/scoreDb';
 
 declare const process: { argv: string[]; stdout: { write(s: string): void }; exit(code: number): never };
 
@@ -75,7 +78,7 @@ if (argv.includes('--merge')) {
   const scored = (id: string): boolean => Object.values(db.setups).some((t) => !!t.entries[id]);
   const kept = rep.systems.filter((_, i) => scored(ids[i]!));
   console.log(`${rep.systems.length - kept.length} systems left out: a drawing on some dataset left the figure space`);
-  const bundle: DatabaseBundle = {
+  const bundle: Omit<DatabaseBundle, 'scores'> = {
     version: 2,
     readings: rep.readings,
     seeds,
@@ -83,11 +86,15 @@ if (argv.includes('--merge')) {
     // figures exactly as the shards drew from (the merged report's, already rounded to 1e-4): the app
     // redraws each system from this template, so it must be the one the scores were made from
     systems: kept.map(({ total: _t, ...s }) => s),
-    scores: packColumns(db),
     createdAt: Date.now(),
   };
   withFamilies(bundle);
-  if (out) writeFileSync(out, JSON.stringify(bundle));
+  if (out) {
+    // two files: the JSON, and the score columns beside it (persistence/databaseBundle.ts)
+    const files = await bundleFiles(bundle, db);
+    writeFileSync(out, files.json);
+    writeFileSync(scoresFileOf(out), files.scores);
+  }
   const cells = Object.values(db.setups).map((t) => Object.keys(t.entries).length);
   console.log(`${bundle.systems.length} systems · ${seeds.length} datasets · setups ${cells.join(' / ')} systems scored`);
 } else {
