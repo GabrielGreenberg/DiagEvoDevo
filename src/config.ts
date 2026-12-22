@@ -654,6 +654,10 @@ export const config = {
     // besides the display dataset (seeds.data), each figure is scored on this many datasets
     // (seeds 1..n of the data family) for a mean ± 95%
     datasets: 100,
+    // NEIGHBOUR SIGNS (>, <, ≈ between adjacent diagrams of a case, per setup): two means count as
+    // about equal when their paired difference over the datasets is within this, or its 95%
+    // interval contains 0 (Gabriel 2026-12-21: "a wedge or equivalence … easy to visually read")
+    aboutEqual: 0.01,
     // the bar-spacing case: the same bars, only the x positions change (first and last stay put)
     barSpacing: {
       jitter: 0.35, // "a bit random": each inner bar moves up to ± this fraction of one even step

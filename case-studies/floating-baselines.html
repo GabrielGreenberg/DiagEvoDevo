@@ -1,0 +1,109 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bars with floating baselines</title><style>
+  :root { --ink: #1d2230; --muted: #667085; --line: #e4e7ec; --accent: #1f4e9c; --bg: #f7f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 18px 0 6px; }
+  .stamp { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  .question { font-size: 18px; background: #fff; border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; }
+  .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .fig { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .fig svg { width: 100%; height: auto; display: block; margin: 6px 0; }
+  .fig .name { font-weight: 600; }
+  .fig .note { color: var(--muted); font-size: 13px; }
+  .setups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .setup { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; min-width: 100%; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: bottom; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.total td { font-weight: 700; border-top: 2px solid var(--line); }
+  .pm { color: var(--muted); font-size: 12px; }
+  .small { color: var(--muted); font-size: 13px; }
+  .analysis { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 18px 12px; }
+  @media print { body { background: #fff; } main { padding: 0; } h2 { break-after: avoid; } .fig, .setup, table { break-inside: avoid; } }
+
+  .cg-wrap { overflow-x: auto; }
+  .cg { display: grid; gap: 6px 0; align-items: center; }
+  .cg-fam { grid-row: 1; font-size: 12px; font-weight: 600; color: #667085; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid #c8ccd4; padding-bottom: 2px; }
+  .cg-fig { text-align: center; padding: 0 4px; }
+  .cg-fig svg { width: 100%; height: auto; display: block; border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; }
+  .cg-name { font-weight: 600; font-size: 13px; margin-top: 4px; color: #1d2230; }
+  .cg-row { font-size: 13px; font-weight: 600; color: #1d2230; padding-right: 10px; }
+  .cg-row small { display: block; font-weight: 400; color: #667085; }
+  .cg-cell { background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; padding: 6px 8px; margin: 0 4px; }
+  .cg-score { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; color: #1d2230; }
+  .cg-pm { font-size: 11px; color: #667085; font-weight: 400; }
+  .cg-track { height: 8px; background: #eef0f3; border-radius: 4px; margin-top: 5px; overflow: hidden; }
+  .cg-bar { height: 100%; background: #1f4e9c; border-radius: 0 4px 4px 0; }
+  .cg-sign { text-align: center; font-size: 22px; font-weight: 700; color: #1d2230; }
+  .cg-sign.cg-eq { color: #98a2b3; }
+  .cg-key { font-size: 12px; color: #667085; margin-top: 8px; }
+</style></head><body><main><h1>Bars with floating baselines</h1><div class="stamp">Scores generated 2026-12-22 from commit 72cfca7, under the theory as it stood then. Drawings on dataset 1; means over 100 datasets.</div><div class="question">Evenly spaced bars whose bottoms float up and down: each bar keeps its height, but the whole bar is lifted by a different amount. Do meaningless variation and extra-matches credit each count against the float, and do the two add up?</div><h2>At a glance</h2><div class="cg-wrap"><div class="cg" style="grid-template-columns:minmax(120px, 170px) minmax(112px, 220px) 30px minmax(112px, 220px);min-width:374px"><div style="grid-row:1;grid-column:1"></div><div class="cg-fig" style="grid-row:1;grid-column:2" title="The reference: every bar stands on the axis."><svg xmlns="http://www.w3.org/2000/svg" width="360" height="491" viewBox="0 0 360 491">
+<rect width="360" height="491" fill="#ffffff"/>
+<line x1="6.00" y1="459.34" x2="354.00" y2="459.34" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="31.66" y1="485.00" x2="31.66" y2="6.07" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="31.66" y1="459.34" x2="31.66" y2="403.01" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="58.63" y1="459.34" x2="58.63" y2="456.17" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="85.60" y1="459.34" x2="85.60" y2="423.74" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="112.57" y1="459.34" x2="112.57" y2="171.81" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="139.54" y1="459.34" x2="139.54" y2="188.11" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="166.51" y1="459.34" x2="166.51" y2="447.89" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="193.49" y1="459.34" x2="193.49" y2="406.59" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="220.46" y1="459.34" x2="220.46" y2="372.63" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="247.43" y1="459.34" x2="247.43" y2="437.05" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="274.40" y1="459.34" x2="274.40" y2="152.98" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="301.37" y1="459.34" x2="301.37" y2="433.81" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="328.34" y1="459.34" x2="328.34" y2="429.55" stroke="#1f4e9c" stroke-width="4"/>
+</svg><div class="cg-name">Bar chart</div></div><div class="cg-fig" style="grid-row:1;grid-column:4" title="Each bar (bottom and top together) lifted by between 0 and 60% of the tallest bar: ± 30% around a 30% lift, a fixed pattern (config cases.mvBank.baselineJitter.large)."><svg xmlns="http://www.w3.org/2000/svg" width="360" height="491" viewBox="0 0 360 491">
+<rect width="360" height="491" fill="#ffffff"/>
+<line x1="6.00" y1="459.34" x2="354.00" y2="459.34" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="31.66" y1="485.00" x2="31.66" y2="6.07" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="31.66" y1="365.30" x2="31.66" y2="308.98" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="58.63" y1="361.93" x2="58.63" y2="358.75" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="85.60" y1="347.56" x2="85.60" y2="311.96" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="112.57" y1="350.86" x2="112.57" y2="63.33" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="139.54" y1="302.96" x2="139.54" y2="31.72" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="166.51" y1="360.45" x2="166.51" y2="349.00" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="193.49" y1="444.63" x2="193.49" y2="391.88" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="220.46" y1="361.83" x2="220.46" y2="275.12" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="247.43" y1="347.63" x2="247.43" y2="325.34" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="274.40" y1="376.57" x2="274.40" y2="70.21" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="301.37" y1="371.10" x2="301.37" y2="345.57" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="328.34" y1="304.29" x2="328.34" y2="274.49" stroke="#1f4e9c" stroke-width="4"/>
+</svg><div class="cg-name">Floating baselines</div></div><div class="cg-row" style="grid-row:2;grid-column:1" title="Faithfulness only: the best reading per relation, graded on order, differences and proportions. No bonuses, no style penalties; ink must stay on the page.">Neutral</div><div class="cg-cell" style="grid-row:2;grid-column:2" data-fig="bars" data-setup="neutral"><span class="cg-score">1.964</span> <span class="cg-pm">± 0.002</span><div class="cg-track"><div class="cg-bar" style="width:100.0%"></div></div></div><div class="cg-cell" style="grid-row:2;grid-column:4" data-fig="floating" data-setup="neutral"><span class="cg-score">1.875</span> <span class="cg-pm">± 0.007</span><div class="cg-track"><div class="cg-bar" style="width:95.5%"></div></div></div><div class="cg-sign" style="grid-row:2;grid-column:3" title="difference +0.089 ± 0.008 (paired over 100 datasets)">></div><div class="cg-row" style="grid-row:3;grid-column:1" title="Neutral, plus only the penalty for meaningless variation: any reading that varies visibly without tracking the data costs.">Neutral + meaningless variation</div><div class="cg-cell" style="grid-row:3;grid-column:2" data-fig="bars" data-setup="neutral+mv"><span class="cg-score">1.964</span> <span class="cg-pm">± 0.002</span><div class="cg-track"><div class="cg-bar" style="width:100.0%"></div></div></div><div class="cg-cell" style="grid-row:3;grid-column:4" data-fig="floating" data-setup="neutral+mv"><span class="cg-score">1.559</span> <span class="cg-pm">± 0.008</span><div class="cg-track"><div class="cg-bar" style="width:79.4%"></div></div></div><div class="cg-sign" style="grid-row:3;grid-column:3" title="difference +0.405 ± 0.008 (paired over 100 datasets)">></div><div class="cg-row" style="grid-row:4;grid-column:1" title="Neutral, plus only redundancy credit: each relation averages over every reading, the best counting most, so each further reading that also carries it adds. Full marks would need every reading to carry it, so scores sit lower; compare them only within this row.">Neutral + extra matches</div><div class="cg-cell" style="grid-row:4;grid-column:2" data-fig="bars" data-setup="neutral+extra"><span class="cg-score">1.712</span> <span class="cg-pm">± 0.003</span><div class="cg-track"><div class="cg-bar" style="width:100.0%"></div></div></div><div class="cg-cell" style="grid-row:4;grid-column:4" data-fig="floating" data-setup="neutral+extra"><span class="cg-score">1.528</span> <span class="cg-pm">± 0.005</span><div class="cg-track"><div class="cg-bar" style="width:89.2%"></div></div></div><div class="cg-sign" style="grid-row:4;grid-column:3" title="difference +0.184 ± 0.007 (paired over 100 datasets)">></div><div class="cg-row" style="grid-row:5;grid-column:1" title="Neutral with both the meaningless-variation penalty and extra-matches credit.">Both</div><div class="cg-cell" style="grid-row:5;grid-column:2" data-fig="bars" data-setup="neutral+mv+extra"><span class="cg-score">1.712</span> <span class="cg-pm">± 0.003</span><div class="cg-track"><div class="cg-bar" style="width:100.0%"></div></div></div><div class="cg-cell" style="grid-row:5;grid-column:4" data-fig="floating" data-setup="neutral+mv+extra"><span class="cg-score">1.212</span> <span class="cg-pm">± 0.005</span><div class="cg-track"><div class="cg-bar" style="width:70.8%"></div></div></div><div class="cg-sign" style="grid-row:5;grid-column:3" title="difference +0.500 ± 0.007 (paired over 100 datasets)">></div></div></div><div class="cg-key">Each score is the mean over 100 datasets (± its 95% interval). Bars are scaled to the highest score in their row; compare within a row only, since extra-matches credit puts scores on a different scale. Between neighbours: &gt; or &lt; when the paired difference is more than 0.01 and its 95% interval excludes 0, otherwise ≈. Hover a sign for the difference.</div><h2>Analysis</h2><div class="analysis"><p class="small">Written 2026-12-22, about the numbers as they were then.</p><h3>The trend</h3><p>Bars beat floating bars under every setup, and each switch widens the gap: 0.09 under Neutral, 0.41 with meaningless variation, 0.18 with extra matches, and 0.50 with both — the two effects add up.</p><h3>Why</h3><p>Even under Neutral the floating bars lose about 0.09: about half is ink lifted off the page, the rest is the values read a little less well (the tops no longer sit at the values).</p><p>Meaningless variation charges the lift: where each bar sits is not fixed by the data, so the bottoms’ visible variation is a free degree of freedom (a raw charge of 0.16, 0.32 at strength 2).</p><p>Extra-matches credit is lost: on grounded bars the top height and the lower ends also carry the values or sit still, so several readings double up; on floating bars they don’t, so the relation’s average over readings drops.</p><p>Scores with extra matches on sit lower for every figure (full marks would need every reading to carry the relation), so compare scores only within a row.</p></div><h2>The figures</h2><div class="figs"><div class="fig"><div class="name">Bar chart</div><svg xmlns="http://www.w3.org/2000/svg" width="360" height="491" viewBox="0 0 360 491">
+<rect width="360" height="491" fill="#ffffff"/>
+<line x1="6.00" y1="459.34" x2="354.00" y2="459.34" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="31.66" y1="485.00" x2="31.66" y2="6.07" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="31.66" y1="459.34" x2="31.66" y2="403.01" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="58.63" y1="459.34" x2="58.63" y2="456.17" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="85.60" y1="459.34" x2="85.60" y2="423.74" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="112.57" y1="459.34" x2="112.57" y2="171.81" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="139.54" y1="459.34" x2="139.54" y2="188.11" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="166.51" y1="459.34" x2="166.51" y2="447.89" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="193.49" y1="459.34" x2="193.49" y2="406.59" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="220.46" y1="459.34" x2="220.46" y2="372.63" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="247.43" y1="459.34" x2="247.43" y2="437.05" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="274.40" y1="459.34" x2="274.40" y2="152.98" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="301.37" y1="459.34" x2="301.37" y2="433.81" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="328.34" y1="459.34" x2="328.34" y2="429.55" stroke="#1f4e9c" stroke-width="4"/>
+</svg><div class="note">The reference: every bar stands on the axis.</div></div><div class="fig"><div class="name">Floating baselines</div><svg xmlns="http://www.w3.org/2000/svg" width="360" height="491" viewBox="0 0 360 491">
+<rect width="360" height="491" fill="#ffffff"/>
+<line x1="6.00" y1="459.34" x2="354.00" y2="459.34" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="31.66" y1="485.00" x2="31.66" y2="6.07" stroke="#9aa0aa" stroke-width="1"/>
+<line x1="31.66" y1="365.30" x2="31.66" y2="308.98" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="58.63" y1="361.93" x2="58.63" y2="358.75" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="85.60" y1="347.56" x2="85.60" y2="311.96" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="112.57" y1="350.86" x2="112.57" y2="63.33" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="139.54" y1="302.96" x2="139.54" y2="31.72" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="166.51" y1="360.45" x2="166.51" y2="349.00" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="193.49" y1="444.63" x2="193.49" y2="391.88" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="220.46" y1="361.83" x2="220.46" y2="275.12" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="247.43" y1="347.63" x2="247.43" y2="325.34" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="274.40" y1="376.57" x2="274.40" y2="70.21" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="301.37" y1="371.10" x2="301.37" y2="345.57" stroke="#1f4e9c" stroke-width="4"/>
+<line x1="328.34" y1="304.29" x2="328.34" y2="274.49" stroke="#1f4e9c" stroke-width="4"/>
+</svg><div class="note">Each bar (bottom and top together) lifted by between 0 and 60% of the tallest bar: ± 30% around a 30% lift, a fixed pattern (config cases.mvBank.baselineJitter.large).</div></div></div><h2>The scoring setups</h2><div class="setups"><div class="setup"><b>Neutral</b><br>Faithfulness only: the best reading per relation, graded on order, differences and proportions. No bonuses, no style penalties; ink must stay on the page.</div><div class="setup"><b>Neutral + meaningless variation</b><br>Neutral, plus only the penalty for meaningless variation: any reading that varies visibly without tracking the data costs.</div><div class="setup"><b>Neutral + extra matches</b><br>Neutral, plus only redundancy credit: each relation averages over every reading, the best counting most, so each further reading that also carries it adds. Full marks would need every reading to carry it, so scores sit lower; compare them only within this row.</div><div class="setup"><b>Both</b><br>Neutral with both the meaningless-variation penalty and extra-matches credit.</div></div><h2>Where each score comes from</h2><p class="small">Term by term on dataset 1 (one dataset, so these differ a little from the means above); the terms sum to the total.</p><h3>Neutral</h3><div class="tablewrap"><table><tr><th>Term</th><th class="num">Bar chart</th><th class="num">Floating baselines</th></tr><tr><td>Values read</td><td class="num">+0.985</td><td class="num">+0.935</td></tr><tr><td>Label order read</td><td class="num">+0.996</td><td class="num">+0.985</td></tr><tr><td>Off-page penalty</td><td class="num">0.000</td><td class="num">−0.106</td></tr><tr class="total"><td>Total</td><td class="num">1.981</td><td class="num">1.815</td></tr></table></div><h3>Neutral + meaningless variation</h3><div class="tablewrap"><table><tr><th>Term</th><th class="num">Bar chart</th><th class="num">Floating baselines</th></tr><tr><td>Values read</td><td class="num">+0.985</td><td class="num">+0.935</td></tr><tr><td>Label order read</td><td class="num">+0.996</td><td class="num">+0.985</td></tr><tr><td>Meaningless-variation penalty</td><td class="num">0.000</td><td class="num">−0.317</td></tr><tr><td>Off-page penalty</td><td class="num">0.000</td><td class="num">−0.106</td></tr><tr class="total"><td>Total</td><td class="num">1.981</td><td class="num">1.498</td></tr></table></div><p class="small">What the meaningless-variation penalty charges, by reading:</p><div class="tablewrap"><table><tr><th>Reading</th><th class="num">Bar chart</th><th class="num">Floating baselines</th></tr><tr><td>lower y</td><td class="num">0.000</td><td class="num">−0.317</td></tr><tr><td>left x</td><td class="num">0.000</td><td class="num">0.000</td></tr><tr><td>length</td><td class="num">0.000</td><td class="num">0.000</td></tr></table></div><h3>Neutral + extra matches</h3><div class="tablewrap"><table><tr><th>Term</th><th class="num">Bar chart</th><th class="num">Floating baselines</th></tr><tr><td>Values read</td><td class="num">+0.847</td><td class="num">+0.703</td></tr><tr><td>Label order read</td><td class="num">+0.881</td><td class="num">+0.868</td></tr><tr><td>Off-page penalty</td><td class="num">0.000</td><td class="num">−0.106</td></tr><tr class="total"><td>Total</td><td class="num">1.729</td><td class="num">1.464</td></tr></table></div><h3>Both</h3><div class="tablewrap"><table><tr><th>Term</th><th class="num">Bar chart</th><th class="num">Floating baselines</th></tr><tr><td>Values read</td><td class="num">+0.847</td><td class="num">+0.703</td></tr><tr><td>Label order read</td><td class="num">+0.881</td><td class="num">+0.868</td></tr><tr><td>Meaningless-variation penalty</td><td class="num">0.000</td><td class="num">−0.317</td></tr><tr><td>Off-page penalty</td><td class="num">0.000</td><td class="num">−0.106</td></tr><tr class="total"><td>Total</td><td class="num">1.729</td><td class="num">1.148</td></tr></table></div><p class="small">What the meaningless-variation penalty charges, by reading:</p><div class="tablewrap"><table><tr><th>Reading</th><th class="num">Bar chart</th><th class="num">Floating baselines</th></tr><tr><td>lower y</td><td class="num">0.000</td><td class="num">−0.317</td></tr><tr><td>left x</td><td class="num">0.000</td><td class="num">0.000</td></tr><tr><td>length</td><td class="num">0.000</td><td class="num">0.000</td></tr></table></div><p class="small" style="margin-top:28px">Generated by <code>npm run cases</code>. The same case is live in the app’s Case studies tab.</p></main></body></html>
