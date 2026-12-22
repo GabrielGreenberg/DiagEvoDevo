@@ -704,6 +704,34 @@ counterpart control: off replaces the mean-form LSE with a best-carrier-only sof
 (one perfect salient carrier ⇒ relation ≈ 1; further matches add < 0.01) — an experiment
 lens on how much of the emergent structure is owed to independent doubling at all.
 
+### Agreement counts each visible fact once (2026-12-22)
+
+Gabriel: tilted bars kept their agreement credit although a tilted bar's top height is no longer
+its length; the fix must follow from a principle, not a carve-out. The rule was already strict
+(same number within σ_eq, and by default on the same ink); the credit came from pairs that are
+ONE POINT READ TWICE. A bar leaning right has its top at its right end, so upper y = right-end y
+holds by definition; likewise left x = lower-end x, and on upright bars left-end y = right-end y
+(both ends share an x). The principle is the data-ink rule's (§8, 2026-12-18): a DERIVED reading
+(`Measurement.derived`: a function of other readings by definition — the cross-selected ends)
+asserts no fact of its own, so its equalities are its parts' equalities and are credited where
+the parts pair. Config `bonuses.coincidence.derived = 'exempt'` (default; derived readings carry
+but form no pairs) | `'paired'` (the rule before). No named pairs: the flag comes from how a
+reading is defined.
+
+Loose (proportional) agreement would be redundancy: two readings each proportional to the values
+are proportional to each other, and extra matches already credit each. Strict agreement adds a
+SHARED ZERO AND UNIT — the readings calibrate each other (a grounded bar is its own axis).
+
+Measured (100 datasets, agreement on, same ink): upright and horizontal bars 0.211 → 0.232 (the
+pair mean no longer averages in derived pairs that never agree); bars leaning 15° right 0.217 →
+0.145, left 0.196 → 0.087 (right/left differ because the frame origin is at the left: a
+right-leaning bar's foot is its nearest point, so left x = near distance survives); 45° right
+0.220 → 0.124; lifted 0.100 → 0.110; hanging 0.086 → 0.109; flopped 0.011 → 0.014; spokes ≈ 0.
+Slope graph 0.093 → 0.007: its left ends sit on the axis (left-end y = near distance), but
+left-end y is derived and its parts (lower/upper y) switch from line to line, so no base pair
+sees that grounding — open: a reading that isolates the left end. Open too: the pair mean
+dilutes like the old data-ink mean (removing pairs that never agree raised bars' bonus).
+
 ### The look — the unit of reading (2026-07-20)
 
 The coincidence theory prices *arrangements*; the look theory prices *acts*. A **look is

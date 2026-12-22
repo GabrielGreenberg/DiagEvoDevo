@@ -10,6 +10,15 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### 🔄 WORKBENCH step 23: agreement counts each visible fact once (2026-12-22)
+Gabriel liked dropping "one point read twice" agreement if it follows from a principle. Derived
+readings (Measurement.derived) form no agreement pairs: config bonuses.coincidence.derived =
+'exempt' (default) | 'paired'; coincidence.ts `pairable`. CONCEPT §7 "Agreement counts each visible
+fact once" has the measurements (tilted bars now lose agreement: 15° right 0.217 → 0.145; slope
+graph 0.093 → 0.007, an open point). fixtures.gradedObjective keeps 'paired' for the pins. Tests:
+bonuses/derivedAgreement.test.ts (6). NEEDS: the database rescore (held until this is settled,
+then run once with PR 19's).
+
 ### 🔄 WORKBENCH step 22: meaningless variation redefined — surplus over what the data fix (2026-12-20)
 Gabriel: "variation that's fixed by the data is never penalized; variation that occurs, not fixed
 by the data, is penalized; variation that comes from being fixed by the data derivatively is not

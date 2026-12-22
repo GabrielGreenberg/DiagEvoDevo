@@ -312,7 +312,8 @@ export function gradedObjective(c: Config = config): Config {
     dataInk: { ...c.dataInk, definition: 'perReading' },
     bonuses: {
       ...c.bonuses,
-      coincidence: { ...c.bonuses.coincidence, inkScope: 'item', inkSharpness: 1 },
+      // …and the 2026-12-22 rule that derived readings form no agreement pairs
+      coincidence: { ...c.bonuses.coincidence, inkScope: 'item', inkSharpness: 1, derived: 'paired' },
     },
   };
 }
