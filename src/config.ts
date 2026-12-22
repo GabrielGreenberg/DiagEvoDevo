@@ -251,6 +251,16 @@ export const config = {
       // (~20 min/seed at the ~2× strong tape). 'weak' remains selectable (UI 3-state selector or
       // here); its v2.2 values stay pinned in tests under an explicit mode:'weak' override.
       mode: 'strong' as 'weak' | 'strong',
+      // WHICH READINGS MAY PAIR (2026-12-22, Gabriel: agreement must be credited "in a principled
+      // way", not as a carve-out). Agreement credits an ARRANGED fact: two readings the figure made
+      // return the same number. A DERIVED reading (Measurement.derived — a function of other
+      // readings by definition, the cross-selected ends) asserts no fact of its own: any equality
+      // it shows is its parts' equality (right-end y = upper y on a bar leaning right is one point
+      // read twice), already credited where its parts pair. Same principle as the data-ink rule
+      // (dataInk.derived; CONCEPT §8): count each visible fact once.
+      //   'exempt' — derived readings form no pairs (they still carry relations)
+      //   'paired' — the rule before 2026-12-22: every commensurable pair, derived or not
+      derived: 'exempt' as 'exempt' | 'paired',
       // σ_path (page units): the ink-alignment tolerance of the strong overlap kernel
       //   ov_i = exp( −min(‖A₁−A₂‖²+‖B₁−B₂‖², ‖A₁−B₂‖²+‖B₁−A₂‖²) / (2σ_path²) )
       // (smooth min via smoothAbs, orientation-symmetric: a path traced backwards is the same
