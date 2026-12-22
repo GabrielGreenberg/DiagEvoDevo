@@ -513,8 +513,38 @@ export const config = {
   // lower/upper y and the tilt's sense) may carry relations but is not charged and leaves the
   // penalty's mean: each visible fact is charged once, through the readings it is made of.
   // 'charged' is the rule before 2026-12-18 (every active carrier charged and counted).
+  //
+  // DEFINITION (2026-12-20, Gabriel: "variation that's fixed by the data is never penalized;
+  // variation not fixed by the data is penalized; variation fixed by the data derivatively is not
+  // penalized"; CONCEPT §8):
+  //   'surplus'    — each reading's charge is its SURPLUS over what the data license (equal steps
+  //                  for an order, an affine image for values, or held still; penalties/surplus.ts),
+  //                  seen as a Weber fraction; the figure is charged in the 4-reading DESCRIPTION
+  //                  that explains it best (penalties/descriptions.ts), so derived readings are
+  //                  never charged and adding readings cannot dilute the charge.
+  //   'perReading' — the rule before 2026-12-20: s_m · (1 − smoothmax_R q_m(R)), averaged over
+  //                  readings (with `derived` choosing whether the end readings are in the mean).
   dataInk: {
+    definition: 'surplus' as 'surplus' | 'perReading',
     derived: 'exempt' as 'exempt' | 'charged',
+    // The just-noticeable relative surplus w₀ (the surplus gate is ½ there; sharpness =
+    // salience.sharpness). Line-length Weber fractions are a few percent in classical
+    // psychophysics (Fechner 1860; Solomon, Morgan & Chubb 2011 report ~0.10 for circle size), so
+    // 0.05: neighbouring gaps that differ by ~5% on average read as uneven. A reader-model constant
+    // like θ — to be measured, not tuned (M10 calibration).
+    weber: 0.05,
+    // How descriptions are found: `figures` random figures (N_ITEMS segments each, coordinates
+    // uniform in ±extent page units, seed), Jacobians by central differences of size `step`; a
+    // 4-reading set is a description when its row-normalized |det| > detTol on ≥ share of samples.
+    // At a figure, a description must also SEPARATE the 4 degrees of freedom there: its FIT is the
+    // mean over items of a smootherstep on the row-normalized |det|, ½ at conditionTol, over the
+    // band (1 ± conditionBand)·conditionTol (exactly 1 for orthogonal readings, as the Cartesian
+    // reading of a bar chart, so a well-separated description's misfit is exactly 0, with no
+    // gradient for the tape to miss), and a description costs
+    // 1 − fit on top of its charges. A reading that registers a degree of freedom only at second
+    // order — a grounded bar's near-end distance moves with its height by h²/2x — does not show
+    // it, and a description leaning on it would hide that degree of freedom's surplus.
+    descriptions: { figures: 3, extent: 80, seed: 20261220, step: 1e-4, detTol: 1e-3, conditionTol: 0.1, conditionBand: 0.5, share: 0.9 },
   },
 
   // ── The page bounds (W3.1: the reader's finite page; consumed by penalties.offPageInk) ──
@@ -612,6 +642,37 @@ export const config = {
   seeds: {
     figure: 1,
     data: 1,
+  },
+
+  // ── CASE STUDIES (core/cases; the Case studies tab, `npm run cases`) ──────
+  // Fixed comparisons Gabriel presents (2026-12-17): a few hand-chosen figures scored under a few
+  // named scoring setups, always under the CURRENT theory, so the numbers move as the score does.
+  cases: {
+    // the strength any penalty a case setup switches on is set to (Gabriel 2026-12-16: penalties
+    // at 2, no intermediate values)
+    penaltyStrength: 2,
+    // besides the display dataset (seeds.data), each figure is scored on this many datasets
+    // (seeds 1..n of the data family) for a mean ± 95%
+    datasets: 100,
+    // the bar-spacing case: the same bars, only the x positions change (first and last stay put)
+    barSpacing: {
+      jitter: 0.35, // "a bit random": each inner bar moves up to ± this fraction of one even step
+      jitterSeed: 7, // the jitter is fixed (one figure, not a fresh one per dataset)
+      // "somewhat logarithmically compressed": position_i ∝ log(1 + c·i), c > 0 (larger c,
+      // stronger compression; c → 0 is even spacing)
+      logCompression: 0.5,
+    },
+    // the meaningless-variation test bank (2026-12-20): the reference bar chart, spokes and slope
+    // graph, each with one change. Fractions are of the bar chart's tallest bar (`span`) or of one
+    // even step; every random change uses a fixed seed (one figure, not a fresh one per dataset).
+    mvBank: {
+      seed: 11,
+      baselineJitter: { small: 0.05, large: 0.3 }, // bar bottoms (and tops) move by up to ± this × span
+      tiltJitter: { small: 0.15, large: 0.7 }, // bars lean by up to ± this many radians
+      lift: 0.08, // every bar raised by this × span (a constant: adds no variation)
+      heightNoise: 0.05, // each height off by up to ± this fraction
+      bearingJitter: 0.35, // inner spokes turn by up to ± this fraction of one even angular step
+    },
   },
 
   // ── Gradcheck tolerance (ARCHITECTURE: ‖∇_ad − ∇_fd‖ < ε) ────────────────

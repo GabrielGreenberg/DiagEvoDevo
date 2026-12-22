@@ -29,6 +29,7 @@ import { scoreExact } from '../core/score';
 import { applyScoringValues, SCORING_PRESETS } from '../scoringOptions';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
 import { TABS } from './tabs';
+import { CASES, caseDisplay } from '../core/cases/cases';
 import { allCarriers, canonicalDisabledIds, carriers } from '../core/measurements/registry';
 /** The readings a fresh app starts with off (config carriers.disabled: the cross-selected ends). */
 const DEF = canonicalDisabledIds(config.carriers.disabled);
@@ -1408,6 +1409,25 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     edit(root, 5, 1, Number(coord(root, 5, 1).value) + 40);
     edit(root, 5, 3, Number(coord(root, 5, 3).value) + 40);
     expect(lowY(root, 5)).toBeCloseTo(before + 40, 1);
+    root.remove();
+  });
+
+  it('the Case studies tab shows every case: its figures, a score per figure × setup equal to the evaluation, and Open in Sandbox', () => {
+    const { root } = mount();
+    tabBtn(root, 'cases').click();
+    const cases = root.querySelectorAll<HTMLElement>('.casestudy');
+    expect(cases.length).toBe(CASES.length);
+    const c = CASES[0]!;
+    const r = caseDisplay(c);
+    const el = cases[0]!;
+    expect(el.querySelectorAll('canvas.casethumb').length).toBe(c.figures.length);
+    for (const f of c.figures)
+      for (const s of c.setups)
+        expect(el.querySelector(`.casescores tr[data-fig="${f.id}"] td[data-setup="${s.id}"]`)!.textContent).toBe(r.display[f.id]![s.id]!.total.toFixed(3));
+    // the Scoring panel does not move a case's numbers (each setup is fixed by the case)
+    expect(el.querySelector('.casescores')!.textContent).not.toMatch(/…/); // the means are filled
+    q<HTMLButtonElement>(el, `.caseopen[data-fig="${c.figures[2]!.id}"]`).click();
+    expect(q<HTMLElement>(root, 'main[data-tab="sandbox"]').hidden).toBe(false);
     root.remove();
   });
 

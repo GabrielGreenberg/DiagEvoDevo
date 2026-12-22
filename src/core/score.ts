@@ -61,6 +61,7 @@ import {
   rewardExact,
   maxRewardFor,
   thetaFor,
+  spreadFloorFor,
   passMark,
   type RungName,
 } from './fidelity/rungs';
@@ -295,6 +296,9 @@ export function scoreValue(
 
   const cellQ: CellQValue[] = [...cells.values()].map((s) => ({
     id: s.carrier.id,
+    carrier: s.carrier,
+    line: onCircle(s.carrier, cfg) && cfg.dataInk.definition === 'surplus' ? unwrapAtGapV(s.c) : s.c,
+    floor: spreadFloorFor(s.carrier.unitClass, cfg, s.carrier.measurement.angleKind),
     salience: s.salience,
     derived: s.carrier.derived,
     q: s.q,
@@ -498,6 +502,9 @@ export function scoreExact(
 
   const cellQ: CellQExact[] = [...cells.values()].map((s) => ({
     id: s.carrier.id,
+    carrier: s.carrier,
+    line: onCircle(s.carrier, cfg) ? unwrapAtGapN(s.c) : s.c,
+    floor: spreadFloorFor(s.carrier.unitClass, cfg, s.carrier.measurement.angleKind),
     salience: s.salience,
     derived: s.carrier.derived,
     q: s.q,

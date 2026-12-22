@@ -949,6 +949,67 @@ derived carriers out of the denominator also means switching them on can neither
 dilute anyone else's. (Open: the mean over carriers still dilutes when non-derived readings are
 added; a per-reading sum is the alternative.)
 
+### Meaningless variation, redefined: surplus over what the data fix (2026-12-20)
+
+Gabriel (2026-12-19): "Variation that's fixed by the data is never penalized. Variation that
+occurs, not fixed by the data, is penalized. Variation that comes from being fixed by the data
+derivatively is not penalized." The per-reading formula above failed all three ways: it charged a
+perfect bar chart 0.25 for its bar tops' distance and bearing from the origin (variation forced by
+x and height), it let unevenly spaced bars go free (x carries label order perfectly *as an order*,
+so its gaps were never asked about), and it averaged over readings, so more readings diluted it.
+The audit, the literature and a 16-figure test bank are in the Claude Doc "Meaningless variation:
+audit and proposed definition"; the bank is case study 2 (`npm run cases`). Config
+`dataInk.definition = 'surplus'` (default) | `'perReading'` (the rule above).
+
+**What the data license** (measurement theory: Stevens 1946; Krantz–Luce–Suppes–Tversky;
+Kindlmann & Scheidegger 2014's representation invariance; Mackinlay's "only the facts"). Each
+relation has a canonical image at every level up to its own: the rank vector for an order (label
+order, and the value ranking), the values themselves for interval/ratio. A reading may show a
+licensed image up to its own freedom, c = a·κ + b, or be held still. For an order the only spacing
+that asserts nothing beyond the order is EQUAL STEPS: any monotone re-scoring of the data leaves the
+ranks, and so equal steps, unchanged, and changes every other spacing.
+
+**Surplus, as the reader sees it** (`penalties/surplus.ts`): a Weber fraction against each image —
+order: w² = Var(Δ)/(mean Δ² + ε²) over the successive steps Δ in κ's order (neighbouring gaps
+compared); values: w² = 1 − r²(c, v); still: the reading's own visibility s(c). Gated at the
+just-noticeable w₀ = `dataInk.weber` (0.05) with the salience sharpness k:
+
+```
+charge(c) = s(c) · min_κ g(w_κ(c)),   g(w) = (w²/w₀²)ᵏ / (1 + (w²/w₀²)ᵏ)
+```
+
+**Charge independent facts, not readings** (`penalties/descriptions.ts`). A segment has 4 degrees
+of freedom; a DESCRIPTION is 4 readings that jointly fix it (Cartesian ends; near/far distance +
+bearing + tilt; left x, right x, left-end y, right-end y; …), found mechanically: a 4-subset whose
+Jacobian is generically non-singular (random figures, `detTol`). A generic description can still be
+singular at a special figure (vertical bars, where left x = right x; a grounded bar's near-end
+distance, which registers its height only at second order), so each description also gets a FIT at
+this figure: the mean over items of a smootherstep on the row-normalized |det|, ½ at `conditionTol`
+= 0.1 across the band (1 ± `conditionBand`)·conditionTol, using the reader's own smoothed readings
+(exactly 1 for a well-separated description, so its misfit is exactly 0 and hides no gradient). A description that fails to separate the degrees of
+freedom pays its misfit:
+
+```
+penalty = min_B [ (1/4) Σ_{m ∈ B} charge(m) + (1 − fit_B) ]      (B over the descriptions)
+```
+
+Every reading outside B is a geometric function of B and asserts no new fact: derived variation is
+never charged (the general form of the 2026-12-18 end-reading exemption), and the denominator is
+fixed at 4, so adding readings cannot dilute a charge. The graded fit keeps the penalty continuous
+along any path (a pass/fail test made it jump, which slowed L-BFGS; test: 400-step paths, jumps <
+0.02). Both mins are hard (continuous value; the gradient follows the chosen image and
+description, decided on forward values like the circular unwrap; the misfit is a constant on the
+Value path). The search is lazy: descriptions are sorted by charge and evaluated until the running
+best beats every remaining lower bound. One fully visible free degree of freedom costs ¼ (× the strength).
+
+Measured (10 datasets, raw penalty): bar chart, spokes, slope graph, lifted bars, height = value
+rank: 0. Random or log spacing, shuffled x: 0.25. Large baseline wobble 0.16, strong lean 0.07–0.19,
+height ∝ √value ≈ 0.2, gaps = values 0.13–0.2, uneven spoke bearings 0.01–0.08 (spokes' item
+visibility is only ≈ 0.4). Below the reader's thresholds and so free: a ±5% baseline wobble (SD <
+θ_len = 10) and a ±9° lean (θ_axial = 0.7 rad doubled) — reader-model calibrations flagged for M10.
+Open: gaps are not readings (a stacked layout's value-carrying gaps are charged); the ordinal image
+of values in a proportional reading (height = rank) is free here and left to the ladder.
+
 - **Frozen degrees of freedom** (`frozenDof`: `Var(lower y) + circularVar(θ_ax)` — the
   shared-baseline and common-orientation pressures in exchange-invariant vocabulary; §3's
   no-consult rule binds even zero-weighted terms) and

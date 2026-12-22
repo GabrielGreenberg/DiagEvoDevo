@@ -85,7 +85,7 @@ export function explainScore(v: ScoringValues): ExplainStep[] {
   const penalties: string[] = [];
   if (v.meaninglessVariation === true) {
     penalties.push(
-      `Meaningless variation (strength ${n(v.meaninglessVariationStrength)}): a reading that varies visibly but tracks nothing costs points, so unused properties such as baselines and tilts are pushed to stay constant. End readings (such as the height of a line’s left end) are not charged, because they only repeat what other readings show.`,
+      `Meaningless variation (strength ${n(v.meaninglessVariationStrength)}): visible variation that the data do not fix costs points. The data fix equal steps for an order, proportional or evenly scaled values, and readings held still; anything else, such as uneven gaps, ragged baselines or random tilts, is charged. Readings that only follow from others (a bar top’s distance from the origin) are never charged: the figure is charged in the four readings that describe it best.`,
     );
   }
   if (v.onPage === true) {

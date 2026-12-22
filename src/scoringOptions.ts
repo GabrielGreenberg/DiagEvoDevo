@@ -282,9 +282,9 @@ export const SCORING_OPTIONS: readonly ScoringOption[] = [
   ...weightedTerm({
     id: 'meaninglessVariation',
     label: 'Penalty for meaningless variation',
-    help: 'Charges for any reading that varies visibly across the segments without tracking the data, such as bars with ragged baselines or random tilts. Pushes unused properties to stay constant. End readings (the height of a line’s left end, the x of its lower end, …) are never charged: they only repeat what the other readings already show, so each visible fact is charged once.',
+    help: 'Charges for visible variation the data do not fix. The data fix an order shown in equal steps, values shown in proportion (or evenly scaled), and readings held still; anything else costs, such as unevenly spaced bars, ragged baselines or random tilts. A reading that only follows from others (a bar top’s distance from the origin, a slope line’s tilt) is never charged: each segment has four degrees of freedom, and the figure is charged in the four readings that describe it best.',
     strengthLabel: 'Meaningless-variation penalty strength',
-    strengthHelp: 'How much each visibly-varying but meaningless reading costs.',
+    strengthHelp: 'How much visible variation the data do not fix costs.',
     section: 'core',
     group: PENALTIES,
     configPath: 'penalties.spuriousness',

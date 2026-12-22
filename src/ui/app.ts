@@ -100,6 +100,7 @@ import { BUILTIN_WEIGHT_SETS, makeWeightSet, type WeightSet } from '../weightSet
 import { loadWeightSets, saveWeightSets } from '../persistence/weightSets';
 import { createSystemLibrary } from './systemLibrary';
 import { createGalleryStore } from './galleryStore';
+import { mountCasesTab } from './casesTab';
 import { mountGalleryTab } from './galleryTab';
 import { mountSystemsTab } from './systemsTab';
 import { mountDatabaseTab } from './databaseTab';
@@ -166,6 +167,7 @@ export function startApp(
     <main class="main" data-tab="systems" id="systemstab" hidden></main>
     <main class="main" data-tab="database" id="databasetab" hidden></main>
     <main class="main tabpage" data-tab="gallery" id="gallerytab" hidden></main>
+    <main class="main tabpage" data-tab="cases" id="casestab" hidden></main>
     <main class="main tabpage" data-tab="library" hidden>
       <div class="tabcol"><div class="panel librarypanel" id="librarypanel"></div></div>
     </main>
@@ -771,6 +773,13 @@ export function startApp(
       selectTab('sandbox');
     },
   });
+  const casesTab = mountCasesTab(root.querySelector('#casestab') as HTMLElement, {
+    getBaseCfg: () => config,
+    openInSandbox: (f, dataSeed) => {
+      sandbox.setFigure(f, dataSeed);
+      selectTab('sandbox');
+    },
+  });
   const sections = Object.fromEntries(
     [...root.querySelectorAll<HTMLElement>('main[data-tab]')].map((el) => [el.dataset.tab, el]),
   ) as Record<TabId, HTMLElement>;
@@ -803,6 +812,7 @@ export function startApp(
       if (id === 'database') databaseTab.refresh();
       if (id === 'competition') competitionTab.refresh();
       if (id === 'gallery') galleryTab.refresh();
+      if (id === 'cases') casesTab.refresh();
     },
     typeof location !== 'undefined' ? tabFromHash(location.hash) : 'evolve',
   );

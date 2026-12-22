@@ -302,11 +302,14 @@ export function auditDegenerates(data: DataSet): { name: string; figure: Figure 
 /** The PRE-THRESHOLD objective (before 2026-12-13/15/16): the graded visibility gate
  *  (salience.sharpness = 1), the graded per-segment ink gate (inkScope 'item', inkSharpness 1)
  *  and no item-visibility factor (salience.occlusion off). Pin files that certify OTHER machinery
- *  run on it — that they still reproduce their pins bit for bit is the thresholds' off-switch. */
+ *  run on it — that they still reproduce their pins bit for bit is the thresholds' off-switch.
+ *  Also the pre-2026-12-20 meaningless variation (dataInk.definition 'perReading'). */
 export function gradedObjective(c: Config = config): Config {
   return {
     ...c,
     salience: { ...c.salience, sharpness: 1, occlusion: { ...c.salience.occlusion, on: false } },
+    // the pins predate the 2026-12-20 'surplus' meaningless variation (CONCEPT §8)
+    dataInk: { ...c.dataInk, definition: 'perReading' },
     bonuses: {
       ...c.bonuses,
       coincidence: { ...c.bonuses.coincidence, inkScope: 'item', inkSharpness: 1 },

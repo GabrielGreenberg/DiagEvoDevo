@@ -215,7 +215,8 @@ export function specParts(spec: Spec, data: DataSet, cfg: Config): { corresponde
   return { correspondences, constants, free: [] };
 }
 
-const halfExtent = (cfg: Config): number =>
+/** Half the page's smaller side: the unit of the canonical fills. */
+export const halfExtent = (cfg: Config): number =>
   Math.min(cfg.pageBounds.x1 - cfg.pageBounds.x0, cfg.pageBounds.y1 - cfg.pageBounds.y0) / 2;
 
 /** The STANDARD LEVELS of a reading, in reading units: where a held-still reading may sit, and
