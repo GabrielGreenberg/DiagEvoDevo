@@ -62,7 +62,7 @@ function argsort(g: Float64Array): number[] {
 }
 
 /** Fit a correspondence's scale (see ReadingScale): through the origin for a ratio rung, least
- *  squares for interval, sorted reading levels for ordinal. */
+ *  squares for interval, equal-step levels fitted to the sorted readings for ordinal. */
 export function fitScale(r: Float64Array, g: Float64Array, strength: RungName, direction: 1 | -1): ReadingScale {
   const n = g.length;
   let lo = Infinity;
@@ -94,7 +94,23 @@ export function fitScale(r: Float64Array, g: Float64Array, strength: RungName, d
   }
   const slope = vg > 0 ? cov / vg : 0;
   const scale: ReadingScale = { slope, intercept: mr - slope * mg, lo, hi };
-  if (strength === 'ord') scale.levels = Array.from(r).sort((a, b) => direction * (a - b));
+  if (strength === 'ord') {
+    // an order's licensed image is EQUAL STEPS (CONCEPT §8, 2026-12-20): the levels are the
+    // least-squares equal-step fit a + b·k to the sorted readings (exactly even readings come back
+    // as they are; a jittered template's uneven steps are not kept as if the data had fixed them)
+    const sorted = Array.from(r).sort((a, b) => direction * (a - b));
+    const mk = (n - 1) / 2;
+    let ms = 0;
+    for (const x of sorted) ms += x / n;
+    let sk = 0;
+    let kk = 0;
+    for (let k = 0; k < n; k++) {
+      sk += (k - mk) * (sorted[k]! - ms);
+      kk += (k - mk) ** 2;
+    }
+    const b = kk > 0 ? sk / kk : 0;
+    scale.levels = sorted.map((_, k) => ms + b * (k - mk));
+  }
   return scale;
 }
 

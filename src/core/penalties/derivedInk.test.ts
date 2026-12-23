@@ -28,7 +28,7 @@ const CROSS_IDS = ['loPar.projPerp', 'hiPar.projPerp', 'loPerp.projPar', 'hiPerp
 const on = (cfg: Config, derived: 'exempt' | 'charged'): Config => ({
   ...cfg,
   penalties: { ...cfg.penalties, spuriousness: 1 },
-  dataInk: { derived },
+  dataInk: { ...cfg.dataInk, definition: 'perReading', derived },
   carriers: { ...cfg.carriers, disabled: cfg.carriers.disabled.filter((id) => !CROSS_IDS.includes(id)) },
 });
 const off = (cfg: Config, derived: 'exempt' | 'charged'): Config => {

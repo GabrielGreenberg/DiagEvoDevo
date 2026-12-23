@@ -324,13 +324,12 @@ export function idealize(
     entailed = residualsOf(a.x, frozen, cfg, smooth)
       .filter((r) => r.rms > 1)
       .map((r) => r.id);
-    // (2b) freeze only the genuinely free readings; the ordinal levels (which carry the template's
-    //      noise) now give way to freezing, the order itself does not
+    // (2b) freeze only the genuinely free readings. The ordinal levels keep their priority: they are
+    //      the order's equal steps (extract.fitScale, CONCEPT §8 2026-12-20), what the data fix, no
+    //      longer the template's noise that freezing used to override
     const free = frozen.filter((t) => !entailed.includes(t.carrier.id));
     if (free.length) {
-      const soft = primary.map((t) =>
-        t.role === 'levels' ? { ...t, weight: S.freezeWeight } : { ...t, weight: t.weight * S.priority },
-      );
+      const soft = primary.map((t) => ({ ...t, weight: t.weight * S.priority }));
       const b = solve(x, [...soft, ...free], template, cfg, iters, smooth);
       x = b.x;
       it += a.it + b.it;

@@ -18,9 +18,21 @@ import type { Value } from '../autograd/engine';
 import { val, add, mul, pow } from '../autograd/engine';
 import type { Config } from '../../config';
 import type { UnitClass, AngleKind } from '../measurements/types';
+import type { Carrier } from '../measurements/registry';
 import { lseMean, lseMeanN, eqGauss, eqGaussN } from '../fidelity/ladder';
 import { pairKey } from '../pathCache';
 import type { Bonus, BonusContextExact, BonusContextValue, BonusBreakdown, CoincidencePair } from './registry';
+
+/** May a and b form an agreement pair? eq needs SHARED units: the same unit class AND (sorted
+ *  census) the same angleKind — axial half-turn radians and bearing radians are incommensurable
+ *  numbers. And, under derived = 'exempt' (config), neither may be a DERIVED reading: a function
+ *  of other readings by definition asserts no equality of its own (config comment). */
+export function pairable(a: Carrier, b: Carrier, derived: 'exempt' | 'paired' = 'exempt'): boolean {
+  if (a.unitClass !== b.unitClass) return false;
+  if (a.measurement.angleKind !== b.measurement.angleKind) return false;
+  if (derived === 'exempt' && (a.derived || b.derived)) return false;
+  return true;
+}
 
 /** σ_eq for a unit class: ABSOLUTE page units for lengths/positions, radians for angles. Angle
  *  pairs route by angleKind (the pair gate guarantees both members share it). AXIAL carriers live
@@ -55,8 +67,7 @@ export const coincidence: Bonus = {
           const b = cands[j]!;
           // eq needs SHARED units: same unit class AND (sorted census) same angleKind — axial
           // half-turn radians and bearing radians are incommensurable numbers.
-          if (a.unitClass !== b.unitClass) continue;
-          if (a.measurement.angleKind !== b.measurement.angleKind) continue;
+          if (!pairable(a, b, coin.derived)) continue;
           const key = pairKey(a, b);
           let eq = eqCache.get(key);
           if (eq === undefined) {
@@ -95,8 +106,7 @@ export const coincidence: Bonus = {
         for (let j = i + 1; j < cands.length; j++) {
           const a = cands[i]!;
           const b = cands[j]!;
-          if (a.unitClass !== b.unitClass) continue;
-          if (a.measurement.angleKind !== b.measurement.angleKind) continue;
+          if (!pairable(a, b, coin.derived)) continue;
           const key = pairKey(a, b);
           let eq = eqCache.get(key);
           if (eq === undefined) {
