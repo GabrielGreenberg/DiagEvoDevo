@@ -1528,10 +1528,13 @@ describe('app: the Systems tab (cards + census)', () => {
     // penalties at 2 switched off on the Database tab is off here too
     dbOpen(root);
     const pen = q<HTMLInputElement>(root, '#databasetab .dbview');
+    const tableBefore = q<HTMLElement>(root, '.dbtable').textContent;
     pen.checked = false;
     pen.dispatchEvent(new Event('change'));
     const unpen = dbLine();
-    expect(unpen).not.toBe(spaced);
+    // the switch re-scores the table (bars themselves pay no penalty under the 2026-12-20 rule, so
+    // their own line may not move)
+    expect(q<HTMLElement>(root, '.dbtable').textContent).not.toBe(tableBefore);
     open(root);
     expect(q<HTMLInputElement>(root, '#systemstab .dbview').checked).toBe(false);
     expect(card().startsWith(unpen)).toBe(true);
