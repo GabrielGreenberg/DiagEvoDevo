@@ -19,7 +19,7 @@
 // (systems/database.ts databaseCfg), so cases and the Database tab read figures the same way.
 
 import { config, N_ITEMS, type Config } from '../../config';
-import { applyScoringValues, completeValues, SCORING_PRESETS, type OptionValue } from '../../scoringOptions';
+import { applyScoringValues, completeValues, optionById, SCORING_OPTIONS, SCORING_PRESETS, type OptionValue } from '../../scoringOptions';
 import { seedToDataSet, type DataSet } from '../data';
 import { segBase, type Figure } from '../figure';
 import { pageGoldenBarChart } from '../fixtures';
@@ -29,7 +29,7 @@ import { carriers } from '../measurements/registry';
 import { mulberry32 } from '../rng';
 import { scoreExact, type Breakdown } from '../score';
 import { defaultSeeds } from '../systems/census';
-import { databaseCfg } from '../systems/database';
+import { databaseCfg, familyCfg, type DataFamily } from '../systems/database';
 import { halfWidth95 } from '../systems/scoreDb';
 import { termsOf, type Term } from '../terms';
 
@@ -39,6 +39,10 @@ export interface CaseFigure {
   /** One sentence: how this figure differs from the others in its case. */
   readonly note: string;
   build(data: DataSet, cfg: Config): Figure;
+  /** The data family it is drawn on (systems/database.ts DataFamily); default: the setup's. A case
+   *  can set one figure on two families side by side (the flopped bars on bunched and on
+   *  well-spaced values). Neighbour signs compare only figures on the same family. */
+  readonly family?: DataFamily;
 }
 
 export interface CaseSetup {
@@ -83,13 +87,66 @@ const NEUTRAL_PLUS_MV: CaseSetup = {
   patch: (cfg) => ({ onPageStrength: cfg.cases.penaltyStrength, meaninglessVariation: true, meaninglessVariationStrength: cfg.cases.penaltyStrength }),
 };
 
-export const CASE_SETUPS: readonly CaseSetup[] = [NEUTRAL, NEUTRAL_PLUS_MV];
+const NEUTRAL_PLUS_EXTRA: CaseSetup = {
+  id: 'neutral+extra',
+  label: 'Neutral + extra matches',
+  help: 'Neutral, plus only redundancy credit: each relation averages over every reading, the best counting most, so each further reading that also carries it adds. Full marks would need every reading to carry it, so scores sit lower; compare them only within this row.',
+  preset: 'neutral',
+  patch: (cfg) => ({ onPageStrength: cfg.cases.penaltyStrength, extraMatches: true }),
+};
+
+const BOTH: CaseSetup = {
+  id: 'neutral+mv+extra',
+  label: 'Both',
+  help: 'Neutral with both the meaningless-variation penalty and extra-matches credit.',
+  preset: 'neutral',
+  patch: (cfg) => ({ ...NEUTRAL_PLUS_MV.patch(cfg), extraMatches: true }),
+};
+
+/** The four setups a comparison case is read under: Neutral, then each switch alone, then both. */
+export const CASE_SETUPS: readonly CaseSetup[] = [NEUTRAL, NEUTRAL_PLUS_MV, NEUTRAL_PLUS_EXTRA, BOTH];
+
+/** The switches a reader of a case can flip live (the Case studies tab's own row): every core
+ *  on/off option of the Scoring panel (scoringOptions), read from the registry, never listed here. */
+export const CASE_SWITCHES: readonly { id: string; label: string; help: string }[] = SCORING_OPTIONS.filter((o) => o.section === 'core' && o.kind.type === 'toggle').map((o) => ({ id: o.id, label: o.label, help: o.help }));
+
+/** A setup from switches (Gabriel 2026-12-21: switch the assumptions on and off live): Neutral with
+ *  each named switch set; a penalty switched on is at config.cases.penaltyStrength, as in the fixed
+ *  setups. */
+export function switchSetup(on: Readonly<Record<string, boolean>>): CaseSetup {
+  const names = CASE_SWITCHES.filter((w) => on[w.id]).map((w) => w.label.toLowerCase());
+  return {
+    id: `custom:${CASE_SWITCHES.map((w) => (on[w.id] ? 1 : 0)).join('')}`,
+    label: 'Your switches',
+    help: names.length ? `Neutral's preset with these switches on: ${names.join('; ')}.` : 'Every switch off.',
+    preset: 'neutral',
+    patch: (cfg) => {
+      const out: Record<string, OptionValue> = {};
+      for (const w of CASE_SWITCHES) {
+        if (on[w.id] === undefined) continue;
+        out[w.id] = on[w.id]!;
+        const strength = optionById(`${w.id}Strength`);
+        if (on[w.id] && strength?.configPath.startsWith('penalties.')) out[strength.id] = cfg.cases.penaltyStrength;
+      }
+      return out;
+    },
+  };
+}
 
 /** The cfg a setup scores under: the preset, the patch, the database readings. */
 export function setupCfg(setup: CaseSetup, base: Config = config): Config {
   const preset = SCORING_PRESETS.find((p) => p.id === setup.preset);
   if (!preset) throw new Error(`case setup ${setup.id}: no preset ${setup.preset}`);
   return databaseCfg(applyScoringValues(base, completeValues({ ...preset.values, ...setup.patch(base) })));
+}
+
+/** The cfg one figure is drawn and scored under: the setup's, on the figure's data family. */
+export const figureCfg = (setup: CaseSetup, f: CaseFigure, base: Config = config): Config => (f.family ? familyCfg(setupCfg(setup, base), f.family) : setupCfg(setup, base));
+
+/** One figure as drawn on dataset `seed` (drawings never depend on the scoring setup). */
+export function caseDrawing(c: CaseStudy, f: CaseFigure, seed: number, base: Config = config): { fig: Figure; cfg: Config } {
+  const cfg = figureCfg(c.setups[0]!, f, base);
+  return { fig: f.build(seedToDataSet(seed, cfg), cfg), cfg };
 }
 
 // ── figures ─────────────────────────────────────────────────────────────────────────────────────
@@ -130,7 +187,7 @@ const BAR_SPACING: CaseStudy = {
   id: 'bar-spacing',
   title: 'Does the score care how bars are spaced?',
   question:
-    'Three bar charts with the same bars: evenly spaced, a bit randomly spaced, and logarithmically compressed. Even spacing is what a reader expects of an ordered axis; does the score prefer it, under Neutral and when only the meaningless-variation penalty is added?',
+    'Three bar charts with the same bars: evenly spaced, a bit randomly spaced, and logarithmically compressed. Even spacing is what a reader expects of an ordered axis; does the score prefer it, under Neutral, with the meaningless-variation penalty, with extra-matches credit, and with both?',
   figures: [
     { id: 'even', label: 'Bar chart, even spacing', note: 'The reference bar chart: grounded bars, label order left to right, equal gaps.', build: (d, cfg) => pageGoldenBarChart(d, cfg, 1, cfg.ui.referenceAnchor) },
     {
@@ -148,33 +205,33 @@ const BAR_SPACING: CaseStudy = {
   ],
   setups: CASE_SETUPS,
   analysis: {
-    asOf: '2026-12-17',
+    asOf: '2026-12-22',
     sections: [
       {
-        heading: 'What it shows',
+        heading: 'The trend',
         paragraphs: [
-          'The score cannot tell the three charts apart. Under Neutral all three score 1.964 (mean of 100 datasets), identical to three decimals. Adding the meaningless-variation penalty does not separate them in favour of even spacing either: the log-compressed chart comes out slightly ahead (1.732 against 1.718, a gap larger than the noise).',
+          'Meaningless variation now separates even spacing from both uneven spacings, and nothing else does. Neutral and extra matches alone score the three charts the same: even ≈ random ≈ log. With the penalty on, even > random ≈ log, by 0.50 (1.964 against 1.467), whether or not extra matches is on.',
         ],
       },
       {
         heading: 'Why',
         paragraphs: [
-          'Label order is read only as an order. A bar’s x position carries the label order perfectly as long as the bars stay in sequence; the gaps between them don’t matter, so every order-preserving spacing gets full credit.',
-          'The penalty charges readings that carry nothing, not readings that carry something unevenly. In all three charts x position fully “uses up” its variation on the label order, so uneven gaps cost nothing. The penalty lands on other readings, such as the distance and angle of each bar seen from the frame origin, which are almost the same in all three.',
-          'The log-compressed chart edges ahead because pushing the right-hand bars together makes their angles from the origin vary a little less, so that reading is charged less.',
+          'Label order is ordinal, so any order-preserving x position reads it perfectly: the faithfulness terms cannot see the spacing, and neither can extra-matches credit.',
+          'Under the redefined penalty (2026-12-21), each reading is charged for the visible variation its data do not fix. An order fixes its positions only up to equal steps, so uneven gaps are a free degree of freedom of each bar, and both random and log spacing pay for one fully visible free degree of freedom out of a segment’s four: 0.25 before the strength of 2, 0.50 after. Even spacing pays nothing.',
+          'Random and log spacing cost the same: the penalty asks whether the gaps are fixed by the data, not how irregular they look.',
         ],
       },
       {
-        heading: 'What it means for the theory',
+        heading: 'Before the redefinition',
         paragraphs: [
-          'Even spacing is a convention the score does not yet explain. The Database gets even spacing by building it into how every system is drawn (order readings at evenly spaced levels), not because the score rewards it. For the score to prefer even spacing, it would need something like an expectation that equal steps in an ordered relation look like equal steps on the page: reading positions at the interval level, or charging the gaps as meaningless variation when they track nothing.',
+          'Under the old rule (2026-12-17) all three charts tied, and log spacing even came out slightly ahead (1.732 against 1.718), because the old penalty charged only readings that carried no relation at all, and x carried the label order.',
         ],
       },
     ],
   },
 };
 
-// ── case 2: the meaningless-variation test bank ──────────────────────────────────────────────────
+// ── the meaningless-variation test bank (and the figures the comparison cases share) ──────────────────────────────────────────────────
 
 /** Fixed noise in [−1, 1] per item. */
 function itemNoise(seed: number): number[] {
@@ -246,6 +303,102 @@ export function leaningBars(d: DataSet, cfg: Config, rad: number): Figure {
     return [s[0]!, s[1]!, s[0]! + L * Math.sin(a), s[1]! + L * Math.cos(a)];
   });
 }
+
+// ── comparison cases (Gabriel 2026-12-21 call) ───────────────────────────────────────────────────
+
+/** The database's "horizontal flopped bars" (spec in FLOPPED_BARS_SPEC) by its production rule,
+ *  built directly as slopeGraph is (a test pins it to the solver's drawing): bar i is horizontal,
+ *  from the x axis to the order level (i + 1) · span / n, at height valueFill · half-extent · v / max v.
+ *  Length carries the label order, height the values. */
+export function floppedBars(d: DataSet, cfg: Config): Figure {
+  const E = cfg.systems.enumerate;
+  const half = halfExtent(cfg);
+  const step = (E.orderFill * half) / N_ITEMS;
+  const k = (E.valueFill * half) / Math.max(...d.values);
+  const f = new Float64Array(4 * N_ITEMS);
+  for (let i = 0; i < N_ITEMS; i++) f.set([0, k * d.values[i]!, (i + 1) * step, k * d.values[i]!], segBase(i));
+  return f as Figure;
+}
+
+/** The flopped bars' database spec: length = label order, lower-end x held still at 0, upper-end x =
+ *  label order, near distance from the frame origin = values (bundle system enum-7n9326). */
+export const FLOPPED_BARS_SPEC: Spec = {
+  readings: ['page.displacement.magnitude', 'frame.loPerp.projPar', 'frame.hiPerp.projPar', 'frame.lo.magnitude'],
+  roles: ['order', 'still', 'order', 'values'],
+};
+
+const FLOATING_BASELINES: CaseStudy = {
+  id: 'floating-baselines',
+  title: 'Bars with floating baselines',
+  question:
+    'Evenly spaced bars whose bottoms float up and down: each bar keeps its height, but the whole bar is lifted by a different amount. Do meaningless variation and extra-matches credit each count against the float, and do the two add up?',
+  figures: [
+    { id: 'bars', label: 'Bar chart', note: 'The reference: every bar stands on the axis.', build: refBars },
+    {
+      id: 'floating',
+      label: 'Floating baselines',
+      note: 'Each bar (bottom and top together) lifted by between 0 and 60% of the tallest bar: ± 30% around a 30% lift, a fixed pattern (config cases.mvBank.baselineJitter.large).',
+      build: (d, cfg) => jitteredBaseline(d, cfg, cfg.cases.mvBank.baselineJitter.large),
+    },
+  ],
+  setups: CASE_SETUPS,
+  analysis: {
+    asOf: '2026-12-22',
+    sections: [
+      {
+        heading: 'The trend',
+        paragraphs: [
+          'Bars beat floating bars under every setup, and each switch widens the gap: 0.09 under Neutral, 0.41 with meaningless variation, 0.18 with extra matches, and 0.50 with both — the two effects add up.',
+        ],
+      },
+      {
+        heading: 'Why',
+        paragraphs: [
+          'Even under Neutral the floating bars lose about 0.09: about half is ink lifted off the page, the rest is the values read a little less well (the tops no longer sit at the values).',
+          'Meaningless variation charges the lift: where each bar sits is not fixed by the data, so the bottoms’ visible variation is a free degree of freedom (a raw charge of 0.16, 0.32 at strength 2).',
+          'Extra-matches credit is lost: on grounded bars the top height and the lower ends also carry the values or sit still, so several readings double up; on floating bars they don’t, so the relation’s average over readings drops.',
+          'Scores with extra matches on sit lower for every figure (full marks would need every reading to carry the relation), so compare scores only within a row.',
+        ],
+      },
+    ],
+  },
+};
+
+const RIVALS: CaseStudy = {
+  id: 'rivals',
+  title: 'Bars against the slope graph and the flopped bars',
+  question:
+    'How do the slope graph and the flopped bars compare with the bar chart, on values that bunch together (log-spread) and on well-spaced values, with and without meaningless variation and extra-matches credit?',
+  figures: [
+    { id: 'bars-log', label: 'Bar chart', note: 'Log-spread data (small values bunch together).', build: refBars, family: 'logUniform' },
+    { id: 'slope-log', label: 'Slope graph', note: 'Log-spread data. Left end at the label’s rank, right end at the value.', build: slopeGraph, family: 'logUniform' },
+    { id: 'flopped-log', label: 'Flopped bars', note: 'Log-spread data. Horizontal bars: length = label order, height = value. Close values put bars on top of each other.', build: floppedBars, family: 'logUniform' },
+    { id: 'bars-spaced', label: 'Bar chart', note: 'Well-spaced data (no two values closer than 5% of the range).', build: refBars, family: 'spaced' },
+    { id: 'slope-spaced', label: 'Slope graph', note: 'Well-spaced data.', build: slopeGraph, family: 'spaced' },
+    { id: 'flopped-spaced', label: 'Flopped bars', note: 'Well-spaced data: the bars no longer cover each other.', build: floppedBars, family: 'spaced' },
+  ],
+  setups: CASE_SETUPS,
+  analysis: {
+    asOf: '2026-12-22',
+    sections: [
+      {
+        heading: 'The trend',
+        paragraphs: [
+          'Bars come first everywhere. On log-spread data: bars > slope graph > flopped bars under every setup. On well-spaced data the flopped bars move up to second: bars > flopped bars > slope graph.',
+          'Meaningless variation changes nothing here: none of the three charts has visible variation its data don’t fix, so its rows equal the rows without it.',
+          'Extra matches widens the slope graph’s gap (0.03 → 0.20 on log-spread data) and leaves the flopped bars’ gap on well-spaced data small (0.02 → 0.03).',
+        ],
+      },
+      {
+        heading: 'Why',
+        paragraphs: [
+          'Slope graph: close behind bars when only the best reading counts (0.03, mostly the label order read slightly less well). With extra matches on it trails by about 0.2, because fewer of its other readings also carry the data than a bar chart’s do.',
+          'Flopped bars (horizontal bars, length = label order, height = value): on log-spread data the small values bunch together, the bars land on top of each other and hide, so both relations read poorly. On well-spaced data nothing hides and they trail bars by only 0.02–0.03.',
+        ],
+      },
+    ],
+  },
+};
 
 const MV_BANK: CaseStudy = {
   id: 'meaningless-variation',
@@ -344,15 +497,15 @@ const MV_BANK: CaseStudy = {
 };
 
 /** Every case study, in presentation order. */
-export const CASES: readonly CaseStudy[] = [BAR_SPACING, MV_BANK];
+export const CASES: readonly CaseStudy[] = [BAR_SPACING, FLOATING_BASELINES, RIVALS, MV_BANK];
 
-/** One view box for all of a case's figures on a dataset (their joint extent with the frame
- *  origin, plus a margin), so drawings compare at the same scale. */
-export function caseView(c: CaseStudy, data: DataSet, cfg: Config, margin = 0.06): { minX: number; minY: number; maxX: number; maxY: number } {
-  const [ox, oy] = cfg.frame.origin;
+/** One view box for all of a case's figures on dataset `seed` (their joint extent with the frame
+ *  origin, plus a margin; each figure on its own data family), so drawings compare at one scale. */
+export function caseView(c: CaseStudy, seed: number, base: Config = config, margin = 0.06): { minX: number; minY: number; maxX: number; maxY: number } {
+  const [ox, oy] = base.frame.origin;
   let minX = ox!, maxX = ox!, minY = oy!, maxY = oy!;
   for (const f of c.figures) {
-    const g = f.build(data, cfg);
+    const g = caseDrawing(c, f, seed, base).fig;
     for (let i = 0; i + 1 < g.length; i += 2) {
       minX = Math.min(minX, g[i]!);
       maxX = Math.max(maxX, g[i]!);
@@ -399,6 +552,8 @@ export interface CaseMean {
   /** Half-width of the 95% interval of the mean. */
   pm: number;
   n: number;
+  /** The total on each dataset, in `CaseResult.datasets` order (for paired comparisons). */
+  values: number[];
 }
 
 export interface CaseResult {
@@ -414,11 +569,12 @@ export interface CaseResult {
 /** The display-dataset cells (fast: one score per figure × setup). */
 export function caseDisplay(c: CaseStudy, base: Config = config): CaseResult {
   const display: CaseResult['display'] = {};
-  for (const s of c.setups) {
-    const cfg = setupCfg(s, base);
-    const d = seedToDataSet(base.seeds.data, cfg);
-    for (const f of c.figures) (display[f.id] ??= {})[s.id] = caseCell(f.build(d, cfg), d, cfg);
-  }
+  for (const s of c.setups)
+    for (const f of c.figures) {
+      const cfg = figureCfg(s, f, base);
+      const d = seedToDataSet(base.seeds.data, cfg);
+      (display[f.id] ??= {})[s.id] = caseCell(f.build(d, cfg), d, cfg);
+    }
   return { caseId: c.id, displaySeed: base.seeds.data, display, means: {}, datasets: defaultSeeds(base.cases.datasets) };
 }
 
@@ -426,15 +582,16 @@ export function caseDisplay(c: CaseStudy, base: Config = config): CaseResult {
 export function* caseMeanSteps(c: CaseStudy, r: CaseResult, base: Config = config): Generator<{ done: number; total: number }, void, void> {
   const total = c.figures.length * c.setups.length;
   let done = 0;
-  for (const s of c.setups) {
-    const cfg = setupCfg(s, base);
-    const datas = r.datasets.map((seed) => seedToDataSet(seed, cfg));
+  for (const s of c.setups)
     for (const f of c.figures) {
-      const v = datas.map((d) => scoreExact(f.build(d, cfg), d, cfg).total);
-      (r.means[f.id] ??= {})[s.id] = { mean: v.reduce((a, b) => a + b, 0) / v.length, pm: halfWidth95(v), n: v.length };
+      const cfg = figureCfg(s, f, base);
+      const v = r.datasets.map((seed) => {
+        const d = seedToDataSet(seed, cfg);
+        return scoreExact(f.build(d, cfg), d, cfg).total;
+      });
+      (r.means[f.id] ??= {})[s.id] = { mean: v.reduce((a, b) => a + b, 0) / v.length, pm: halfWidth95(v), n: v.length, values: v };
       yield { done: ++done, total };
     }
-  }
 }
 
 /** Display cells and means together (scripts, tests). */
@@ -442,4 +599,39 @@ export function evaluateCase(c: CaseStudy, base: Config = config): CaseResult {
   const r = caseDisplay(c, base);
   for (const _ of caseMeanSteps(c, r, base)) void _;
   return r;
+}
+
+// ── neighbour signs ─────────────────────────────────────────────────────────────────────────────
+
+export type Sign = '>' | '<' | '≈';
+
+export interface NeighbourSign {
+  /** left figure's mean − right figure's mean */
+  diff: number;
+  /** half-width of the 95% interval of the PAIRED per-dataset difference */
+  pm: number;
+  sign: Sign;
+}
+
+/** How each figure compares with the next under one setup, or null where the two are on different
+ *  data families (not comparable) or the means are missing. '≈' when the paired difference is
+ *  within config.cases.aboutEqual or its 95% interval contains 0. */
+export function neighbourSigns(c: CaseStudy, r: CaseResult, setupId: string, base: Config = config): (NeighbourSign | null)[] {
+  const out: (NeighbourSign | null)[] = [];
+  for (let i = 0; i + 1 < c.figures.length; i++) {
+    const a = c.figures[i]!;
+    const b = c.figures[i + 1]!;
+    const ma = r.means[a.id]?.[setupId];
+    const mb = r.means[b.id]?.[setupId];
+    if (!ma || !mb || (a.family ?? null) !== (b.family ?? null)) {
+      out.push(null);
+      continue;
+    }
+    const d = ma.values.map((x, k) => x - mb.values[k]!);
+    const diff = d.reduce((x, y) => x + y, 0) / d.length;
+    const pm = halfWidth95(d);
+    const sign: Sign = Math.abs(diff) <= base.cases.aboutEqual || Math.abs(diff) <= pm ? '≈' : diff > 0 ? '>' : '<';
+    out.push({ diff, pm, sign });
+  }
+  return out;
 }

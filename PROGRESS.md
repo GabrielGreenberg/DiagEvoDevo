@@ -94,6 +94,24 @@ the smooth step on "every single thing you could be carrying". CONCEPT §6 "Two 
   doubling of setups will not fit). Default view: 251 of 826 shown systems reach the baseline.
   The merge step needs a larger Node heap (shard files ~1.9 GB).
 
+### ✅ Case studies: comparison grid, four setups, live switches (2026-12-22, Gabriel's call 2026-12-21)
+- Setups (cases.ts CASE_SETUPS): Neutral, + meaningless variation, + extra matches, both (penalties
+  at 2). A figure may name its data family (CaseFigure.family; figureCfg).
+- New cases: `floating-baselines` (bars vs jitteredBaseline 0.3) and `rivals` (bars, slope graph,
+  flopped bars on log-spread and well-spaced data). `floppedBars` is the database's production rule
+  for enum-7n9326, pinned to the solver's drawing (FLOPPED_BARS_SPEC). Case 1's analysis rewritten
+  for the redefined penalty: even 1.964 vs random/log 1.467 with it on; tied without it.
+- Comparison GRID (report.ts caseGridHtml; same renderer in the tab and the HTML page): diagrams as
+  columns, a row per setup, each cell the mean ± 95% with a bar scaled to its row, and >, < or ≈
+  between neighbours on the same data family (neighbourSigns: ≈ when the paired difference is
+  within config.cases.aboutEqual = 0.01 or its 95% interval contains 0).
+- Tab: rows can be hidden; "your switches" adds a live row under any combination of the Scoring
+  panel's core switches (switchSetup; the switch list is read from scoringOptions).
+- Regenerated against the 2026-12-22 measurements in the meaningless-variation thread: all match
+  except the flopped bars (≤ 0.004 apart; that thread drew them by hand, here by the database's rule).
+- Known red on main, not from this change: database.test bundle tests and the Database-tab app
+  tests fail until the bundle is rescored under PR 19's rule.
+
 ### ✅ Case studies (2026-12-17, Gabriel: "a sequence of examples with different scoring analyses … for a presentation")
 - `core/cases/cases.ts`: a CASE = fixed figures (recipes, so not only database systems) × named
   scoring SETUPS (a patch on a built-in preset, written through scoringOptions; a penalty a setup

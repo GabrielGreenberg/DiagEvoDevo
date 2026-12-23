@@ -6,9 +6,9 @@
 // generated record (JSON) is stored next to it, stamped with the date and commit, so earlier
 // numbers stay on file as the score changes.
 
-import type { Config } from '../../config';
 import type { Figure } from '../figure';
-import type { CaseResult, CaseStudy } from './cases';
+import type { Config } from '../../config';
+import { caseDrawing, caseView, neighbourSigns, type CaseResult, type CaseSetup, type CaseStudy } from './cases';
 
 const f3 = (x: number): string => (Math.abs(x) < 5e-4 ? '0.000' : x.toFixed(3));
 const signed = (x: number): string => (Math.abs(x) < 5e-4 ? '0.000' : `${x > 0 ? '+' : '−'}${Math.abs(x).toFixed(3)}`);
@@ -34,6 +34,15 @@ export function figureSvg(fig: Figure, cfg: Config, view: { minX: number; minY: 
   ].join('\n');
 }
 
+/** Every figure of a case drawn on dataset `seed`, all on one view box: figure id → SVG. */
+export function caseSvgs(c: CaseStudy, seed: number, base: Config, width?: number): Record<string, string> {
+  const view = caseView(c, seed, base);
+  return Object.fromEntries(c.figures.map((f) => {
+    const { fig, cfg } = caseDrawing(c, f, seed, base);
+    return [f.id, figureSvg(fig, cfg, view, width)];
+  }));
+}
+
 export interface ReportMeta {
   date: string;
   commit: string;
@@ -48,7 +57,7 @@ export function caseMarkdown(c: CaseStudy, r: CaseResult, meta: ReportMeta): str
   L.push(`_Generated ${meta.date} from commit ${meta.commit} by \`npm run cases\`. Scores are from the theory as it stood then._`, '');
   L.push(c.question, '');
   L.push('## The figures', '');
-  for (const f of c.figures) L.push(`**${f.label}.** ${f.note}`, '', `![${f.label}](${meta.image(f.id)})`, '');
+  for (const f of c.figures) L.push(`**${f.label}${f.family ? ` (${FAMILY_SHORT[f.family] ?? f.family})` : ''}.** ${f.note}`, '', `![${f.label}](${meta.image(f.id)})`, '');
   L.push(`Drawn on dataset ${r.displaySeed}. Every figure is a recipe, so it is redrawn the same way on every dataset.`, '');
   L.push('## Scores', '');
   L.push('| Figure | ' + c.setups.map((s) => `${s.label}: dataset ${r.displaySeed}`).join(' | ') + ' | ' + c.setups.map((s) => `${s.label}: mean of ${r.datasets.length}`).join(' | ') + ' |');
@@ -86,6 +95,88 @@ export function caseMarkdown(c: CaseStudy, r: CaseResult, meta: ReportMeta): str
   return L.join('\n');
 }
 
+
+// ── the comparison grid (Gabriel 2026-12-21: "each diagram and then underneath rows of the kind of
+// assumptions … a normalized bar … a wedge or equivalence … easy to visually read") ─────────────
+
+const FAMILY_SHORT: Record<string, string> = { logUniform: 'Log-spread data', spaced: 'Well-spaced data', uniform: 'Uniform data' };
+
+/** The grid's CSS (class prefix cg-): shared by the HTML page and the Case studies tab. */
+export const GRID_CSS = `
+  .cg-wrap { overflow-x: auto; }
+  .cg { display: grid; gap: 6px 0; align-items: center; }
+  .cg-fam { grid-row: 1; font-size: 12px; font-weight: 600; color: #667085; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid #c8ccd4; padding-bottom: 2px; }
+  .cg-fig { text-align: center; padding: 0 4px; }
+  .cg-fig svg { width: 100%; height: auto; display: block; border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; }
+  .cg-name { font-weight: 600; font-size: 13px; margin-top: 4px; color: #1d2230; }
+  .cg-row { font-size: 13px; font-weight: 600; color: #1d2230; padding-right: 10px; }
+  .cg-row small { display: block; font-weight: 400; color: #667085; }
+  .cg-cell { background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; padding: 6px 8px; margin: 0 4px; }
+  .cg-score { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; color: #1d2230; }
+  .cg-pm { font-size: 11px; color: #667085; font-weight: 400; }
+  .cg-track { height: 8px; background: #eef0f3; border-radius: 4px; margin-top: 5px; overflow: hidden; }
+  .cg-bar { height: 100%; background: #1f4e9c; border-radius: 0 4px 4px 0; }
+  .cg-sign { text-align: center; font-size: 22px; font-weight: 700; color: #1d2230; }
+  .cg-sign.cg-eq { color: #98a2b3; }
+  .cg-key { font-size: 12px; color: #667085; margin-top: 8px; }
+`;
+
+/** Diagrams as columns, one row per setup: each cell the mean score (± 95%) and a bar scaled to
+ *  the row's highest score (rows are not comparable: extra-matches credit changes the scale); a
+ *  >, < or ≈ between neighbours on the same data family (cases.ts neighbourSigns). `svgs`: figure
+ *  id → drawing. `setups`: the rows (default: the case's). */
+export function caseGridHtml(c: CaseStudy, r: CaseResult, svgs: Readonly<Record<string, string>>, base: Config, setups: readonly CaseSetup[] = c.setups): string {
+  const n = c.figures.length;
+  const fam = (i: number): string | null => c.figures[i]!.family ?? null;
+  const cols: string[] = ['minmax(120px, 170px)'];
+  for (let i = 0; i < n; i++) {
+    cols.push('minmax(112px, 220px)');
+    if (i + 1 < n) cols.push(fam(i) === fam(i + 1) ? '30px' : '26px');
+  }
+  const minWidth = 120 + 112 * n + 30 * (n - 1); // narrower screens scroll sideways
+  const col = (i: number): number => 2 + 2 * i; // grid column of figure i (1-based)
+  const H: string[] = [`<div class="cg-wrap"><div class="cg" style="grid-template-columns:${cols.join(' ')};min-width:${minWidth}px">`];
+  let row = 1;
+  if (c.figures.some((f) => f.family)) {
+    // one header over each run of figures on the same family
+    for (let i = 0; i < n; ) {
+      let j = i;
+      while (j + 1 < n && fam(j + 1) === fam(i)) j++;
+      H.push(`<div class="cg-fam" style="grid-column:${col(i)} / ${col(j) + 1}">${esc(FAMILY_SHORT[fam(i) ?? ''] ?? fam(i) ?? '')}</div>`);
+      i = j + 1;
+    }
+    row++;
+  }
+  H.push(`<div style="grid-row:${row};grid-column:1"></div>`);
+  c.figures.forEach((f, i) => H.push(`<div class="cg-fig" style="grid-row:${row};grid-column:${col(i)}" title="${esc(f.note)}">${svgs[f.id] ?? ''}<div class="cg-name">${esc(f.label)}</div></div>`));
+  row++;
+  for (const s of setups) {
+    H.push(`<div class="cg-row" style="grid-row:${row};grid-column:1" title="${esc(s.help)}">${esc(s.label)}</div>`);
+    const means = c.figures.map((f) => r.means[f.id]?.[s.id]);
+    const top = Math.max(...means.map((m) => m?.mean ?? -Infinity));
+    c.figures.forEach((f, i) => {
+      const m = means[i];
+      const w = m && top > 0 ? Math.max(0, m.mean / top) * 100 : 0;
+      H.push(
+        `<div class="cg-cell" style="grid-row:${row};grid-column:${col(i)}" data-fig="${esc(f.id)}" data-setup="${esc(s.id)}">` +
+          (m ? `<span class="cg-score">${f3(m.mean)}</span> <span class="cg-pm">± ${m.pm.toFixed(3)}</span><div class="cg-track"><div class="cg-bar" style="width:${w.toFixed(1)}%"></div></div>` : '<span class="cg-pm">…</span>') +
+          '</div>',
+      );
+    });
+    neighbourSigns(c, r, s.id, base).forEach((g, i) => {
+      if (!g) return;
+      const tip = `difference ${signed(g.diff)} ± ${g.pm.toFixed(3)} (paired over ${r.datasets.length} datasets)`;
+      H.push(`<div class="cg-sign${g.sign === '≈' ? ' cg-eq' : ''}" style="grid-row:${row};grid-column:${col(i) + 1}" title="${esc(tip)}">${g.sign}</div>`);
+    });
+    row++;
+  }
+  H.push('</div></div>');
+  H.push(
+    `<div class="cg-key">Each score is the mean over ${r.datasets.length} datasets (± its 95% interval). Bars are scaled to the highest score in their row; compare within a row only, since extra-matches credit puts scores on a different scale. Between neighbours: &gt; or &lt; when the paired difference is more than ${base.cases.aboutEqual} and its 95% interval excludes 0, otherwise ≈. Hover a sign for the difference.</div>`,
+  );
+  return H.join('');
+}
+
 // ── HTML ────────────────────────────────────────────────────────────────────────────────────────
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -121,29 +212,21 @@ const PAGE_CSS = `
 
 /** The case study as ONE self-contained HTML page (drawings inline as SVG; no external files), for
  *  viewing anywhere and printing to PDF. `svgs` maps figure id → its drawing (figureSvg). */
-export function caseHtml(c: CaseStudy, r: CaseResult, meta: Omit<ReportMeta, 'image'>, svgs: Readonly<Record<string, string>>): string {
+export function caseHtml(c: CaseStudy, r: CaseResult, meta: Omit<ReportMeta, 'image'>, svgs: Readonly<Record<string, string>>, base: Config): string {
   const H: string[] = [];
-  H.push(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(c.title)}</title><style>${PAGE_CSS}</style></head><body><main>`);
+  H.push(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(c.title)}</title><style>${PAGE_CSS}${GRID_CSS}</style></head><body><main>`);
   H.push(`<h1>${esc(c.title)}</h1><div class="stamp">Scores generated ${esc(meta.date)} from commit ${esc(meta.commit)}, under the theory as it stood then. Drawings on dataset ${r.displaySeed}; means over ${r.datasets.length} datasets.</div>`);
   H.push(`<div class="question">${esc(c.question)}</div>`);
-  H.push(`<h2>The figures</h2><div class="figs">${c.figures.map((f) => `<div class="fig"><div class="name">${esc(f.label)}</div>${svgs[f.id] ?? ''}<div class="note">${esc(f.note)}</div></div>`).join('')}</div>`);
-  H.push(`<h2>The scoring setups</h2><div class="setups">${c.setups.map((s) => `<div class="setup"><b>${esc(s.label)}</b><br>${esc(s.help)}</div>`).join('')}</div>`);
-  // headline table: mean over the datasets per setup (the claim), dataset-1 score beside it
-  H.push('<h2>Scores</h2><div class="tablewrap"><table><tr><th>Figure</th>');
-  for (const s of c.setups) H.push(`<th class="num">${esc(s.label)}<br><span class="pm">mean of ${r.datasets.length} ± 95%</span></th>`);
-  for (const s of c.setups) H.push(`<th class="num">${esc(s.label)}<br><span class="pm">dataset ${r.displaySeed}</span></th>`);
-  H.push('</tr>');
-  for (const f of c.figures) {
-    H.push(`<tr><td>${esc(f.label)}</td>`);
-    for (const s of c.setups) {
-      const m = r.means[f.id]?.[s.id];
-      H.push(m ? `<td class="num">${f3(m.mean)} <span class="pm">± ${m.pm.toFixed(3)}</span></td>` : '<td class="num">…</td>');
-    }
-    for (const s of c.setups) H.push(`<td class="num">${f3(r.display[f.id]![s.id]!.total)}</td>`);
-    H.push('</tr>');
+  // the trend first (Gabriel finds rows of numbers hard to take in): the comparison grid
+  H.push(`<h2>At a glance</h2>${caseGridHtml(c, r, svgs, base)}`);
+  if (c.analysis) {
+    H.push(`<h2>Analysis</h2><div class="analysis"><p class="small">Written ${esc(c.analysis.asOf)}, about the numbers as they were then.</p>`);
+    for (const sec of c.analysis.sections) H.push(`<h3>${esc(sec.heading)}</h3>${sec.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}`);
+    H.push('</div>');
   }
-  H.push(`</table></div><p class="small">± is the 95% interval of the mean over the datasets.</p>`);
-  H.push(`<h2>Where each score comes from</h2><p class="small">Term by term on dataset ${r.displaySeed}; the terms sum to the total.</p>`);
+  H.push(`<h2>The figures</h2><div class="figs">${c.figures.map((f) => `<div class="fig"><div class="name">${esc(f.label)}${f.family ? ` <span class="pm">${esc(FAMILY_SHORT[f.family] ?? f.family)}</span>` : ''}</div>${svgs[f.id] ?? ''}<div class="note">${esc(f.note)}</div></div>`).join('')}</div>`);
+  H.push(`<h2>The scoring setups</h2><div class="setups">${c.setups.map((s) => `<div class="setup"><b>${esc(s.label)}</b><br>${esc(s.help)}</div>`).join('')}</div>`);
+  H.push(`<h2>Where each score comes from</h2><p class="small">Term by term on dataset ${r.displaySeed} (one dataset, so these differ a little from the means above); the terms sum to the total.</p>`);
   for (const s of c.setups) {
     const cells = c.figures.map((f) => r.display[f.id]![s.id]!);
     const keys = [...new Set(cells.flatMap((x) => x.terms.filter((t) => Math.abs(t.value) >= 5e-4).map((t) => t.key)))];
@@ -159,11 +242,6 @@ export function caseHtml(c: CaseStudy, r: CaseResult, meta: Omit<ReportMeta, 'im
       for (const id of ids) H.push(`<tr><td>${esc(name.get(id) ?? id)}</td>${cells.map((x) => `<td class="num">${signed(-(x.charged.find((y) => y.id === id)?.cost ?? 0))}</td>`).join('')}</tr>`);
       H.push('</table></div>');
     }
-  }
-  if (c.analysis) {
-    H.push(`<h2>Analysis</h2><div class="analysis"><p class="small">Written ${esc(c.analysis.asOf)}, about the numbers as they were then.</p>`);
-    for (const sec of c.analysis.sections) H.push(`<h3>${esc(sec.heading)}</h3>${sec.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}`);
-    H.push('</div>');
   }
   H.push(`<p class="small" style="margin-top:28px">Generated by <code>npm run cases</code>. The same case is live in the app’s Case studies tab.</p></main></body></html>`);
   return H.join('');
