@@ -4,7 +4,7 @@
 // systems.database.readings), found by enumeration (enumerate.ts) and scored by the score database
 // (scoreDb.ts) on a fixed set of datasets. This module says which readings and which datasets; the
 // enumeration and the score database do the work. `npm run database` builds the bundle
-// (database.json) that the Database tab ranks.
+// (database.json + database.scores.bin, persistence/databaseBundle.ts) that the Database tab ranks.
 
 import type { Config } from '../../config';
 import { allCarriers } from '../measurements/registry';
@@ -72,7 +72,8 @@ export interface DatabaseBundle {
   /** What the enumeration did: the reference dataset, specs in the plan, how many could be drawn. */
   enumeration: { dataSeed: number; specCount: number; feasible: number; uncanonical: number; outOfSpace?: number };
   systems: DatabaseSystem[];
-  /** Raw terms per (structural setup, system id, seed), in the score database's packed form. */
+  /** Raw terms per (structural setup, system id, seed), in the score database's column form
+   *  (persistence/scoreDb.ts; on disk the metadata only, the columns in database.scores.bin). */
   scores: unknown;
   createdAt: number;
 }

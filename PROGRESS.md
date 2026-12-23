@@ -10,6 +10,35 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### ✅ The bundled database as two files: JSON + compressed binary scores (2026-12-20)
+Gabriel: "why has the upload gotten so big? is there needless duplication?" Audit: no needless
+duplication — identical columns were already stored once (960 term slots → 125 columns), all 96
+tables are reachable setups. PR #16 doubled the file (39.1 → 77.4 MB) because every setup is now
+stored under both the Evolver and the System score (strict mode changes the fidelity terms, so
+the columns differ). The waste was the format: base64 text (+33%) of float32 that gzip can't
+squeeze. Gabriel chose "Compressed binary, exact".
+- persistence/scoreDb.ts: the column form is now v3 — `packColumns` → { meta (JSON-safe),
+  data (every column's float32, byte-plane shuffled) }; `unpack` reads meta + data. Dedup is by
+  exact bits (hash buckets + bit compare). The v2 base64 form is gone.
+- persistence/databaseBundle.ts: the bundle on disk is `database.json` (no score values) +
+  `database.scores.bin` (gzip of the column bytes, CompressionStream — same code in browser and
+  node). `loadBundledDatabase` (Database tab, tests, scripts/variants.ts); `bundleFiles` +
+  `scoresFileOf` (scripts/database.ts --merge writes both files).
+- src/testServeFiles.ts (vitest setupFiles): under jsdom, Vite points the asset URL at the page's
+  origin; the setup serves those requests from disk so the app tests load the real bundle.
+- Size: 77.4 MB → 2.6 MB + 34.0 MB. Rebuilt 2026-12-23 from PR 23's rescored bundle (75.0 MB,
+  121 columns): 2.6 MB + 31.4 MB, again bit-identical by the same check. The built app's database chunk also drops from 77 MB to
+  2.6 MB JS + a 34 MB binary asset.
+- Migration of the current bundle was a straight column copy (no rescoring); an independent
+  Python check confirmed all 125 columns bit-identical and every other field unchanged; the
+  Database tab's rows match main's exactly in the browser (dev and production build).
+- Tests: persistence/databaseBundle.test.ts — bit-exact round trip on −0, subnormals, float32
+  extremes, NaN = no cell, one-ulp neighbours kept apart; truncated/padded bytes refused; the
+  bundled columns are all used and pairwise distinct; each file < 80 MB. Mutation-checked (a
+  shifted unshuffle and a loosened length check both fail the suite).
+- Headroom: each new structural switch still doubles the setups (~+34 MB of scores), so one more
+  fits; beyond that, the 16-bit or out-of-git options from the audit come back.
+
 ### 🔄 WORKBENCH step 23: agreement counts each visible fact once (2026-12-22)
 Gabriel liked dropping "one point read twice" agreement if it follows from a principle. Derived
 readings (Measurement.derived) form no agreement pairs: config bonuses.coincidence.derived =

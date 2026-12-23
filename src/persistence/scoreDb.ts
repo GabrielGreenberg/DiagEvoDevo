@@ -46,36 +46,61 @@ export function pack(db: ScoreDbData, digits?: number): PackedScoreDb {
   };
 }
 
-// ── the column form (the bundled database, 2026-12-16) ──────────────────────────────────────
-// 100 datasets × two data families × every structural setup is millions of cells, but most setups
-// share most terms (a switch changes one or two of them): every term of every table is a COLUMN
-// over (system × seed), and identical columns are stored once, as base64 float32.
+// ── the column form (the bundled database; binary since 2026-12-20) ─────────────────────────
+// 100 datasets × two data families × two score kinds × every structural setup is millions of
+// cells, but most setups share most terms (a switch changes one or two of them): every term of
+// every table is a COLUMN over (system × seed), and identical columns are stored once.
+//
+// The column VALUES are binary, not JSON: `packColumns` gives the JSON-safe metadata (which
+// column each table's terms read) and one byte array holding every column as float32. Each column
+// is BYTE-PLANE SHUFFLED — its n floats' first bytes, then their second bytes, … — so a
+// general-purpose compressor (persistence/databaseBundle.ts gzips it) sees the slowly varying
+// sign/exponent bytes side by side. Lossless: every float32 comes back bit for bit. (Until
+// 2026-12-20 the columns were base64 text inside the JSON: a third larger, and uncompressible.)
 
-export interface ColumnScoreDb {
-  version: 2;
+export interface ColumnScoreMeta {
+  version: 3;
   systems: string[];
   seeds: number[];
-  /** Distinct columns: base64 of Float32Array(systems.length × seeds.length), system-major; NaN =
-   *  no cell (a system not scored). */
-  columns: string[];
+  /** How many distinct columns `data` holds (each systems.length × seeds.length float32, system-major;
+   *  NaN = no cell, a system not scored). */
+  columns: number;
   tables: { signature: string; createdAt: number; rel: string[]; raw: string[]; /** baseline keys (absent before 2026-12-18) */ carried?: string[]; /** column index per rel, raw, then carried key */ cols: number[] }[];
 }
+/** The metadata with its column bytes attached (what `unpack` reads). */
+export type ColumnScoreDb = ColumnScoreMeta & { data: Uint8Array };
 
-const toB64 = (a: Float32Array): string => {
+/** Byte-plane shuffle of one column into `out` at `at` (4·a.length bytes). */
+function shuffleInto(a: Float32Array, out: Uint8Array, at: number): void {
   const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
-  let s = '';
-  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-const fromB64 = (b: string): Float32Array => {
-  const s = atob(b);
-  const u = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  const n = a.length;
+  for (let i = 0; i < n; i++) for (let p = 0; p < 4; p++) out[at + p * n + i] = u[4 * i + p]!;
+}
+/** Column `k` of `data` (n floats each), unshuffled. */
+function unshuffle(data: Uint8Array, k: number, n: number): Float32Array {
+  const u = new Uint8Array(4 * n);
+  const at = 4 * n * k;
+  for (let p = 0; p < 4; p++) for (let i = 0; i < n; i++) u[4 * i + p] = data[at + p * n + i]!;
   return new Float32Array(u.buffer);
+}
+
+/** FNV-1a over a column's 32-bit words: buckets candidates for the exact duplicate check. */
+function hashColumn(a: Float32Array): number {
+  const w = new Uint32Array(a.buffer, a.byteOffset, a.length);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w[i]!, 0x01000193);
+  return h >>> 0;
+}
+const sameBits = (a: Float32Array, b: Float32Array): boolean => {
+  const x = new Uint32Array(a.buffer, a.byteOffset, a.length);
+  const y = new Uint32Array(b.buffer, b.byteOffset, b.length);
+  if (x.length !== y.length) return false;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
 };
 
-/** The column form of `db` (float32: ~7 significant digits). */
-export function packColumns(db: ScoreDbData): ColumnScoreDb {
+/** The column form of `db` (float32: ~7 significant digits): metadata + the shuffled column bytes. */
+export function packColumns(db: ScoreDbData): { meta: ColumnScoreMeta; data: Uint8Array } {
   const sysSet = new Set<string>();
   const seedSet = new Set<number>();
   for (const t of Object.values(db.setups))
@@ -85,9 +110,9 @@ export function packColumns(db: ScoreDbData): ColumnScoreDb {
     }
   const systems = [...sysSet].sort();
   const seeds = [...seedSet].sort((a, b) => a - b);
-  const columns: string[] = [];
-  const index = new Map<string, number>();
-  const tables: ColumnScoreDb['tables'] = [];
+  const columns: Float32Array[] = [];
+  const byHash = new Map<number, number[]>();
+  const tables: ColumnScoreMeta['tables'] = [];
   for (const t of Object.values(db.setups)) {
     const first = Object.values(t.entries).flatMap((e) => Object.values(e))[0];
     const rel = first ? Object.keys(first.rel).sort() : [];
@@ -99,18 +124,21 @@ export function packColumns(db: ScoreDbData): ColumnScoreDb {
         const r = t.entries[sys]?.[seed];
         if (r) a[i * seeds.length + j] = r[part]?.[k] ?? 0;
       }));
-      const b64 = toB64(a);
-      let c = index.get(b64);
-      if (c === undefined) {
-        c = columns.length;
-        columns.push(b64);
-        index.set(b64, c);
-      }
-      return c;
+      const h = hashColumn(a);
+      const bucket = byHash.get(h) ?? [];
+      const c = bucket.find((x) => sameBits(columns[x]!, a));
+      if (c !== undefined) return c;
+      bucket.push(columns.length);
+      byHash.set(h, bucket);
+      columns.push(a);
+      return columns.length - 1;
     });
     tables.push({ signature: t.signature, createdAt: t.createdAt, rel, raw, ...(carried.length ? { carried } : {}), cols });
   }
-  return { version: 2, systems, seeds, columns, tables };
+  const n = systems.length * seeds.length;
+  const data = new Uint8Array(4 * n * columns.length);
+  columns.forEach((a, k) => shuffleInto(a, data, 4 * n * k));
+  return { meta: { version: 3, systems, seeds, columns: columns.length, tables }, data };
 }
 
 /**
@@ -141,17 +169,24 @@ export function defineLazyTable(setups: Record<string, SetupTable>, sig: string,
 function unpackColumns(pk: ColumnScoreDb): ScoreDbData {
   const db = emptyDb();
   const S = pk.seeds.length;
+  const n = pk.systems.length * S;
   const decoded = new Map<number, Float32Array>();
   const col = (k: number): Float32Array => {
     let a = decoded.get(k);
-    if (!a) decoded.set(k, (a = fromB64(pk.columns[k]!)));
+    if (!a) decoded.set(k, (a = unshuffle(pk.data, k, n)));
     return a;
   };
   for (const t of pk.tables) defineLazyTable(db.setups, t.signature, () => buildTable(t, col, pk, S));
   return db;
 }
 
-function buildTable(t: ColumnScoreDb['tables'][number], col: (k: number) => Float32Array, pk: ColumnScoreDb, S: number): SetupTable {
+/** Is `p` the column form with its bytes attached, every column whole? */
+const isColumnScoreDb = (p: unknown): p is ColumnScoreDb => {
+  const c = p as ColumnScoreDb;
+  return !!c && c.version === 3 && Array.isArray(c.systems) && Array.isArray(c.seeds) && Array.isArray(c.tables) && c.data instanceof Uint8Array && c.data.length === 4 * c.columns * c.systems.length * c.seeds.length;
+};
+
+function buildTable(t: ColumnScoreMeta['tables'][number], col: (k: number) => Float32Array, pk: ColumnScoreDb, S: number): SetupTable {
   const cols = t.cols.map(col);
   const nr = t.rel.length;
   const table: SetupTable = { signature: t.signature, createdAt: t.createdAt, entries: {} };
@@ -175,7 +210,7 @@ function buildTable(t: ColumnScoreDb['tables'][number], col: (k: number) => Floa
 
 export function unpack(p: unknown): ScoreDbData {
   const db = emptyDb();
-  if ((p as ColumnScoreDb)?.version === 2 && Array.isArray((p as ColumnScoreDb).columns)) return unpackColumns(p as ColumnScoreDb);
+  if (isColumnScoreDb(p)) return unpackColumns(p);
   const pk = p as PackedScoreDb;
   if (!pk || pk.version !== 1 || !Array.isArray(pk.tables)) return db;
   for (const t of pk.tables) {
