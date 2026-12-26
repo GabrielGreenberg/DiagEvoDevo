@@ -22,9 +22,15 @@ import { passMark, rungCredit, rungCreditValue } from './fidelity/rungs';
 import { wellSeparatedData, goldenBarChart, valueScale } from './fixtures';
 import { mulberry32 } from './rng';
 import { scoreKindCfg, structuralSetups } from './systems/database';
-import { baselineOf, emptyDb, rank, rawTermsOf, recombine, linearWeights, structuralSignature, type RawTerms } from './systems/scoreDb';
+import { baselineOf, emptyDb, rank, rawTermsOf, recombine, linearWeights, structuralSignature, type RawTerms, type ScoreDbData } from './systems/scoreDb';
 import { pack, packColumns, unpack } from '../persistence/scoreDb';
 import type { RepSystem } from './systems/system';
+
+/** The column form as the bundle stores it: metadata through JSON, the bytes beside it. */
+const viaColumns = (db: ScoreDbData): ScoreDbData => {
+  const { meta, data } = packColumns(db);
+  return unpack({ ...JSON.parse(JSON.stringify(meta)), data });
+};
 
 const data = wellSeparatedData();
 const golden = goldenBarChart(data, { k: valueScale(data), spacing: 10, x0: 5 });
@@ -147,14 +153,14 @@ describe('the baseline in the score database', () => {
   it('round-trips through both packed forms; old tables come back without it', () => {
     const db = emptyDb();
     db.setups.s = { signature: 's', createdAt: 1, entries: { a: { 1: cell(0.5, { order: 0.25, sales: 1 }) }, b: { 1: cell(0.5, { order: 0.75, sales: 0.5 }) } } };
-    for (const back of [unpack(pack(db)), unpack(JSON.parse(JSON.stringify(packColumns(db))))]) {
+    for (const back of [unpack(pack(db)), viaColumns(db)]) {
       expect(back.setups.s!.entries.a![1]!.carried).toEqual({ order: 0.25, sales: 1 });
       expect(back.setups.s!.entries.b![1]!.carried).toEqual({ order: 0.75, sales: 0.5 });
     }
     const old = emptyDb();
     old.setups.s = { signature: 's', createdAt: 1, entries: { a: { 1: cell(0.5, undefined) } } };
     expect(unpack(pack(old)).setups.s!.entries.a![1]!.carried).toBeUndefined();
-    expect(unpack(JSON.parse(JSON.stringify(packColumns(old)))).setups.s!.entries.a![1]!.carried).toBeUndefined();
+    expect(viaColumns(old).setups.s!.entries.a![1]!.carried).toBeUndefined();
   });
 
   it('rank(): drops systems below the baseline, ranks by it on request, keeps old ones', () => {

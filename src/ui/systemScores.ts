@@ -41,7 +41,7 @@ export interface SystemScoresDeps {
   getWeightSets(): readonly WeightSet[];
   /** The full scoring setup a set of values stands for. */
   cfgForValues(values: ScoringValues): Config;
-  /** The bundled database (default: the lazily imported database.json). */
+  /** The bundled database (default: persistence/databaseBundle.ts loadBundledDatabase, lazily imported). */
   loadBundle?: () => Promise<unknown>;
 }
 
@@ -161,7 +161,7 @@ export function createSystemScores(deps: SystemScoresDeps): SystemScores {
   };
   const isBuiltin = (id: string): boolean => BUILTIN_SYSTEMS.some((s) => s.id === id) || [...twinOf.values()].includes(id);
   const mine = loadScoreDb();
-  void (deps.loadBundle ?? (() => import('../core/systems/database.json').then((m: { default: unknown }) => m.default)))()
+  void (deps.loadBundle ?? (() => import('../persistence/databaseBundle').then((m) => m.loadBundledDatabase())))()
     .then((b) => {
       if (isDatabaseBundle(b)) {
         bundle = b;

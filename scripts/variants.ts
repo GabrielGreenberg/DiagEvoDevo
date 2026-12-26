@@ -13,7 +13,7 @@ import { config } from '../src/config';
 import { BUILTIN_SYSTEMS } from '../src/core/systems/builtins';
 import { bundleSystems, databaseCfg, isDatabaseBundle } from '../src/core/systems/database';
 import { rank, structuralSignature } from '../src/core/systems/scoreDb';
-import bundled from '../src/core/systems/database.json';
+import { loadBundledDatabase } from '../src/persistence/databaseBundle';
 import { unpack } from '../src/persistence/scoreDb';
 import { SCORING_OPTIONS, applyScoringValues, defaultScoringValues, type OptionValue } from '../src/scoringOptions';
 
@@ -23,7 +23,7 @@ const arg = (name: string): string | undefined => {
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
 
-const b: unknown = bundled;
+const b: unknown = await loadBundledDatabase();
 if (!isDatabaseBundle(b)) throw new Error('no system database bundled (npm run database)');
 const db = unpack(b.scores);
 const systems = [...BUILTIN_SYSTEMS, ...bundleSystems(b, databaseCfg(config))];

@@ -21,7 +21,9 @@ import { bundleSystems, bundleTwins, databaseCfg, familyCfg, familyOf, databaseS
 import { enumerationPlan } from './enumerate';
 import { linearWeights, missing, rawTermsFor, recombine, structuralSignature } from './scoreDb';
 import { unpack } from '../../persistence/scoreDb';
-import bundled from './database.json';
+import { loadBundledDatabase } from '../../persistence/databaseBundle';
+
+const bundled = await loadBundledDatabase();
 
 const cfg = databaseCfg(config);
 const setups: Config[] = structuralSetups(config).map((x) => x.cfg);
