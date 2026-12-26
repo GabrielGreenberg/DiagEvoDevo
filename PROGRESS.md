@@ -31,13 +31,20 @@ verify that it works". CONCEPT §11 has the theory pointers, decisions and the s
 - ui/strategiesTab.ts — the Strategies tab: case, data family, seed, τ (the tab's own), smallest
   alignment drawn (default 6), layers; summary table and alignment list (click a row to draw it
   alone); data table.
-- Tests: core/vision/scene.test.ts (30): storage/endpoint-order invariance on every key case and
+- Tests: core/vision/scene.test.ts (31): storage/endpoint-order invariance on every key case and
   random figures; slope graph and L-rail crossings = the rank/value inversions (closed-form check);
   random-figure crossings against an orientation-sign predicate; tolerance edges (merge, dot,
   contact); alignments bounded, maximal, ordered, planted ones found, zigzags refused; rotation +
   translation + scale invariance with scaled tolerances; clearance against dense sampling, zero at
   crossings, never larger with more ink; key-case structure (feet on the floor, both rails, hub,
   scattered bars have no baseline). app.test: the tab's counts equal buildScene; τ is local.
+- The full suite caught a real regression: the new `vision` config block changed the database's
+  structural signature, so the bundled scores were no longer found (Database/Systems tabs showed
+  "0 of 826 scored"). `vision` joined scoreDb's NON_SCORING list (it must leave that list for
+  whatever the stage-6 scoring term reads); a test pins that no vision setting moves the signature.
+  After the fix all 101 app tests and database.test pass (run in smaller parts; the cloud box runs
+  out of memory on the parallel suite). Still failing, unrelated to vision: lookAggregation §6.1
+  bit-exact (pre-existing on Linux) and the long hopSession/session runs (timeouts here).
 - Finding for Gabriel: at τ = 4 the scene finds many ACCIDENTAL alignments (3–9 points) in every
   figure (e.g. 54 on the polar flopped chart, whose outer ends on one arc are cut into chords).
   They cannot support a strategy that must be correct on every dataset, but τ (open question) and

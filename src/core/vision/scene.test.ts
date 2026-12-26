@@ -14,6 +14,7 @@ import { mulberry32 } from '../rng';
 import { KEY_CASES, getKeyCase, canonicalLayout } from './keyCases';
 import { buildScene, clearanceAt, clearanceProfile, type Scene } from './scene';
 import { acuteAngle, dist, lineDistance, nearestOnSegment } from './geometry';
+import { structuralSignature } from '../systems/scoreDb';
 
 const withScene = (patch: Partial<Config['vision']['scene']>, base: Config = config): Config => ({
   ...base,
@@ -500,5 +501,13 @@ describe('key cases: the scene finds where rank lives', () => {
     const f = getKeyCase('bars')!.build(shuffledLadder(1), config);
     expect(canonical(buildScene(Float64Array.from(f) as Figure, config))).toEqual(canonical(buildScene(f, config)));
     expect(acuteAngle({ x: 1, y: 0 }, { x: 0, y: 1 })).toBeCloseTo(Math.PI / 2, 12);
+  });
+});
+
+describe('the scene does not touch the score', () => {
+  it('no vision setting changes the database setup signature (the bundled scores stay found)', () => {
+    const sig = structuralSignature(config);
+    expect(structuralSignature(withScene({ alignTol: 9, coincideTol: 0.5, axes: false, minAligned: 5 }))).toBe(sig);
+    expect(structuralSignature({ ...config, vision: { ...config.vision, keyCases: { angleRange: [0.3, 1], polarOuter: 50 } } })).toBe(sig);
   });
 });
