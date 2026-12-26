@@ -10,6 +10,41 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### 🔄 VISUAL STRATEGIES stage 1: the reader's scene + the Strategies tab (2026-12-26)
+Gabriel: "id like to work on the visual analysis bit"; agreed the pre-build choices (scene
+representation, average over k + worst case, Q1–Q3 separately + equal-weight total, visual marks
+capped at ~4 with VM < WM from regeneration cost; clearance trace, mark cap, pop-out, count step
+as config) and asked for a visualizer early, "so I can see the strategy at work, and visually
+verify that it works". CONCEPT §11 has the theory pointers, decisions and the six stages.
+- core/vision/scene.ts — buildScene(figure, cfg): marks (strokes, dots ≤ coincideTol, frame axes
+  as ink when vision.scene.axes), points (ends within coincideTol), contacts, crossings (interior,
+  away from ends, acute angle), overlaps (longer mark is the reference), alignments, and
+  clearanceAt / clearanceProfile. config.vision.scene: coincideTol 2, alignTol τ 4 (2% of the page
+  width), minAligned 3, clearance {floor 2, samples 33}.
+- Alignments are DECLARATIVE (closed under their own least-squares fit); the pair-line search only
+  proposes candidates. The first, path-dependent version failed the rotation test (a valid
+  13-point floor alignment found in one orientation, not in a rotated copy).
+- core/vision/keyCases.ts — the nine key cases as production rules: bars, dot plot, spokes
+  (recipes); slope graph (cases.slopeGraph); scattered bars (the MV bank's ±30% baseline);
+  flopped bars, L-rail slope graph, angle-flopped cousins, polar flopped chart (canonical layout;
+  config vision.keyCases {angleRange, polarOuter}).
+- ui/strategiesTab.ts — the Strategies tab: case, data family, seed, τ (the tab's own), smallest
+  alignment drawn (default 6), layers; summary table and alignment list (click a row to draw it
+  alone); data table.
+- Tests: core/vision/scene.test.ts (30): storage/endpoint-order invariance on every key case and
+  random figures; slope graph and L-rail crossings = the rank/value inversions (closed-form check);
+  random-figure crossings against an orientation-sign predicate; tolerance edges (merge, dot,
+  contact); alignments bounded, maximal, ordered, planted ones found, zigzags refused; rotation +
+  translation + scale invariance with scaled tolerances; clearance against dense sampling, zero at
+  crossings, never larger with more ink; key-case structure (feet on the floor, both rails, hub,
+  scattered bars have no baseline). app.test: the tab's counts equal buildScene; τ is local.
+- Finding for Gabriel: at τ = 4 the scene finds many ACCIDENTAL alignments (3–9 points) in every
+  figure (e.g. 54 on the polar flopped chart, whose outer ends on one arc are cut into chords).
+  They cannot support a strategy that must be correct on every dataset, but τ (open question) and
+  whether found alignments should include circles/arcs are his to settle.
+- NEXT: stage 2, the cost model (primitives + composites as config units) and hand-written
+  strategies for the key cases, played step by step in this tab.
+
 ### ✅ The bundled database as two files: JSON + compressed binary scores (2026-12-20)
 Gabriel: "why has the upload gotten so big? is there needless duplication?" Audit: no needless
 duplication — identical columns were already stored once (960 term slots → 125 columns), all 96

@@ -137,6 +137,13 @@ src/
                              Returns {total, Breakdown v2} (interfaces below).
     gradient.ts              Runs the score forward on Value-leaves, calls backward(), collects
                              the 48 leaf grads into ∇S for the optimizer. (Engine: core/autograd.)
+    vision/                  The VISUAL-STRATEGY model (CONCEPT §11), built in stages.
+      geometry.ts            Plain-number plane geometry (nearest point, intersection, TLS line).
+      scene.ts               Stage 1, the reader's scene: marks (+ frame axes as ink), points,
+                             contacts, crossings (with angles), overlaps, alignments (declarative:
+                             closed under their own fit), clearance. Figure + frame only, no data.
+      keyCases.ts            The nine key cases as production rules (dataset → figure), in the
+                             database's canonical layout where no recipe draws them.
   optim/
     gd.ts                    Adam / plain GD stepper over the 48-vector.
     evolve.ts                v2 outer layer: the trajectory pool — fresh-random and
@@ -161,6 +168,9 @@ src/
                              Content-key dedup, starred flags, legacy-save migration, JSON
                              export/import; in-memory fallback with a shared conformance suite.
   ui/
+    strategiesTab.ts         The STRATEGIES tab: a key case's scene drawn over its figure (layers:
+                             alignments with their ±τ band and order, crossings, points, contacts,
+                             clearance, month ranks), with its own case/data/seed/τ controls.
     canvas.ts                Renders the evolving figure (12 segments) in a FIXED viewport
                              (page box + margin, no per-frame refit — the frame never appears
                              to move). Draws the posited frame.

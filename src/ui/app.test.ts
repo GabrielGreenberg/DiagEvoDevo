@@ -29,6 +29,8 @@ import { scoreExact } from '../core/score';
 import { applyScoringValues, SCORING_PRESETS } from '../scoringOptions';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
 import { TABS } from './tabs';
+import { buildScene } from '../core/vision/scene';
+import { getKeyCase } from '../core/vision/keyCases';
 import { CASES, caseDisplay } from '../core/cases/cases';
 import { allCarriers, canonicalDisabledIds, carriers } from '../core/measurements/registry';
 /** The readings a fresh app starts with off (config carriers.disabled: the cross-selected ends). */
@@ -1428,6 +1430,41 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     expect(el.querySelector('.casescores')!.textContent).not.toMatch(/…/); // the means are filled
     q<HTMLButtonElement>(el, `.caseopen[data-fig="${c.figures[2]!.id}"]`).click();
     expect(q<HTMLElement>(root, 'main[data-tab="sandbox"]').hidden).toBe(false);
+    root.remove();
+  });
+
+  it('the Strategies tab shows the reader’s scene of a key case, equal to buildScene, and redraws on every control', () => {
+    const { root } = mount();
+    tabBtn(root, 'strategies').click();
+    const sel = (cls: string, v: string): void => {
+      const el = q<HTMLSelectElement | HTMLInputElement>(root, cls);
+      el.value = v;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const num = (k: string): number => Number(q<HTMLElement>(root, `.stratsummary [data-k="${k}"]`).textContent!.trim().split(/\s/)[0]);
+    for (const [id, fam, seed] of [['slope-graph', 'spaced', '3'], ['bars', 'logUniform', '2'], ['l-rail-slope-graph', 'spaced', '5']] as const) {
+      sel('.stratcase', id);
+      sel('.stratfamily', fam);
+      sel('.stratseed', seed);
+      const cfg = { ...config, dataInit: { ...config.dataInit, distribution: fam } };
+      const want = buildScene(getKeyCase(id)!.build(seedToDataSet(Number(seed), cfg), cfg), cfg);
+      expect(num('crossings'), id).toBe(want.crossings.length);
+      expect(num('points'), id).toBe(want.points.length);
+      expect(num('contacts'), id).toBe(want.contacts.length);
+      expect(num('alignments'), id).toBe(want.alignments.length);
+      expect(root.querySelectorAll('.stratal tr[data-al]').length).toBe(want.alignments.length);
+    }
+    // τ is the tab's own: a tighter τ finds no more alignments, and the score's config is untouched
+    const before = num('alignments');
+    sel('.strattau', '1');
+    expect(num('alignments')).toBeLessThanOrEqual(before);
+    expect(config.vision.scene.alignTol).toBe(4);
+    // a row click draws that alignment alone (and marks the row); a second click clears it
+    const row = q<HTMLElement>(root, '.stratal tr[data-al]');
+    row.click();
+    expect(q<HTMLElement>(root, '.stratal tr[data-al]').classList.contains('strathl')).toBe(true);
+    q<HTMLElement>(root, '.stratal tr[data-al]').click();
+    expect(root.querySelectorAll('.stratal tr.strathl').length).toBe(0);
     root.remove();
   });
 

@@ -1081,3 +1081,40 @@ penalty term; then BestAssignment; then weight calibration.
 comprehensive objective's optimum was illegible; §§5–8 above are the v2 math that replaced
 it. The v2 "done" criterion is the acceptance-gate workflow in
 `ARCHITECTURE.md §Verification` — `npm run accept`.)*
+
+## 11. Visual strategies (2026-12-26; in progress)
+
+The score above asks whether a figure is a faithful homomorphism of its data. Gabriel's talk
+"The Cognitive Resonance of Diagrams" asks a second question of the figures that pass: are the
+common queries **cheap to answer by eye**? A system is cognitively resonant to the extent that
+its common queries have cheap visual strategies. The Frege cases (flopped bars, slope graphs,
+their angle and polar cousins) are expressively equivalent to bars and score about as well, yet
+are dissonant; this is where the strategy model has to do the work. The full theory is the
+Claude Doc "Visual strategy model: formal draft" (reader state, primitives, the derived
+ordering trace < 1D search < 2D search, sweeps, queries Q1–Q3, the hand-worked cases and the
+propositions); the measured costs are in "Visual routines and the visual-strategy model".
+
+Decisions (Gabriel, 2026-12-18 to 12-26): every cost is a config parameter, never hard-coded;
+the ordering of shift kinds is derived, not assumed; axes are labelled only at 0 and one high
+point, so rank is always counted and kept, never read; data are 12 consecutive months known only
+by rank; allowed paths are ink, found alignments (≥ 3 points within τ), and constructed lines
+perpendicular to an axis or through the origin (no constructed curves); sweeps are allowed and
+pay 1 + the marks crossing the sweep line per stop; Measure reads any mark's length directly;
+marks in visual memory are capped (about 4), so VM < WM comes from what a loss costs (a look
+back versus a recount), not from capacity.
+
+The build has six stages: (1) the reader's scene, (2) the cost model with hand-written
+strategies for the key cases, played step by step in the Strategies tab, (3) the strategy
+finder (grammar enumeration with closed-form costs; a strategy must be correct on every
+dataset), (4) a shortest-path audit over reader states, (5) checks of the propositions under
+random cost settings, (6) the visual cost as a scoring term.
+
+**The scene (stage 1, core/vision/scene.ts).** What a reader can use before any strategy runs:
+marks (strokes, dots, the frame's axes as ink), points where ends sit (ends within the coincide
+tolerance are one point), contacts (a point on another mark's ink), crossings with their angles,
+overlaps, alignments, and clearance. An ALIGNMENT is declarative: a set of ≥ minAligned points
+whose own least-squares line has every member within τ and no other point within τ; a set
+inside a larger one is kept when it is tighter by more than the stroke width (twelve feet
+exactly on the floor stay a baseline even when a looser tilted line also catches a thirteenth
+point). The scene reads the figure and the frame only, never the data, and never the storage
+order of segments or of their ends.

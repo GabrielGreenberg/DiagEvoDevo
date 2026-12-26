@@ -1001,6 +1001,41 @@ export const config = {
   },
 
   // ── GUI / render loop ─────────────────────────────────────────────────────
+  // ── Visual analysis: the reader's scene (2026-12-26; CONCEPT §"Visual strategies") ─────────
+  // Stage 1 of the visual-strategy build: what a reader can USE in a figure before any strategy
+  // runs — marks, their ends, points where ends meet, contacts, crossings, found alignments, and
+  // the clearance around each stroke. The scene reads the figure and the frame only, never the
+  // data (core/vision/scene.ts). Every tolerance is in page units (the page is 200 wide).
+  vision: {
+    scene: {
+      // The frame's two axes (from the frame origin to the page edge) are ink the reader can follow.
+      axes: true,
+      // Ends closer than this are one point; an end this close to a stroke touches it; a stroke no
+      // longer than this is a dot. Matches the drawn stroke width (salience.strokeWidth).
+      coincideTol: 2,
+      // τ, the alignment tolerance (Gabriel, 2026-12-26: 2% of the page width): points within τ of
+      // one straight line form a found alignment, a path the eye can scan along.
+      alignTol: 4,
+      // A found alignment needs at least this many distinct points (any two points make a line).
+      minAligned: 3,
+      // Clearance r(s): the distance from a point on a stroke to the nearest other ink. The
+      // literature's trace cost is ∫ ds / max(r, floor) (Jeurissen et al. 2016: a tracing step
+      // covers the local free space, down to about 1°). `samples` points per stroke, ends included.
+      clearance: { floor: 2, samples: 33 },
+    },
+    // The key cases (doc "Visual analysis: key cases") are drawn in the database's canonical
+    // layout (systems.enumerate: orderFill, valueFill, lengthLevels). Only the cases the database
+    // has no rule for take parameters here.
+    keyCases: {
+      // Angle-flopped cousins: a stick's angle from the floor runs linearly over this range of
+      // radians as the value runs from 0 to the largest value.
+      angleRange: [0.15, 1.35] as [number, number],
+      // Polar flopped chart: every stick runs out along its value's ray from its rank's radius to
+      // this radius (page units; just inside the page's 100).
+      polarOuter: 97.5,
+    },
+  },
+
   stepsPerFrame: 4, // inner optimizer steps per animation frame (comprehensive score is ~10× heavier)
 
   // ── GUI display knobs ─────────────────────────────────────────────────────

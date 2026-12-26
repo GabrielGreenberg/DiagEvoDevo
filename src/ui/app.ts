@@ -101,6 +101,7 @@ import { loadWeightSets, saveWeightSets } from '../persistence/weightSets';
 import { createSystemLibrary } from './systemLibrary';
 import { createGalleryStore } from './galleryStore';
 import { mountCasesTab } from './casesTab';
+import { mountStrategiesTab } from './strategiesTab';
 import { mountGalleryTab } from './galleryTab';
 import { mountSystemsTab } from './systemsTab';
 import { mountDatabaseTab } from './databaseTab';
@@ -168,6 +169,7 @@ export function startApp(
     <main class="main" data-tab="database" id="databasetab" hidden></main>
     <main class="main tabpage" data-tab="gallery" id="gallerytab" hidden></main>
     <main class="main tabpage" data-tab="cases" id="casestab" hidden></main>
+    <main class="main tabpage" data-tab="strategies" id="strategiestab" hidden></main>
     <main class="main tabpage" data-tab="library" hidden>
       <div class="tabcol"><div class="panel librarypanel" id="librarypanel"></div></div>
     </main>
@@ -780,6 +782,7 @@ export function startApp(
       selectTab('sandbox');
     },
   });
+  const strategiesTab = mountStrategiesTab(root.querySelector('#strategiestab') as HTMLElement, { getBaseCfg: () => config });
   const sections = Object.fromEntries(
     [...root.querySelectorAll<HTMLElement>('main[data-tab]')].map((el) => [el.dataset.tab, el]),
   ) as Record<TabId, HTMLElement>;
@@ -813,6 +816,7 @@ export function startApp(
       if (id === 'competition') competitionTab.refresh();
       if (id === 'gallery') galleryTab.refresh();
       if (id === 'cases') casesTab.refresh();
+      if (id === 'strategies') strategiesTab.refresh();
     },
     typeof location !== 'undefined' ? tabFromHash(location.hash) : 'evolve',
   );
