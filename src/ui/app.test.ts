@@ -29,7 +29,7 @@ import { scoreExact } from '../core/score';
 import { applyScoringValues, SCORING_PRESETS } from '../scoringOptions';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
 import { TABS } from './tabs';
-import { CASES, caseDisplay } from '../core/cases/cases';
+import { CASES, CASE_SWITCHES, evaluateCase, switchSetup } from '../core/cases/cases';
 import { allCarriers, canonicalDisabledIds, carriers } from '../core/measurements/registry';
 /** The readings a fresh app starts with off (config carriers.disabled: the cross-selected ends). */
 const DEF = canonicalDisabledIds(config.carriers.disabled);
@@ -1412,21 +1412,36 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     root.remove();
   });
 
-  it('the Case studies tab shows every case: its figures, a score per figure × setup equal to the evaluation, and Open in Sandbox', () => {
+  it('the Case studies tab: a grid per case (diagram columns, a row per setup, the mean in each cell); rows hide; your switches add a live row; Open in Sandbox', () => {
     const { root } = mount();
     tabBtn(root, 'cases').click();
     const cases = root.querySelectorAll<HTMLElement>('.casestudy');
     expect(cases.length).toBe(CASES.length);
-    const c = CASES[0]!;
-    const r = caseDisplay(c);
-    const el = cases[0]!;
-    expect(el.querySelectorAll('canvas.casethumb').length).toBe(c.figures.length);
+    const c = CASES.find((x) => x.id === 'floating-baselines')!;
+    const el = (): HTMLElement => q<HTMLElement>(root, `.casestudy[data-case="${c.id}"]`);
+    const r = evaluateCase(c);
+    expect(el().querySelectorAll('.cg-fig svg').length).toBe(c.figures.length);
     for (const f of c.figures)
-      for (const s of c.setups)
-        expect(el.querySelector(`.casescores tr[data-fig="${f.id}"] td[data-setup="${s.id}"]`)!.textContent).toBe(r.display[f.id]![s.id]!.total.toFixed(3));
-    // the Scoring panel does not move a case's numbers (each setup is fixed by the case)
-    expect(el.querySelector('.casescores')!.textContent).not.toMatch(/…/); // the means are filled
-    q<HTMLButtonElement>(el, `.caseopen[data-fig="${c.figures[2]!.id}"]`).click();
+      for (const s of c.setups) expect(q<HTMLElement>(el(), `.cg-cell[data-fig="${f.id}"][data-setup="${s.id}"] .cg-score`).textContent).toBe(r.means[f.id]![s.id]!.mean.toFixed(3));
+    // hide a row
+    const box = q<HTMLInputElement>(el(), `.caserow[data-setup="${c.setups[1]!.id}"]`);
+    box.checked = false;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(el().querySelectorAll(`.cg-cell[data-setup="${c.setups[1]!.id}"]`).length).toBe(0);
+    // your switches: on, then meaningless variation on → a live row equal to that setup scored afresh
+    const custom = q<HTMLInputElement>(el(), '.casecustom');
+    custom.checked = true;
+    custom.dispatchEvent(new Event('change', { bubbles: true }));
+    const mv = q<HTMLInputElement>(el(), '.caseswitch[data-switch="meaninglessVariation"]');
+    mv.checked = true;
+    mv.dispatchEvent(new Event('change', { bubbles: true }));
+    const sw = switchSetup({ ...Object.fromEntries(CASE_SWITCHES.map((w) => [w.id, false])), onPage: true, itemVisibility: true, meaninglessVariation: true });
+    const rc = evaluateCase({ ...c, setups: [sw] });
+    for (const f of c.figures) {
+      const cell = el().querySelector<HTMLElement>(`.cg-cell[data-fig="${f.id}"][data-setup^="custom:"] .cg-score`)!;
+      expect(cell.textContent).toBe(rc.means[f.id]![sw.id]!.mean.toFixed(3));
+    }
+    q<HTMLButtonElement>(el(), `.caseopen[data-fig="${c.figures[1]!.id}"]`).click();
     expect(q<HTMLElement>(root, 'main[data-tab="sandbox"]').hidden).toBe(false);
     root.remove();
   });

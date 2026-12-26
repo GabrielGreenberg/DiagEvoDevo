@@ -10,9 +10,11 @@ import { segBase } from '../figure';
 import { getRecipe } from '../recipes';
 import { scoreExact } from '../score';
 import { defaultSeeds } from '../systems/census';
-import { databaseCfg } from '../systems/database';
-import { CASES, CASE_SETUPS, caseCell, caseView, evaluateCase, evenSpacing, jitteredSpacing, logSpacing, respacedBars, setupCfg } from './cases';
-import { caseHtml, caseMarkdown, figureSvg } from './report';
+import { databaseCfg, familyCfg } from '../systems/database';
+import { CASES, CASE_SETUPS, caseCell, caseDisplay, caseDrawing, caseView, figureCfg, floppedBars, FLOPPED_BARS_SPEC, neighbourSigns, evaluateCase, evenSpacing, jitteredSpacing, logSpacing, respacedBars, setupCfg } from './cases';
+import { caseGridHtml, caseHtml, caseMarkdown, figureSvg } from './report';
+import { canonicalize, realizeSpec } from '../systems/enumerate';
+
 
 const xs = (f: Float64Array): number[] => Array.from({ length: N_ITEMS }, (_, i) => f[segBase(i)]!);
 
@@ -67,12 +69,11 @@ describe('case studies: figures', () => {
   it("a case's view holds every figure of the case and the frame origin", () => {
     for (const c of CASES)
       for (const seed of [1, 9]) {
-        const dd = seedToDataSet(seed, cfg);
-        const v = caseView(c, dd, cfg);
+        const v = caseView(c, seed, config);
         expect(v.minX).toBeLessThan(cfg.frame.origin[0]!);
         expect(v.minY).toBeLessThan(cfg.frame.origin[1]!);
         for (const f of c.figures) {
-          const g = f.build(dd, cfg);
+          const g = caseDrawing(c, f, seed, config).fig;
           for (let i = 0; i < g.length; i += 2) {
             expect(g[i]!).toBeGreaterThan(v.minX);
             expect(g[i]!).toBeLessThan(v.maxX);
@@ -166,7 +167,7 @@ describe('case studies: the numbers', () => {
       for (const s of c.setups) expect(md).toContain(r.display[f.id]![s.id]!.total.toFixed(3));
     }
     const d1 = seedToDataSet(1, config);
-    const view = caseView(c, d1, config);
+    const view = caseView(c, 1, config);
     const svg = figureSvg(c.figures[0]!.build(d1, config), config, view);
     expect(svg.match(/<line /g)!.length).toBe(N_ITEMS + 2); // the bars + two axes
   });
@@ -176,7 +177,7 @@ describe('case studies: the numbers', () => {
     const c = CASES[0]!;
     const r = evaluateCase(c, base);
     const svgs = Object.fromEntries(c.figures.map((f) => [f.id, `<svg data-fig="${f.id}"></svg>`]));
-    const html = caseHtml(c, r, { date: 'D', commit: 'C' }, svgs);
+    const html = caseHtml(c, r, { date: 'D', commit: 'C' }, svgs, base);
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
     for (const f of c.figures) {
       expect(html).toContain(`<svg data-fig="${f.id}">`);
@@ -188,6 +189,100 @@ describe('case studies: the numbers', () => {
     if (c.analysis) expect(html).toContain(`Written ${c.analysis.asOf}`);
     expect(html).not.toMatch(/<(img|link|script)\b|src=|href=/);
     // text is escaped (a title with markup cannot break the page)
-    expect(caseHtml({ ...c, title: '<b>x</b>' }, r, { date: 'D', commit: 'C' }, svgs)).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(caseHtml({ ...c, title: '<b>x</b>' }, r, { date: 'D', commit: 'C' }, svgs, base)).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+});
+
+describe('case studies: the four setups, data families and the comparison grid', () => {
+  it('the four setups are Neutral, each switch alone, and both — and differ from Neutral only by those switches', () => {
+    expect(CASE_SETUPS.map((s) => s.id)).toEqual(['neutral', 'neutral+mv', 'neutral+extra', 'neutral+mv+extra']);
+    const v = CASE_SETUPS.map((s) => readScoringValues(setupCfg(s)));
+    const diff = (a: Record<string, unknown>, b: Record<string, unknown>): string[] => Object.keys(a).filter((k) => a[k] !== b[k]).sort();
+    expect(diff(v[0]!, v[1]!)).toEqual(['meaninglessVariation', 'meaninglessVariationStrength']);
+    expect(diff(v[0]!, v[2]!)).toEqual(['extraMatches']);
+    expect(diff(v[0]!, v[3]!)).toEqual(['extraMatches', 'meaninglessVariation', 'meaninglessVariationStrength']);
+    expect(setupCfg(CASE_SETUPS[2]!).aggregation.matchBonus).toBe(true);
+    expect(setupCfg(CASE_SETUPS[0]!).aggregation.matchBonus).toBe(false);
+  });
+
+  it('a figure with a data family is drawn and scored on that family, whatever the setup', () => {
+    const c = CASES.find((x) => x.id === 'rivals')!;
+    for (const f of c.figures) {
+      expect(f.family).toBeDefined();
+      for (const s of c.setups) expect(figureCfg(s, f).dataInit.distribution).toBe(f.family);
+    }
+    const r = caseDisplay(c);
+    const f = c.figures.find((x) => x.id === 'flopped-spaced')!;
+    const cfg = familyCfg(setupCfg(c.setups[0]!), 'spaced');
+    const d = seedToDataSet(config.seeds.data, cfg);
+    expect(r.display[f.id]![c.setups[0]!.id]!.total).toBe(scoreExact(floppedBars(d, cfg), d, cfg).total);
+  });
+
+  it("the flopped bars' direct production rule equals the solver's canonical drawing of their spec (up to which end is which)", () => {
+    for (const family of ['logUniform', 'spaced'] as const)
+      for (const seed of [1, 7]) {
+        const dc = familyCfg(databaseCfg(config), family);
+        const d = seedToDataSet(seed, dc);
+        const r = canonicalize(FLOPPED_BARS_SPEC, d, dc, realizeSpec(FLOPPED_BARS_SPEC, d, dc).figure);
+        expect(r, `${family} ${seed}`).not.toBeNull();
+        const a = floppedBars(d, dc);
+        const b = r!.result.figure;
+        for (let i = 0; i < N_ITEMS; i++) {
+          const k = segBase(i);
+          const same = Math.max(...[0, 1, 2, 3].map((j) => Math.abs(a[k + j]! - b[k + j]!)));
+          const swapped = Math.max(...[0, 1, 2, 3].map((j) => Math.abs(a[k + j]! - b[k + ((j + 2) % 4)]!)));
+          expect(Math.min(same, swapped), `${family} seed ${seed} bar ${i}`).toBeLessThan(1e-3);
+        }
+      }
+  }, 60000);
+
+  it('neighbour signs: ≈ within the tolerance or the noise, > / < otherwise, none across data families; antisymmetric', () => {
+    const c = CASES.find((x) => x.id === 'rivals')!;
+    const base = { ...config, cases: { ...config.cases, datasets: 8 } };
+    const r = evaluateCase(c, base);
+    for (const s of c.setups) {
+      const g = neighbourSigns(c, r, s.id, base);
+      expect(g).toHaveLength(c.figures.length - 1);
+      g.forEach((x, i) => {
+        const a = c.figures[i]!;
+        const b = c.figures[i + 1]!;
+        if (a.family !== b.family) return expect(x).toBeNull();
+        expect(x).not.toBeNull();
+        const want = Math.abs(x!.diff) <= base.cases.aboutEqual || Math.abs(x!.diff) <= x!.pm ? '≈' : x!.diff > 0 ? '>' : '<';
+        expect(x!.sign).toBe(want);
+        expect(x!.diff).toBeCloseTo(r.means[a.id]![s.id]!.mean - r.means[b.id]![s.id]!.mean, 12);
+      });
+      // reversing the figures flips every sign
+      const rev = { ...c, figures: [...c.figures].reverse() };
+      const gr = neighbourSigns(rev, r, s.id, base);
+      g.forEach((x, i) => {
+        const y = gr[g.length - 1 - i];
+        if (!x) return expect(y).toBeNull();
+        expect(y!.sign).toBe(x.sign === '>' ? '<' : x.sign === '<' ? '>' : '≈');
+      });
+    }
+    // a figure against itself is always ≈
+    const twin = { ...c, figures: [c.figures[0]!, { ...c.figures[0]!, id: 'twin' }] };
+    const rt = evaluateCase(twin, base);
+    for (const s of c.setups) expect(neighbourSigns(twin, rt, s.id, base)[0]!.sign).toBe('≈');
+  });
+
+  it('the grid: one cell per figure × setup showing its mean, bars scaled to the row maximum (the best is full), one sign per comparable neighbour', () => {
+    const c = CASES.find((x) => x.id === 'rivals')!;
+    const base = { ...config, cases: { ...config.cases, datasets: 4 } };
+    const r = evaluateCase(c, base);
+    const html = caseGridHtml(c, r, {}, base);
+    for (const s of c.setups) {
+      const top = Math.max(...c.figures.map((f) => r.means[f.id]![s.id]!.mean));
+      for (const f of c.figures) {
+        const m = r.means[f.id]![s.id]!;
+        const cell = html.match(new RegExp(`data-fig="${f.id}" data-setup="${s.id.replace(/\+/g, '\\+')}">(.*?)</div></div></div>`))![1]!;
+        expect(cell).toContain(m.mean.toFixed(3));
+        const w = Number(cell.match(/width:([0-9.]+)%/)![1]);
+        expect(w).toBeCloseTo((100 * Math.max(0, m.mean)) / top, 1);
+      }
+    }
+    const signs = html.match(/class="cg-sign/g)!.length;
+    expect(signs).toBe(c.setups.length * 4); // 2 comparable pairs per family × 2 families
   });
 });

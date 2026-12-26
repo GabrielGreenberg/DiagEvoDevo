@@ -11,9 +11,8 @@
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { config } from '../src/config';
-import { CASES, caseView, evaluateCase, setupCfg } from '../src/core/cases/cases';
-import { caseHtml, caseMarkdown, figureSvg } from '../src/core/cases/report';
-import { seedToDataSet } from '../src/core/data';
+import { CASES, evaluateCase } from '../src/core/cases/cases';
+import { caseHtml, caseMarkdown, caseSvgs } from '../src/core/cases/report';
 
 declare const process: { argv: string[] };
 
@@ -32,16 +31,12 @@ try {
 for (const c of CASES.filter((x) => !only || x.id === only)) {
   const t0 = Date.now();
   const r = evaluateCase(c);
-  // drawings: the first setup's cfg (the figures do not depend on the scoring setup)
-  const cfg = setupCfg(c.setups[0]!);
-  const d = seedToDataSet(config.seeds.data, cfg);
-  const view = caseView(c, d, cfg);
-  const svgs = Object.fromEntries(c.figures.map((f) => [f.id, figureSvg(f.build(d, cfg), cfg, view)]));
+  const svgs = caseSvgs(c, config.seeds.data, config);
   for (const f of c.figures) writeFileSync(`${dir}/${c.id}-${f.id}.svg`, svgs[f.id]!);
   writeFileSync(`${dir}/${c.id}.md`, caseMarkdown(c, r, { date, commit, image: (id) => `${c.id}-${id}.svg` }));
-  writeFileSync(`${dir}/${c.id}.html`, caseHtml(c, r, { date, commit }, svgs));
+  writeFileSync(`${dir}/${c.id}.html`, caseHtml(c, r, { date, commit }, svgs, config));
   writeFileSync(`${dir}/records/${c.id}-${date}.json`, JSON.stringify({ date, commit, ...r }, null, 1));
   console.log(`${c.id}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   for (const f of c.figures)
-    console.log(`  ${f.label.padEnd(36)} ` + c.setups.map((s) => `${s.label}: ${r.display[f.id]![s.id]!.total.toFixed(4)} (mean ${r.means[f.id]![s.id]!.mean.toFixed(4)} ± ${r.means[f.id]![s.id]!.pm.toFixed(4)})`).join('   '));
+    console.log(`  ${(f.label + (f.family ? ` [${f.family}]` : '')).padEnd(36)} ` + c.setups.map((s) => `${s.label}: ${r.display[f.id]![s.id]!.total.toFixed(4)} (mean ${r.means[f.id]![s.id]!.mean.toFixed(4)} ± ${r.means[f.id]![s.id]!.pm.toFixed(4)})`).join('   '));
 }

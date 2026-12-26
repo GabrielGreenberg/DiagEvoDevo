@@ -1,8 +1,8 @@
 # Does the score care how bars are spaced?
 
-_Generated 2026-12-19 from commit b5f8cbe by `npm run cases`. Scores are from the theory as it stood then._
+_Generated 2026-12-22 from commit 72cfca7 by `npm run cases`. Scores are from the theory as it stood then._
 
-Three bar charts with the same bars: evenly spaced, a bit randomly spaced, and logarithmically compressed. Even spacing is what a reader expects of an ordered axis; does the score prefer it, under Neutral and when only the meaningless-variation penalty is added?
+Three bar charts with the same bars: evenly spaced, a bit randomly spaced, and logarithmically compressed. Even spacing is what a reader expects of an ordered axis; does the score prefer it, under Neutral, with the meaningless-variation penalty, with extra-matches credit, and with both?
 
 ## The figures
 
@@ -22,11 +22,11 @@ Drawn on dataset 1. Every figure is a recipe, so it is redrawn the same way on e
 
 ## Scores
 
-| Figure | Neutral: dataset 1 | Neutral + meaningless variation: dataset 1 | Neutral: mean of 100 | Neutral + meaningless variation: mean of 100 |
-|---|---:|---:|---:|---:|
-| Bar chart, even spacing | 1.981 | 1.726 | 1.964 ± 0.002 | 1.718 ± 0.006 |
-| Bar chart, random spacing | 1.980 | 1.727 | 1.964 ± 0.002 | 1.717 ± 0.005 |
-| Bar chart, log-compressed spacing | 1.981 | 1.731 | 1.965 ± 0.002 | 1.732 ± 0.006 |
+| Figure | Neutral: dataset 1 | Neutral + meaningless variation: dataset 1 | Neutral + extra matches: dataset 1 | Both: dataset 1 | Neutral: mean of 100 | Neutral + meaningless variation: mean of 100 | Neutral + extra matches: mean of 100 | Both: mean of 100 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Bar chart, even spacing | 1.981 | 1.981 | 1.729 | 1.729 | 1.964 ± 0.002 | 1.964 ± 0.002 | 1.712 ± 0.003 | 1.712 ± 0.003 |
+| Bar chart, random spacing | 1.980 | 1.481 | 1.729 | 1.229 | 1.964 ± 0.002 | 1.467 ± 0.005 | 1.712 ± 0.003 | 1.215 ± 0.005 |
+| Bar chart, log-compressed spacing | 1.981 | 1.481 | 1.728 | 1.229 | 1.965 ± 0.002 | 1.467 ± 0.004 | 1.712 ± 0.003 | 1.214 ± 0.004 |
 
 ± is the 95% interval of the mean over the datasets.
 
@@ -50,31 +50,58 @@ Neutral, plus only the penalty for meaningless variation: any reading that varie
 |---|---:|---:|---:|
 | Values read | +0.985 | +0.985 | +0.985 |
 | Label order read | +0.996 | +0.996 | +0.996 |
-| Meaningless-variation penalty | −0.254 | −0.253 | −0.250 |
-| **Total** | **1.726** | **1.727** | **1.731** |
+| Meaningless-variation penalty | 0.000 | −0.500 | −0.500 |
+| **Total** | **1.981** | **1.481** | **1.481** |
 
 What the meaningless-variation penalty charges (the four costliest readings):
 
-- Bar chart, even spacing: fr·far dist −0.070, fr·mid angle −0.060, left end y −0.015, right end y −0.015
-- Bar chart, random spacing: fr·far dist −0.070, fr·mid angle −0.059, left end y −0.015, right end y −0.015
-- Bar chart, log-compressed spacing: fr·far dist −0.072, fr·mid angle −0.053, left end y −0.015, right end y −0.015
+- Bar chart, even spacing: lower y 0.000, left x 0.000
+- Bar chart, random spacing: left x −0.500, lower y 0.000
+- Bar chart, log-compressed spacing: left x −0.500, lower y 0.000
+
+### Neutral + extra matches
+
+Neutral, plus only redundancy credit: each relation averages over every reading, the best counting most, so each further reading that also carries it adds. Full marks would need every reading to carry it, so scores sit lower; compare them only within this row.
+
+| Term | Bar chart, even spacing | Bar chart, random spacing | Bar chart, log-compressed spacing |
+|---|---:|---:|---:|
+| Values read | +0.847 | +0.847 | +0.848 |
+| Label order read | +0.881 | +0.881 | +0.881 |
+| **Total** | **1.729** | **1.729** | **1.728** |
+
+### Both
+
+Neutral with both the meaningless-variation penalty and extra-matches credit.
+
+| Term | Bar chart, even spacing | Bar chart, random spacing | Bar chart, log-compressed spacing |
+|---|---:|---:|---:|
+| Values read | +0.847 | +0.847 | +0.848 |
+| Label order read | +0.881 | +0.881 | +0.881 |
+| Meaningless-variation penalty | 0.000 | −0.500 | −0.500 |
+| **Total** | **1.729** | **1.229** | **1.229** |
+
+What the meaningless-variation penalty charges (the four costliest readings):
+
+- Bar chart, even spacing: lower y 0.000, left x 0.000
+- Bar chart, random spacing: left x −0.500, lower y 0.000
+- Bar chart, log-compressed spacing: left x −0.500, lower y 0.000
 
 ## Analysis
 
-_Written 2026-12-17, about the numbers as they were then._
+_Written 2026-12-22, about the numbers as they were then._
 
-### What it shows
+### The trend
 
-The score cannot tell the three charts apart. Under Neutral all three score 1.964 (mean of 100 datasets), identical to three decimals. Adding the meaningless-variation penalty does not separate them in favour of even spacing either: the log-compressed chart comes out slightly ahead (1.732 against 1.718, a gap larger than the noise).
+Meaningless variation now separates even spacing from both uneven spacings, and nothing else does. Neutral and extra matches alone score the three charts the same: even ≈ random ≈ log. With the penalty on, even > random ≈ log, by 0.50 (1.964 against 1.467), whether or not extra matches is on.
 
 ### Why
 
-Label order is read only as an order. A bar’s x position carries the label order perfectly as long as the bars stay in sequence; the gaps between them don’t matter, so every order-preserving spacing gets full credit.
+Label order is ordinal, so any order-preserving x position reads it perfectly: the faithfulness terms cannot see the spacing, and neither can extra-matches credit.
 
-The penalty charges readings that carry nothing, not readings that carry something unevenly. In all three charts x position fully “uses up” its variation on the label order, so uneven gaps cost nothing. The penalty lands on other readings, such as the distance and angle of each bar seen from the frame origin, which are almost the same in all three.
+Under the redefined penalty (2026-12-21), each reading is charged for the visible variation its data do not fix. An order fixes its positions only up to equal steps, so uneven gaps are a free degree of freedom of each bar, and both random and log spacing pay for one fully visible free degree of freedom out of a segment’s four: 0.25 before the strength of 2, 0.50 after. Even spacing pays nothing.
 
-The log-compressed chart edges ahead because pushing the right-hand bars together makes their angles from the origin vary a little less, so that reading is charged less.
+Random and log spacing cost the same: the penalty asks whether the gaps are fixed by the data, not how irregular they look.
 
-### What it means for the theory
+### Before the redefinition
 
-Even spacing is a convention the score does not yet explain. The Database gets even spacing by building it into how every system is drawn (order readings at evenly spaced levels), not because the score rewards it. For the score to prefer even spacing, it would need something like an expectation that equal steps in an ordered relation look like equal steps on the page: reading positions at the interval level, or charging the gaps as meaningless variation when they track nothing.
+Under the old rule (2026-12-17) all three charts tied, and log spacing even came out slightly ahead (1.732 against 1.718), because the old penalty charged only readings that carried no relation at all, and x carried the label order.
