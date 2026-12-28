@@ -105,28 +105,29 @@ export function countTo(r: Reader, items: readonly Item[], target: { index: numb
   const order = back ? items.slice(index).reverse() : items.slice(0, index + 1);
   const from = back ? o.ends[1] : o.ends[0];
   const glance = r.cc.subitize.limit;
-  if (steps <= glance) {
-    r.subitize(steps, {
+  // how many of the first items are taken in at a glance: all of a short count; for a longer one,
+  // the first `limit` when counting continues from the glance, else none
+  const seen = steps <= glance ? steps : r.cc.subitize.beyond === 'continue' ? glance : 0;
+  if (seen > 0)
+    r.subitize(seen, {
       phase: o.phase,
-      text: `Take in the ${steps === 1 ? `${o.noun} at the ${from} end` : `${steps} ${o.noun}s from the ${from} end`} at a glance`,
-      at: items[index]!.p,
-      mark: items[index]!.mark,
+      text: `Take in the ${seen === 1 ? `${o.noun} at the ${from} end` : `${seen} ${o.noun}s from the ${from} end`} at a glance`,
+      at: order[seen - 1]!.p,
+      mark: order[seen - 1]!.mark,
       ...(o.path ? { path: o.path } : {}),
-      group: order.map((it) => it.p),
-      set: { [counter]: steps },
+      group: order.slice(0, seen).map((it) => it.p),
+      set: { [counter]: seen },
     });
-  } else {
-    order.forEach((it, j) =>
-      r.countStep({
-        phase: o.phase,
-        text: j === 0 ? `Start counting at the ${from} end: ${o.noun} 1` : `Count ${o.noun} ${j + 1}`,
-        at: it.p,
-        mark: it.mark,
-        ...(o.path ? { path: o.path } : {}),
-        set: { [counter]: j + 1 },
-      }),
-    );
-  }
+  order.slice(seen).forEach((it, j) =>
+    r.countStep({
+      phase: o.phase,
+      text: seen === 0 && j === 0 ? `Start counting at the ${from} end: ${o.noun} 1` : `Count ${o.noun} ${seen + j + 1}`,
+      at: it.p,
+      mark: it.mark,
+      ...(o.path ? { path: o.path } : {}),
+      set: { [counter]: seen + j + 1 },
+    }),
+  );
   return index;
 }
 

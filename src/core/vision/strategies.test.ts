@@ -218,6 +218,26 @@ describe('the costs follow the formal draft’s rules', () => {
     }
   });
 
+  it('with subitize.beyond = continue, a long count takes in the first four at a glance and counts on (a bend, not a jump)', () => {
+    const c = withCost(cfg, { subitize: { ...cfg.vision.cost.subitize, beyond: 'continue' } });
+    const s = getStrategy('bars-q1')!;
+    const kc = getKeyCase('bars')!;
+    const L = c.vision.cost.subitize.limit;
+    const costs: number[] = [];
+    for (let k = 1; k <= 6; k++) {
+      const r = runStrategy(s, kc, d, { kind: 'Q1', k }, c);
+      expect(r.correct).toBe(true);
+      const glance = r.steps.filter((x) => x.op === 'subitize');
+      const counts = r.steps.filter((x) => x.op === 'count');
+      expect(glance).toHaveLength(1);
+      expect(glance[0]!.group).toHaveLength(Math.min(k, L));
+      expect(counts).toHaveLength(Math.max(0, k - L));
+      costs.push(r.cost);
+    }
+    // each item past the glance adds one count step (plus holding), never a restart of the count
+    for (let k = L + 1; k <= 6; k++) expect(costs[k - 1]! - costs[k - 2]!).toBeLessThan(c.vision.cost.countStep + 3 * c.vision.cost.hold + 1e-9);
+  });
+
   it('a trace inspects once to set off, once at each crossing on its line, and once on arrival', () => {
     const kc = getKeyCase('slope-graph')!;
     const scene = buildScene(kc.build(d, cfg), cfg);

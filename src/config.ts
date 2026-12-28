@@ -1075,8 +1075,11 @@ export const config = {
       // inspections per item; literature doc, 2026-12-20).
       countStep: 7,
       // A count of at most `limit` items standing alone (no distractor among them) is taken in at a
-      // glance: base + perItem · count instead of countStep · count.
-      subitize: { limit: 4, base: 1, perItem: 1.5 },
+      // glance: base + perItem · count instead of countStep · count. `beyond` says how a longer
+      // count goes: 'restart' counts every item at countStep (a jump in cost from limit to limit +
+      // 1); 'continue' takes in the first `limit` at a glance and counts on from there (a bend, as
+      // in enumeration timing). Gabriel to choose (2026-12-28).
+      subitize: { limit: 4, base: 1, perItem: 1.5, beyond: 'restart' as 'restart' | 'continue' },
     },
     // An answer is right when a value is within this fraction of the largest value, and a rank is
     // exactly the month's rank.
