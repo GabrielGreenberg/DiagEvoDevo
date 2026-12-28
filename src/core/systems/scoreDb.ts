@@ -86,6 +86,9 @@ const NON_SCORING = new Set([
   'stepsPerFrame',
   'ui',
   'cases', // which figures a case study draws and how many datasets it averages (core/cases)
+  // the visual-strategy model (core/vision) is not read by the static score; when its cost becomes
+  // a scoring term (stage 6) the parameters that term reads must leave this list
+  'vision',
 ]);
 
 /** The structural signature: everything the static score (and a system's redraw) reads, except

@@ -1081,3 +1081,64 @@ penalty term; then BestAssignment; then weight calibration.
 comprehensive objective's optimum was illegible; §§5–8 above are the v2 math that replaced
 it. The v2 "done" criterion is the acceptance-gate workflow in
 `ARCHITECTURE.md §Verification` — `npm run accept`.)*
+
+## 11. Visual strategies (2026-12-26; in progress)
+
+The score above asks whether a figure is a faithful homomorphism of its data. Gabriel's talk
+"The Cognitive Resonance of Diagrams" asks a second question of the figures that pass: are the
+common queries **cheap to answer by eye**? A system is cognitively resonant to the extent that
+its common queries have cheap visual strategies. The Frege cases (flopped bars, slope graphs,
+their angle and polar cousins) are expressively equivalent to bars and score about as well, yet
+are dissonant; this is where the strategy model has to do the work. The full theory is the
+Claude Doc "Visual strategy model: formal draft" (reader state, primitives, the derived
+ordering trace < 1D search < 2D search, sweeps, queries Q1–Q3, the hand-worked cases and the
+propositions); the measured costs are in "Visual routines and the visual-strategy model".
+
+Decisions (Gabriel, 2026-12-18 to 12-26): every cost is a config parameter, never hard-coded;
+the ordering of shift kinds is derived, not assumed; axes are labelled only at 0 and one high
+point, so rank is always counted and kept, never read; data are 12 consecutive months known only
+by rank; allowed paths are ink, found alignments (≥ 3 points within τ), and constructed lines
+perpendicular to an axis or through the origin (no constructed curves); sweeps are allowed and
+pay 1 + the marks crossing the sweep line per stop; Measure reads any mark's length directly;
+marks in visual memory are capped (about 4), so VM < WM comes from what a loss costs (a look
+back versus a recount), not from capacity.
+
+The build has six stages: (1) the reader's scene, (2) the cost model with hand-written
+strategies for the key cases, played step by step in the Strategies tab, (3) the strategy
+finder (grammar enumeration with closed-form costs; a strategy must be correct on every
+dataset), (4) a shortest-path audit over reader states, (5) checks of the propositions under
+random cost settings, (6) the visual cost as a scoring term.
+
+**The scene (stage 1, core/vision/scene.ts).** What a reader can use before any strategy runs:
+marks (strokes, dots, the frame's axes as ink), points where ends sit (ends within the coincide
+tolerance are one point), contacts (a point on another mark's ink), crossings with their angles,
+overlaps, alignments, and clearance. An ALIGNMENT is declarative: a set of ≥ minAligned points
+whose own least-squares line has every member within τ and no other point within τ; a set
+inside a larger one is kept when it is tighter by more than the stroke width (twelve feet
+exactly on the floor stay a baseline even when a looser tilted line also catches a thirteenth
+point). The scene reads the figure and the frame only, never the data, and never the storage
+order of segments or of their ends.
+
+**The reader and its strategies (stage 2, core/vision/reader.ts, routines.ts, strategies.ts).**
+A strategy is a program over primitive operations — inspect, measure, mark (visual memory),
+compute, construct a line, count step, subitize, and the optional sweep stop — run by a Reader
+that keeps the fixation, visual memory (locations only, at most `markCap` marks) and working
+memory (named symbols, at most `wmCap`). Each operation appends one step to a log; a step costs
+its operation's unit (config `vision.cost`) plus `hold` for each item held in working memory
+during it, and a strategy's cost is the sum of its steps. Nothing is charged anywhere else, and
+the Strategies tab replays the same log, so what is shown is what is charged.
+
+Composite moves are sequences of primitives: a count along an ordered alignment goes from the
+nearer end (one count step per item; a group of at most `subitize.limit` items standing alone is
+one glance); a trace along ink inspects once to set off, once at each crossing, and once on
+arrival (the flat 1 + x rule); a scan along a constructed line inspects each mark it meets until
+one ends on it; a sweep stop is a count step plus one inspection for each other mark the sweep
+line crosses there. A mark's place on an alignment is its end lying ON the line (on the drawn
+ink when the alignment runs along an axis), so a line that only comes near it is not counted
+twice. Measurement precision is set aside: a position or length is read exactly.
+
+SWEEP is an optional operation, off by default (Gabriel, 2026-12-28). The Reader refuses a sweep
+step while it is off, so a strategy that sweeps is simply unavailable. Strategies see the scene,
+the frame's value scale (two labels fix an affine map from a reading to sales) and n, never the
+data; each must answer every query right on every dataset (run.ts checks against the data).
+

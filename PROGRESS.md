@@ -10,6 +10,80 @@ the same session that work happens. Never reconstruct state that belongs here.
 CONCEPT.md §§5–8 and ARCHITECTURE.md are canonical for the v2 math; the build spec
 (`handoffs/2026-07-01-scoring-v2-design.md`) is now a historical record.
 
+### 🔄 VISUAL STRATEGIES stage 2: the Reader, hand-written strategies, the step-through player (2026-12-28)
+
+Gabriel (2026-12-28, viewing stage 1): make SWEEP optional (or drop it), and give a dynamic
+display to step through a routine and watch the moves and memories. Built:
+- core/vision/reader.ts: the Reader (fixation, VM ≤ markCap, WM ≤ wmCap) and primitives; every
+  op appends a Step (op, phase, words, fixation, mark, path/constructed line, distractors, cost,
+  VM/WM after). Cost = Σ steps (unit + hold × WM held). Sweep refused unless
+  config vision.reader.ops.sweep (default false). Config: vision.reader, vision.cost, vision.check.
+- core/vision/routines.ts: count (nearer end, subitize ≤ 4 standing alone), trace (1 + crossings),
+  line scan, sweep. alignmentItems places a mark at its end ON the line (the drawn ink when there
+  is one): fixed L-rail lines of small value lying almost along the floor.
+- core/vision/strategies.ts: bars Q1/Q2; slope graph and L-rail Q1/Q2 (one two-rail factory);
+  flopped bars Q1 (sweep | rounds up the wall) and Q2 (sweep | one pass counting shorter bars).
+  KeyCase.scale gives the value scale (affine, so angle cases fit later).
+- core/vision/run.ts: run + check against the data; summaries over datasets.
+- Strategies tab: query, strategy, "Sweeps allowed" (tab-local), player (⏮ ◀ play ▶ ⏭, scrubber,
+  ←/→, step list), step panel, WM/VM slots, comparison table (right n/12, mean, worst), overlay.
+- Tests: core/vision/strategies.test.ts (14): every strategy right on every query of 30 datasets of
+  each family; cost recomputed from config units; each unit's marginal effect = its uses; sweeps off
+  → no sweep step and sweeping strategies unavailable; caps enforced (tighter caps break the rounds
+  and Q2 marking); storage order invisible; nearer-end symmetry; subitizing; trace = 2 + crossings;
+  flopped sweep passes over exactly the n − ρ longer bars; flopped > bars on average (not per query:
+  Q2 at the smallest value is cheaper on flopped bars, which find Y directly on the wall).
+  app.test: the player steps, totals and verdict match runStrategy; sweeps are the tab's own switch.
+- Mean costs (spaced data, default units, over all 12 months): bars Q1 19.1, Q2 27.2; slope graph
+  30.3 / 30.6; L-rail 29.4 / 29.8; flopped bars without sweeps 266 (Q1 rounds) / 104 (Q2 pass),
+  with sweeps 47.4 / 51.8. Without sweeps flopped Q2 is one pass (~n), not k·n, because Measure
+  reads lengths directly.
+- NOT YET: dot plot, spokes, angle and polar flopped, scattered bars. The dot plot without sweeps
+  needs 2D search, which marks every visited dot: over the cap of 4 (question for Gabriel).
+- NEXT: Gabriel's review of the player; then the remaining cases; then stage 3 (finder).
+
+### 🔄 VISUAL STRATEGIES stage 1: the reader's scene + the Strategies tab (2026-12-26)
+Gabriel: "id like to work on the visual analysis bit"; agreed the pre-build choices (scene
+representation, average over k + worst case, Q1–Q3 separately + equal-weight total, visual marks
+capped at ~4 with VM < WM from regeneration cost; clearance trace, mark cap, pop-out, count step
+as config) and asked for a visualizer early, "so I can see the strategy at work, and visually
+verify that it works". CONCEPT §11 has the theory pointers, decisions and the six stages.
+- core/vision/scene.ts — buildScene(figure, cfg): marks (strokes, dots ≤ coincideTol, frame axes
+  as ink when vision.scene.axes), points (ends within coincideTol), contacts, crossings (interior,
+  away from ends, acute angle), overlaps (longer mark is the reference), alignments, and
+  clearanceAt / clearanceProfile. config.vision.scene: coincideTol 2, alignTol τ 4 (2% of the page
+  width), minAligned 3, clearance {floor 2, samples 33}.
+- Alignments are DECLARATIVE (closed under their own least-squares fit); the pair-line search only
+  proposes candidates. The first, path-dependent version failed the rotation test (a valid
+  13-point floor alignment found in one orientation, not in a rotated copy).
+- core/vision/keyCases.ts — the nine key cases as production rules: bars, dot plot, spokes
+  (recipes); slope graph (cases.slopeGraph); scattered bars (the MV bank's ±30% baseline);
+  flopped bars, L-rail slope graph, angle-flopped cousins, polar flopped chart (canonical layout;
+  config vision.keyCases {angleRange, polarOuter}).
+- ui/strategiesTab.ts — the Strategies tab: case, data family, seed, τ (the tab's own), smallest
+  alignment drawn (default 6), layers; summary table and alignment list (click a row to draw it
+  alone); data table.
+- Tests: core/vision/scene.test.ts (31): storage/endpoint-order invariance on every key case and
+  random figures; slope graph and L-rail crossings = the rank/value inversions (closed-form check);
+  random-figure crossings against an orientation-sign predicate; tolerance edges (merge, dot,
+  contact); alignments bounded, maximal, ordered, planted ones found, zigzags refused; rotation +
+  translation + scale invariance with scaled tolerances; clearance against dense sampling, zero at
+  crossings, never larger with more ink; key-case structure (feet on the floor, both rails, hub,
+  scattered bars have no baseline). app.test: the tab's counts equal buildScene; τ is local.
+- The full suite caught a real regression: the new `vision` config block changed the database's
+  structural signature, so the bundled scores were no longer found (Database/Systems tabs showed
+  "0 of 826 scored"). `vision` joined scoreDb's NON_SCORING list (it must leave that list for
+  whatever the stage-6 scoring term reads); a test pins that no vision setting moves the signature.
+  After the fix all 101 app tests and database.test pass (run in smaller parts; the cloud box runs
+  out of memory on the parallel suite). Still failing, unrelated to vision: lookAggregation §6.1
+  bit-exact (pre-existing on Linux) and the long hopSession/session runs (timeouts here).
+- Finding for Gabriel: at τ = 4 the scene finds many ACCIDENTAL alignments (3–9 points) in every
+  figure (e.g. 54 on the polar flopped chart, whose outer ends on one arc are cut into chords).
+  They cannot support a strategy that must be correct on every dataset, but τ (open question) and
+  whether found alignments should include circles/arcs are his to settle.
+- NEXT: stage 2, the cost model (primitives + composites as config units) and hand-written
+  strategies for the key cases, played step by step in this tab.
+
 ### ✅ The bundled database as two files: JSON + compressed binary scores (2026-12-20)
 Gabriel: "why has the upload gotten so big? is there needless duplication?" Audit: no needless
 duplication — identical columns were already stored once (960 term slots → 125 columns), all 96

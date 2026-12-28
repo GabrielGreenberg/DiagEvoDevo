@@ -1001,6 +1001,91 @@ export const config = {
   },
 
   // ── GUI / render loop ─────────────────────────────────────────────────────
+  // ── Visual analysis: the reader's scene (2026-12-26; CONCEPT §"Visual strategies") ─────────
+  // Stage 1 of the visual-strategy build: what a reader can USE in a figure before any strategy
+  // runs — marks, their ends, points where ends meet, contacts, crossings, found alignments, and
+  // the clearance around each stroke. The scene reads the figure and the frame only, never the
+  // data (core/vision/scene.ts). Every tolerance is in page units (the page is 200 wide).
+  vision: {
+    scene: {
+      // The frame's two axes (from the frame origin to the page edge) are ink the reader can follow.
+      axes: true,
+      // Ends closer than this are one point; an end this close to a stroke touches it; a stroke no
+      // longer than this is a dot. Matches the drawn stroke width (salience.strokeWidth).
+      coincideTol: 2,
+      // τ, the alignment tolerance (Gabriel, 2026-12-26: 2% of the page width): points within τ of
+      // one straight line form a found alignment, a path the eye can scan along.
+      alignTol: 4,
+      // A found alignment needs at least this many distinct points (any two points make a line).
+      minAligned: 3,
+      // Clearance r(s): the distance from a point on a stroke to the nearest other ink. The
+      // literature's trace cost is ∫ ds / max(r, floor) (Jeurissen et al. 2016: a tracing step
+      // covers the local free space, down to about 1°). `samples` points per stroke, ends included.
+      clearance: { floor: 2, samples: 33 },
+    },
+    // The key cases (doc "Visual analysis: key cases") are drawn in the database's canonical
+    // layout (systems.enumerate: orderFill, valueFill, lengthLevels). Only the cases the database
+    // has no rule for take parameters here.
+    keyCases: {
+      // Angle-flopped cousins: a stick's angle from the floor runs linearly over this range of
+      // radians as the value runs from 0 to the largest value.
+      angleRange: [0.15, 1.35] as [number, number],
+      // Polar flopped chart: every stick runs out along its value's ray from its rank's radius to
+      // this radius (page units; just inside the page's 100).
+      polarOuter: 97.5,
+    },
+    // THE READER (stage 2, core/vision/reader.ts): what a strategy may do and hold. Every step a
+    // strategy takes is one primitive operation; its cost is the operation's unit below plus
+    // `cost.hold` for each item held in working memory during it.
+    reader: {
+      // Operations a strategy may use. SWEEP (sliding a constructed line along an axis and stopping
+      // at each item it meets) is optional and OFF by default (Gabriel, 2026-12-28: "get rid of
+      // sweep, or at least make it an optional operation that can be turned off").
+      ops: { sweep: false },
+      // Visual memory holds locations only, at most this many marks at once (FINST-like; Gabriel
+      // approved a cap of 4 on 2026-12-26). Working memory holds symbols (a count, a value), at most
+      // this many at once. A strategy that would exceed either is not a strategy.
+      markCap: 4,
+      wmCap: 4,
+      // The reader knows n, so it may count from whichever end of the rank carrier is nearer.
+      countFromEitherEnd: true,
+      // Measurement precision is set aside (Gabriel, 2026-12-19): a position or length is read
+      // exactly, so "the end on the line through Y" means within this (page units; float slack).
+      precision: 1e-6,
+    },
+    // Unit costs of the primitive operations (formal draft, §Primitive operations), in units of
+    // one inspection. Search and trace are not primitives: their costs are what they inspect and
+    // mark (core/vision/routines.ts).
+    cost: {
+      // Attend to one candidate and test a predicate on it (one step of a scan, one choice at a
+      // crossing, arriving at the end of a trace).
+      inspect: 1,
+      // Read one feature (a length, a position) against the two-label scale; locating a value Y on
+      // the scale is one Measure too. Transfer to the scale is free (formal draft, assumption 2).
+      measure: 1,
+      // Place a visual-memory mark at a location (or move one).
+      mark: 1,
+      // Compare two held quantities.
+      compute: 1,
+      // Each item held in working memory, per step.
+      hold: 0.25,
+      // Imagine a constructed line (perpendicular to an axis, or a ray through the origin).
+      construct: 0,
+      // One step of a count: move to the next item and add one (the counting rate is about seven
+      // inspections per item; literature doc, 2026-12-20).
+      countStep: 7,
+      // A count of at most `limit` items standing alone (no distractor among them) is taken in at a
+      // glance: base + perItem · count instead of countStep · count. `beyond` says how a longer
+      // count goes: 'restart' counts every item at countStep (a jump in cost from limit to limit +
+      // 1); 'continue' takes in the first `limit` at a glance and counts on from there (a bend, as
+      // in enumeration timing). Gabriel to choose (2026-12-28).
+      subitize: { limit: 4, base: 1, perItem: 1.5, beyond: 'restart' as 'restart' | 'continue' },
+    },
+    // An answer is right when a value is within this fraction of the largest value, and a rank is
+    // exactly the month's rank.
+    check: { valueTol: 1e-6 },
+  },
+
   stepsPerFrame: 4, // inner optimizer steps per animation frame (comprehensive score is ~10× heavier)
 
   // ── GUI display knobs ─────────────────────────────────────────────────────

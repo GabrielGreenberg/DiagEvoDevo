@@ -19,7 +19,7 @@ export interface TabDef {
   readonly hint: string;
 }
 
-export type TabId = 'evolve' | 'competition' | 'sandbox' | 'systems' | 'database' | 'gallery' | 'cases' | 'library' | 'reference';
+export type TabId = 'evolve' | 'competition' | 'sandbox' | 'systems' | 'database' | 'gallery' | 'cases' | 'strategies' | 'library' | 'reference';
 
 export const TABS: readonly TabDef[] = [
   { id: 'evolve', label: 'Evolve', hint: 'Run the optimizer from random segments and watch figures evolve' },
@@ -29,6 +29,7 @@ export const TABS: readonly TabDef[] = [
   { id: 'database', label: 'Database', hint: 'Every complete system over the database readings, ranked by its average score under the current scoring' },
   { id: 'gallery', label: 'Gallery', hint: 'Counterexamples: intuitive claims about how figures should rank, judged under the current scoring' },
   { id: 'cases', label: 'Case studies', hint: 'Fixed comparisons of chosen figures under named scoring setups, for presenting what the score does' },
+  { id: 'strategies', label: 'Strategies', hint: 'The visual-strategy model: what a reader can use in a figure (points, crossings, alignments, clearance), and soon strategies played step by step' },
   { id: 'library', label: 'Library', hint: 'Every completed run, saved automatically' },
   { id: 'reference', label: 'Reference', hint: 'How the score works, and a glossary of its terms' },
 ];
