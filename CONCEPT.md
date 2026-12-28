@@ -1118,3 +1118,27 @@ inside a larger one is kept when it is tighter by more than the stroke width (tw
 exactly on the floor stay a baseline even when a looser tilted line also catches a thirteenth
 point). The scene reads the figure and the frame only, never the data, and never the storage
 order of segments or of their ends.
+
+**The reader and its strategies (stage 2, core/vision/reader.ts, routines.ts, strategies.ts).**
+A strategy is a program over primitive operations — inspect, measure, mark (visual memory),
+compute, construct a line, count step, subitize, and the optional sweep stop — run by a Reader
+that keeps the fixation, visual memory (locations only, at most `markCap` marks) and working
+memory (named symbols, at most `wmCap`). Each operation appends one step to a log; a step costs
+its operation's unit (config `vision.cost`) plus `hold` for each item held in working memory
+during it, and a strategy's cost is the sum of its steps. Nothing is charged anywhere else, and
+the Strategies tab replays the same log, so what is shown is what is charged.
+
+Composite moves are sequences of primitives: a count along an ordered alignment goes from the
+nearer end (one count step per item; a group of at most `subitize.limit` items standing alone is
+one glance); a trace along ink inspects once to set off, once at each crossing, and once on
+arrival (the flat 1 + x rule); a scan along a constructed line inspects each mark it meets until
+one ends on it; a sweep stop is a count step plus one inspection for each other mark the sweep
+line crosses there. A mark's place on an alignment is its end lying ON the line (on the drawn
+ink when the alignment runs along an axis), so a line that only comes near it is not counted
+twice. Measurement precision is set aside: a position or length is read exactly.
+
+SWEEP is an optional operation, off by default (Gabriel, 2026-12-28). The Reader refuses a sweep
+step while it is off, so a strategy that sweeps is simply unavailable. Strategies see the scene,
+the frame's value scale (two labels fix an affine map from a reading to sales) and n, never the
+data; each must answer every query right on every dataset (run.ts checks against the data).
+

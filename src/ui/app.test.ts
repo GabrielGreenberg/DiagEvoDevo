@@ -30,6 +30,8 @@ import { applyScoringValues, SCORING_PRESETS } from '../scoringOptions';
 import { BUILTIN_SYSTEMS } from '../core/systems/builtins';
 import { TABS } from './tabs';
 import { buildScene } from '../core/vision/scene';
+import { runStrategy } from '../core/vision/run';
+import { getStrategy } from '../core/vision/strategies';
 import { getKeyCase } from '../core/vision/keyCases';
 import { CASES, caseDisplay } from '../core/cases/cases';
 import { allCarriers, canonicalDisabledIds, carriers } from '../core/measurements/registry';
@@ -1465,6 +1467,60 @@ describe('app: Sandbox constraints and the counterexample gallery (workbench ste
     expect(q<HTMLElement>(root, '.stratal tr[data-al]').classList.contains('strathl')).toBe(true);
     q<HTMLElement>(root, '.stratal tr[data-al]').click();
     expect(root.querySelectorAll('.stratal tr.strathl').length).toBe(0);
+    root.remove();
+  });
+
+  it('the Strategies tab plays a strategy step by step: the step, the memories, the verdict; sweeps are the tab’s own switch', () => {
+    const { root } = mount();
+    tabBtn(root, 'strategies').click();
+    const sel = (cls: string, v: string): void => {
+      const el = q<HTMLSelectElement | HTMLInputElement>(root, cls);
+      el.value = v;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const click = (cls: string): void => q<HTMLButtonElement>(root, cls).click();
+    const pos = (): string => q<HTMLElement>(root, '.stratpos').textContent!;
+    sel('.stratcase', 'bars');
+    sel('.stratfamily', 'spaced');
+    sel('.stratseed', '2');
+    sel('.stratquery', 'Q2');
+    sel('.stratmonth', '9');
+    expect(q<HTMLSelectElement>(root, '.stratstrategy').value).toBe('bars-q2');
+    const cfg = { ...config, dataInit: { ...config.dataInit, distribution: 'spaced' as const } };
+    const d = seedToDataSet(2, cfg);
+    const want = runStrategy(getStrategy('bars-q2')!, getKeyCase('bars')!, d, { kind: 'Q2', Y: d.values[8]! }, cfg);
+    expect(pos()).toBe(`step 1 of ${want.steps.length}`);
+    expect(q<HTMLElement>(root, '[data-k="steptext"]').textContent).toBe(want.steps[0]!.text);
+    expect(q<HTMLElement>(root, '[data-k="wm"]').textContent).toMatch(/Y/);
+    click('.stratnext');
+    click('.stratnext');
+    expect(pos()).toBe(`step 3 of ${want.steps.length}`);
+    expect(Number(q<HTMLElement>(root, '[data-k="sofar"]').textContent)).toBeCloseTo(want.steps.slice(0, 3).reduce((a, x) => a + x.cost.total, 0), 6);
+    click('.stratprev');
+    expect(pos()).toBe(`step 2 of ${want.steps.length}`);
+    click('.stratlast');
+    expect(q<HTMLElement>(root, '.stratstep').textContent).toMatch(/✓ Right: answered month 9; the data say month 9/);
+    expect(Number(q<HTMLElement>(root, '[data-k="sofar"]').textContent)).toBeCloseTo(want.cost, 6);
+    // clicking a listed step jumps to it
+    q<HTMLElement>(root, '.stratsteplist li[data-step="1"]').click();
+    expect(pos()).toBe(`step 2 of ${want.steps.length}`);
+    // the comparison table: every Q2 strategy for bars, right on all 12 months
+    expect(q<HTMLElement>(root, '.stratcmptable tr[data-st="bars-q2"]').textContent).toMatch(/12\/12/);
+    // flopped bars: the sweeping strategy needs the tab's own switch; the config default stays off
+    sel('.stratcase', 'flopped-bars');
+    sel('.stratquery', 'Q1');
+    expect(q<HTMLElement>(root, '.stratcmptable tr[data-st="flopped-q1-sweep"]').textContent).toMatch(/needs sweeps/);
+    expect(q<HTMLSelectElement>(root, '.stratstrategy').value).toBe('flopped-q1-rounds');
+    const sweep = q<HTMLInputElement>(root, '.stratsweep');
+    sweep.checked = true;
+    sweep.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(q<HTMLElement>(root, '.stratcmptable tr[data-st="flopped-q1-sweep"]').textContent).toMatch(/12\/12/);
+    q<HTMLElement>(root, '.stratcmptable tr[data-st="flopped-q1-sweep"]').click();
+    expect(q<HTMLSelectElement>(root, '.stratstrategy').value).toBe('flopped-q1-sweep');
+    expect(config.vision.reader.ops.sweep).toBe(false);
+    // "none" shows the scene alone, and the player is idle
+    sel('.stratstrategy', '');
+    expect(q<HTMLElement>(root, '.stratplayer').classList.contains('off')).toBe(true);
     root.remove();
   });
 

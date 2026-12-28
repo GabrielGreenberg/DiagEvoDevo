@@ -301,6 +301,22 @@
       .stratside { flex: 1 1 300px; min-width: 280px; font-size: 12px; display: flex; flex-direction: column; gap: 8px; }
       .stratal tr[data-al] { cursor: pointer; }
       .stratal tr.strathl td { background: rgba(91,140,255,0.18); }
+      .stratplayer { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; margin: 4px 0 8px; }
+      .stratplayer.off { opacity: 0.4; pointer-events: none; }
+      .stratplayer .stratscrub { flex: 1 1 200px; }
+      .stratplayer label { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+      .stratstepbox { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+      .stratsteptext { font-size: 13px; }
+      .stratslots { display: inline-flex; gap: 4px; flex-wrap: wrap; vertical-align: middle; }
+      .stratslot { display: inline-block; min-width: 64px; padding: 2px 6px; border: 1px dashed var(--line); border-radius: 5px; font-size: 11px; }
+      .stratslot.full { border-style: solid; border-color: rgba(79,209,255,0.7); }
+      .stratslot.vm.full { border-color: rgba(255,106,213,0.8); }
+      .stratmem { display: flex; flex-direction: column; gap: 4px; }
+      .stratsteplist { max-height: 260px; overflow: auto; margin: 4px 0; padding-left: 2.6em; }
+      .stratsteplist li { cursor: pointer; padding: 1px 0; }
+      .stratsteplist li.strathl, .stratcmptable tr.strathl td { background: rgba(91,140,255,0.18); }
+      .stratcmptable tr[data-st] { cursor: pointer; }
+      .stratside .good { color: #6bd99a; } .stratside .bad { color: #ff7a7a; }
       .galgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-top: 10px; }
       .galsummary { margin: 8px 0; }
       .galcard.galbad { border-color: var(--neg, #e06c75); }
